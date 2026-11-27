@@ -21,6 +21,7 @@
 用法：python tools/build_ui.py
 """
 import io
+import json
 import os
 import re
 
@@ -228,10 +229,12 @@ html = html.replace(
       <button class="winbtn" id="btnWinMax" title="最大化 / 还原"><svg width="12" height="12" viewBox="0 0 12 12"><rect x="1.8" y="1.8" width="8.4" height="8.4" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.4"/></svg></button>
       <button class="winbtn winbtn-close" id="btnWinClose" title="关闭"><svg width="12" height="12" viewBox="0 0 12 12"><path d="M2 2 L10 10 M10 2 L2 10" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg></button>''')
 
-# 17. 表情面板（内容与行为由 bridge.js 填充）
+# 17. 表情面板（内容与行为由 bridge.js 填充；不可写内联 display，否则覆盖 .open 类导致面板打不开）
+# 必须放进 .chat-input 内部：面板 CSS 为 bottom:calc(100%+4px) 的 absolute 定位，
+# 依赖 .chat-input{position:relative} 作锚点；放外面会相对整个 .chat-right 定位，渲染到视口上方（看不见）
 html = html.replace('<div class="chat-input">',
-                    '''<div id="emojiPanel" style="display:none"></div>
-            <div class="chat-input">''', 1)
+                    '''<div class="chat-input">
+              <div id="emojiPanel"></div>''', 1)
 
 # 客户端专属 CSS（自绘标题栏 + 表情面板 + 聊天图片）
 html = html.replace("</style>", """
@@ -241,10 +244,17 @@ html = html.replace("</style>", """
 .winbtn{width:36px;height:32px;display:flex;align-items:center;justify-content:center;border:none;background:transparent;border-radius:6px;cursor:pointer;color:var(--text-secondary)}
 .winbtn:hover{background:rgba(0,0,0,.08);color:var(--text-primary)}
 .winbtn-close:hover{background:#E5484D;color:#fff}
-#emojiPanel{position:absolute;bottom:calc(100% + 4px);left:12px;width:268px;max-height:186px;overflow:auto;background:var(--bg-panel);border:1px solid var(--border-default);border-radius:10px;box-shadow:0 8px 24px rgba(43,41,38,.16);padding:8px;display:none;grid-template-columns:repeat(8,1fr);gap:2px;z-index:80}
-#emojiPanel.open{display:grid}
+#emojiPanel{position:absolute;bottom:calc(100% + 4px);left:12px;width:352px;max-height:280px;overflow:auto;background:var(--bg-panel);border:1px solid var(--border-default);border-radius:10px;box-shadow:0 8px 24px rgba(43,41,38,.16);padding:8px;display:none;z-index:80}
+#emojiPanel.open{display:block}
 #emojiPanel button{font-size:18px;line-height:30px;height:30px;border:none;background:transparent;border-radius:6px;cursor:pointer}
 #emojiPanel button:hover{background:rgba(0,0,0,.06)}
+.emoji-tabs{display:flex;gap:4px;margin-bottom:6px;flex-wrap:wrap;position:sticky;top:-8px;margin:-8px -8px 6px;padding:8px 8px 6px;background:var(--bg-panel);border-bottom:1px solid var(--border-default);border-radius:10px 10px 0 0}
+.emoji-tab{font-size:12px!important;height:24px!important;line-height:24px!important;padding:0 8px!important;border-radius:12px!important;color:var(--text-secondary)}
+.emoji-tab.on{background:var(--brand-50)!important;color:var(--brand-700)!important;font-weight:600}
+.ep-grid{display:grid;grid-template-columns:repeat(8,1fr);gap:2px}
+.ep-imggrid{display:grid;grid-template-columns:repeat(6,1fr);gap:6px}
+.ep-imggrid img{width:100%;aspect-ratio:1;object-fit:contain;cursor:pointer;border-radius:8px;background:var(--bg-body)}
+.ep-imggrid img:hover{background:var(--brand-50);transform:scale(1.06)}
 .chat-input{position:relative}
 .img-msg{max-width:280px;max-height:220px;border-radius:10px;display:block;cursor:zoom-in}
 .img-fallback{font-size:12px;color:var(--text-tertiary);padding:4px 2px}
@@ -264,7 +274,28 @@ html = html.replace(
             </div>''')
 
 # 4+15. 删除开场演示块，补全尾部并挂 bridge.js
-TAIL = '</script>\n<script src="bridge.js"></script>\n</body>\n</html>\n'
+
+# 20. 表情包清单：扫描 ui/emoji 目录生成 manifest，注入为 window.__EMOJI_MANIFEST__
+#     （tieba 目录只收 png 清晰版，跳过同编号 jpg 缩略图；文件名按自然数字排序）
+def _nat_key(name):
+    return [int(t) if t.isdigit() else t for t in re.split(r"(\d+)", name)]
+
+emoji_dir = os.path.join(os.path.dirname(DST), "emoji")
+manifest = {}
+if os.path.isdir(emoji_dir):
+    for pack in sorted(os.listdir(emoji_dir)):
+        pd = os.path.join(emoji_dir, pack)
+        if not os.path.isdir(pd):
+            continue
+        if pack == "tieba":
+            files = [f for f in os.listdir(pd) if f.lower().endswith(".png")]
+        else:
+            files = [f for f in os.listdir(pd)
+                     if f.lower().endswith((".png", ".jpg", ".gif"))]
+        manifest[pack] = sorted(files, key=_nat_key)
+
+MANIFEST_JS = '<script>window.__EMOJI_MANIFEST__=' + json.dumps(manifest, ensure_ascii=False) + ';</script>'
+TAIL = ('</script>\n' + MANIFEST_JS + '\n<script src="bridge.js"></script>\n</body>\n</html>\n')
 demo_start = html.find("/* 开场演示")
 if demo_start > 0:
     html = html[:demo_start].rstrip() + "\n" + TAIL
@@ -291,6 +322,9 @@ checks = {
     "桥接层已接": "bridge.js" in html,
     "作者信息已加": "马超伟" in html and "github.com/macwx/LANMate" in html,
     "开源许可演示已删": "打开开源许可页面" not in html,
+    "表情面板内联样式已删": 'id="emojiPanel" style' not in html,
+    "表情包清单已注入": "__EMOJI_MANIFEST__" in html and '"qq"' in html,
+    "表情包资源已就位": os.path.isdir(os.path.join(os.path.dirname(DST), "emoji", "qq")),
     "设置项已精简": "开机自动启动" not in html and "并发传输数" not in html,
     "真实端口已填": 'value="43110" readonly' in html,
     "演示数据已掏空": "设计部-张伟" not in html and "const MACHINES = [];" in html and "const SESSIONS = [];" in html,

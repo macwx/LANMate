@@ -29,6 +29,14 @@ Typical scenarios:
 - Intranet environments with no internet or restricted internet access
 - Transferring files directly between machines without uploading anything to the cloud
 
+## Screenshots
+
+| Machine List | Instant Chat | Emoji Panel |
+|---|---|---|
+| ![Machine List](docs/screenshots/01-devices.png) | ![Instant Chat](docs/screenshots/02-chat.png) | ![Emoji Panel](docs/screenshots/03-emoji.png) |
+| **File Station** | **Transfer Manager** | **Settings** |
+| ![File Station](docs/screenshots/04-others-files.png) | ![Transfer Manager](docs/screenshots/05-transfers.png) | ![Settings](docs/screenshots/06-settings.png) |
+
 ## Features
 
 | Feature | Description |
@@ -37,7 +45,7 @@ Typical scenarios:
 | 💬 Instant Messaging | Direct TCP connection with delivery receipts; failures are explicitly reported (offline/timeout) |
 | 📁 File Transfer | Built-in HTTP file station with resume support, SHA-256 integrity checks, and Unicode filenames |
 | 🖼️ Image Messages | Paste screenshots with Ctrl+V to send; the recipient sees the image inline |
-| 😀 Emoji Panel | 64 commonly used emojis, one click to insert |
+| 😀 Emoji Panel | 64 common emojis plus 8 sticker packs (QQ Classic, Tieba, Weibo, etc., 1000+ images); click to send as an image message |
 | ⏯️ Transfer Manager | Live speed/ETA display; pause, resume, and cancel supported |
 | 🪟 Modern UI | Tauri 2 with a custom title bar, light theme, Chinese interface |
 | 🔒 Privacy First | Data flows directly between the two machines, never through any third party |

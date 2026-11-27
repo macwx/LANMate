@@ -423,6 +423,21 @@ fn main() {
             img_chunk,
             img_finish
         ])
+        // 演示模式：--demo [--page=xxx] 启动参数 → 页面加载后注入（README 截图用）
+        .on_page_load(|webview, _payload| {
+            let args: Vec<String> = std::env::args().collect();
+            if args.iter().any(|a| a == "--demo") {
+                let page = args
+                    .iter()
+                    .find(|a| a.starts_with("--page="))
+                    .map(|a| a[7..].to_string())
+                    .unwrap_or_else(|| "machines".into());
+                let _ = webview.eval(&format!(
+                    "window.__DEMO_MODE__=true;window.__DEMO_PAGE__='{}'",
+                    page
+                ));
+            }
+        })
         .setup(|app| {
             let self_peer = lanmate_core::self_info(load_saved_nickname());
 

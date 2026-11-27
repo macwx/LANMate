@@ -1,6 +1,132 @@
 /* ================= 蓝莓特 LANMate · Tauri 桥接层（v0.2） =================
    有 window.__TAURI__ 时以真实核心数据驱动 UI；无则保留演示数据（浏览器预览） */
 (async function(){
+  /* ---- 3. 表情面板（Emoji + 表情包图片，图片点击即以图片消息发送） ---- */
+  const EMOJIS="😀 😁 😂 🤣 😊 😍 😘 😜 🤔 😎 😭 😡 👍 👏 🙏 💪 🎉 🔥 ❤️ 💔 🌹 ⭐ ✨ 🌈 ☀️ 🍕 🍰 ☕ 🍺 ⚽ 🚗 ✈️ 🐱 🐶 🌸 🍀 🎁 🎵 😄 😅 🙂 🙃 😉 😝 🥳 😴 🥺 😱 🤯 🥱 😇 🤝 ✌️ 🤙 👀 💯 ❗ ❓ 🕐 📌 📎 🎈 🎊 🍀".split(" ");
+  const PACKS=window.__EMOJI_MANIFEST__||{};
+  const PACK_NAMES={dog:"狗头",huai:"坏笑",huaiGif:"坏笑动图",qq:"QQ 经典",qqPng:"QQ 静态",tieba:"贴吧",weibo:"微博",xiaoren:"小人"};
+  let epTab="emoji", epPack=Object.keys(PACKS)[0]||null;
+  function buildEmojiPanel(p){
+    const tabs=['<div class="emoji-tabs"><button type="button" class="emoji-tab'+(epTab==="emoji"?" on":"")+'" data-et="1">😀 Emoji</button>'];
+    Object.keys(PACKS).forEach(k=>{
+      tabs.push('<button type="button" class="emoji-tab'+(epTab==="pack"&&epPack===k?" on":"")+'" data-ep="'+k+'">'+(PACK_NAMES[k]||k)+'</button>');
+    });
+    tabs.push('</div>');
+    let body;
+    if(epTab==="emoji"){
+      body='<div class="ep-grid">'+EMOJIS.map(e=>'<button type="button" data-e="'+e+'">'+e+'</button>').join("")+'</div>';
+    }else{
+      const files=PACKS[epPack]||[];
+      body='<div class="ep-imggrid">'+files.map(f=>
+        '<img loading="lazy" src="emoji/'+epPack+'/'+encodeURIComponent(f)+'" data-en="'+f+'" title="'+(PACK_NAMES[epPack]||epPack)+'">'
+      ).join("")+'</div>';
+    }
+    p.innerHTML=tabs.join("")+body;
+  }
+  window.toggleEmojiPanel=function(){
+    const p=document.getElementById("emojiPanel");
+    if(!p)return;
+    if(p.classList.contains("open")){p.classList.remove("open");return}
+    if(!p.dataset.built){
+      buildEmojiPanel(p);
+      p.addEventListener("click",async ev=>{
+        // 阻断冒泡：下方 buildEmojiPanel 重写 innerHTML 会把事件 target 脱离 DOM，
+        // 若冒泡到 document 的"点外关闭"监听器，closest("#emojiPanel") 会误判为外部点击而关掉面板
+        ev.stopPropagation();
+        const et=ev.target.closest(".emoji-tab");
+        if(et){
+          if(et.dataset.et){epTab="emoji"}
+          else{epTab="pack";epPack=et.dataset.ep}
+          buildEmojiPanel(p);return;
+        }
+        const b=ev.target.closest("button[data-e]");
+        if(b){
+          const input=$("#chatInput");
+          const pos=input.selectionStart||input.value.length;
+          input.setRangeText(b.dataset.e,pos,pos,"end");
+          input.focus();return;
+        }
+        const im=ev.target.closest("img[data-en]");
+        if(im){
+          p.classList.remove("open");
+          const s=(state.chatTab==="msg")?activeSessionObj():null;
+          if(!s){showToast("请先选择一个会话再发表情");return}
+          const m=M(s.peer);
+          if(!m||!m.online){showToast("对方已离线，无法发表情");return}
+          try{
+            const res=await fetch(im.getAttribute("src"));
+            if(!res.ok)throw new Error("资源加载失败 "+res.status);
+            const blob=await res.blob();
+            await pasteImageSend(new File([blob],im.dataset.en,{type:blob.type||"image/png"}),
+              "表情 "+im.dataset.en);
+          }catch(e){showToast("表情发送失败："+e)}
+        }
+      });
+      p.dataset.built="1";
+    }
+    p.classList.add("open");
+  };
+  document.addEventListener("click",ev=>{
+    const p=document.getElementById("emojiPanel");
+    if(p&&p.classList.contains("open")&&!ev.target.closest("#emojiPanel")&&!ev.target.closest('[onclick*="toggleEmojiPanel"]'))
+      p.classList.remove("open");
+  });
+
+  /* ---- 演示模式（--demo 启动参数注入 __DEMO_MODE__，用于 README 截图） ---- */
+  if(window.__DEMO_MODE__){
+    MACHINES.push(
+      {id:"demo-wukong",name:"测试-悟空",host:"WK-QA-PROBE",ip:"192.168.150.121",group:"局域网",online:true,os:"Windows",version:"0.2.0",allowDeploy:false,share:true,unread:0},
+      {id:"demo-hejun",name:"何俊沂",host:"DESK-OFFICE-02",ip:"192.168.150.122",group:"局域网",online:true,os:"Windows",version:"0.2.0",allowDeploy:false,share:true,unread:0});
+    SESSIONS.push({id:"pdemo-wukong",peer:"demo-wukong",unread:0,pinned:false,messages:[
+      {from:"peer",type:"text",text:"你好！蓝莓特装好了，局域网秒被发现 👍",time:"09:38"},
+      {from:"me",type:"text",text:"嗯，比飞秋清爽多了。试试传文件？",time:"09:39"},
+      {from:"peer",type:"file",file:{name:"机房部署清单.xlsx",size:"180.0 KB",fid:"demo-f1",dir:"in",state:"shared"},time:"09:40"},
+      {from:"me",type:"text",text:"收到，我这边点下载就能拿了 👌",time:"09:41"},
+    ]});
+    TRANSFERS.done.push({id:"t1",dir:"out",name:"机房部署清单.xlsx",peer:"测试-悟空",size:"180.0 KB",day:"今天",time:"09:41"});
+    TRANSFERS.active.push({id:"t2",dir:"in",name:"系统镜像 Win11-23H2.iso",peer:"何俊沂",size:"4.2 GB",pct:62,rate:"12.4 MB/s",eta:"剩余 3m"});
+    SHARERS.push({mid:"demo-wukong",tree:{
+      "/":[{n:"工具",d:1},{n:"驱动",d:1},{n:"网络诊断工具包.zip",s:"24 MB",t:"2026-11-26"},{n:"蓝莓特-0.2.0.exe",s:"12.4 MB",t:"2026-11-27"}],
+      "/工具/":[{n:"ipscan.exe",s:"890 KB",t:"2026-10-12"},{n:"putty.zip",s:"3.2 MB",t:"2026-09-20"}],
+      "/驱动/":[{n:"Realtek网卡驱动.zip",s:"58 MB",t:"2026-11-01"}]}});
+    renderMachines();renderChat();renderTransfers();
+    openChatWith("demo-wukong");   // 打开悟空会话（聊天页右侧可见消息与输入区）
+    // 修正在线人数徽标与昵称回填
+    const fc=document.getElementById("fsOnlineCnt");if(fc)fc.textContent="1";
+    const nick=document.getElementById("setNickname");if(nick)nick.value="马超伟";
+    updateStatusbar();
+    renderFileStation();renderSharerList();renderFsBrowser();
+    // 按启动参数直达页面（--page=emoji/files/transfers/settings）
+    const pg=window.__DEMO_PAGE__||"machines";
+    if(pg==="chat"){showPage("chat")}
+    else if(pg==="emoji"){
+      showPage("chat");
+      // toggleEmojiPanel 已在本 IIFE 开头定义（demo 分支之前），同步调用；
+      // 此前 setTimeout(400) 方案实测回调不可靠（面板一直不出现），改直调。
+      // 直接切到"QQ 经典"表情包 tab：epTab/epPack 是本 IIFE 闭包变量，
+      // 不能用 qq.click() 模拟——重渲染会把 target 脱离 DOM 导致面板被误关
+      epTab="pack";epPack=Object.keys(PACKS).includes("qq")?"qq":(Object.keys(PACKS)[0]||null);
+      if(typeof toggleEmojiPanel==="function")toggleEmojiPanel();
+    }
+    else if(pg==="files"){
+      state.fsTab="others";state.activeSharer=0;
+      showPage("files");renderFileStation();renderSharerList();renderFsBrowser();
+      document.querySelectorAll("#fsTabs button").forEach(b=>b.classList.toggle("active",b.dataset.ftab==="others"));
+    }
+    else if(pg==="transfers"){showPage("transfers")}
+    else if(pg==="settings"){const nb=document.getElementById("navSettings");if(nb)nb.click()}
+    // 诊断信息写入标题（截图流程读取，排查布局用）
+    setTimeout(()=>{
+      try{
+        const ci=document.querySelector(".chat-input");
+        const r=ci?ci.getBoundingClientRect():null;
+        document.title="DIAG vw="+innerWidth+"x"+innerHeight+
+          " win="+document.getElementById("appWindow").offsetWidth+"x"+document.getElementById("appWindow").offsetHeight+
+          " ci="+(r?("top"+Math.round(r.top)+" bottom"+Math.round(r.bottom)+" h"+Math.round(r.height)+" "+getComputedStyle(ci).display):"null");
+      }catch(e){document.title="DIAG err "+e.message}
+    },1500);
+    return;
+  }
   const T=window.__TAURI__;if(!T)return;
   const invoke=T.core.invoke,listen=T.event.listen,dlg=T.dialog;
 
@@ -120,43 +246,18 @@
     }
   });
 
-  /* ---- 3. 表情面板 ---- */
-  const EMOJIS="😀 😁 😂 🤣 😊 😍 😘 😜 🤔 😎 😭 😡 👍 👏 🙏 💪 🎉 🔥 ❤️ 💔 🌹 ⭐ ✨ 🌈 ☀️ 🍕 🍰 ☕ 🍺 ⚽ 🚗 ✈️ 🐱 🐶 🌸 🍀 🎁 🎵 😄 😅 🙂 🙃 😉 😝 🥳 😴 🥺 😱 🤯 🥱 😇 🤝 ✌️ 🤙 👀 💯 ❗ ❓ 🕐 📌 📎 🎈 🎊 🍀".split(" ");
-  window.toggleEmojiPanel=function(){
-    const p=document.getElementById("emojiPanel");
-    if(!p)return;
-    if(p.classList.contains("open")){p.classList.remove("open");return}
-    if(!p.dataset.built){
-      p.innerHTML=EMOJIS.map(e=>'<button type="button" data-e="'+e+'">'+e+'</button>').join("");
-      p.addEventListener("click",ev=>{
-        const b=ev.target.closest("button[data-e]");
-        if(!b)return;
-        const input=$("#chatInput");
-        const pos=input.selectionStart||input.value.length;
-        input.setRangeText(b.dataset.e,pos,pos,"end");
-        input.focus();
-      });
-      p.dataset.built="1";
-    }
-    p.classList.add("open");
-  };
-  document.addEventListener("click",ev=>{
-    const p=document.getElementById("emojiPanel");
-    if(p&&p.classList.contains("open")&&!ev.target.closest("#emojiPanel")&&!ev.target.closest('[onclick*="toggleEmojiPanel"]'))
-      p.classList.remove("open");
-  });
 
-  /* ---- 4. 剪贴板图片粘贴发送 ---- */
-  async function pasteImageSend(file){
+  /* ---- 4. 剪贴板图片粘贴发送（name 可选：表情包/粘贴图片共用） ---- */
+  async function pasteImageSend(file, displayName){
     const s=(state.chatTab==="msg")?activeSessionObj():null;
     if(!s){showToast("请先选择一个会话再粘贴图片");return}
     const m=M(s.peer);
     if(!m||!m.online){showToast("对方已离线，无法发送图片");return}
-    showToast("正在发送图片…");
+    if(!displayName)showToast("正在发送图片…");
     try{
       const ts=new Date();
       const pad=n=>String(n).padStart(2,"0");
-      const name="截图 "+ts.getFullYear()+"-"+pad(ts.getMonth()+1)+"-"+pad(ts.getDate())+" "+pad(ts.getHours())+pad(ts.getMinutes())+pad(ts.getSeconds())+".png";
+      const name=displayName||("截图 "+ts.getFullYear()+"-"+pad(ts.getMonth()+1)+"-"+pad(ts.getDate())+" "+pad(ts.getHours())+pad(ts.getMinutes())+pad(ts.getSeconds())+".png");
       const sid=await invoke("img_begin",{name});
       const buf=new Uint8Array(await file.arrayBuffer());
       const CHUNK=300*1024;
