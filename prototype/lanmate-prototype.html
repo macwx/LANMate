@@ -244,7 +244,15 @@ svg.ic-s{width:16px;height:16px}
 .file-card .f-progress{position:absolute;left:12px;right:12px;bottom:6px;width:auto}
 .file-card.fail .f-name{color:var(--danger)}
 .msg-badge-row{display:inline-flex;align-items:center;gap:6px;margin-top:2px}
-.chat-input{height:96px;flex-shrink:0;border-top:1px solid var(--border-default);display:flex;flex-direction:column;padding:8px 16px;gap:4px}
+.chat-input{height:auto;min-height:96px;flex-shrink:0;border-top:1px solid var(--border-default);display:flex;flex-direction:column;padding:8px 16px;gap:4px}
+/* 粘贴图片附件条：粘贴后先挂在输入框，随文本一起发送（点发送/Enter 时先发文本再发图） */
+#imgAttach{display:none}
+#imgAttach.has{display:flex;align-items:center;gap:8px;padding:5px 8px;border:1px solid var(--border-default);border-radius:8px;background:var(--bg-body)}
+#imgAttach img{width:44px;height:44px;object-fit:cover;border-radius:6px;cursor:pointer;flex-shrink:0}
+.img-attach-info{font-size:12px;color:var(--text-secondary);display:flex;flex-direction:column;justify-content:center;min-width:0;flex:1}
+.img-attach-name{max-width:220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--text-primary)}
+.img-attach-x{border:none;background:transparent;cursor:pointer;color:var(--text-secondary);font-size:15px;padding:4px 8px;border-radius:6px;flex-shrink:0}
+.img-attach-x:hover{background:rgba(0,0,0,.08);color:var(--danger)}
 .chat-tools{display:flex;gap:4px;align-items:center}
 .chat-input textarea{flex:1;border:none;outline:none;resize:none;font-size:13px;font-family:var(--font);background:transparent;color:var(--text-primary);line-height:20px}
 .rcpt-group{margin:4px 0}
@@ -522,6 +530,7 @@ svg.ic-s{width:16px;height:16px}
             <div class="chat-head" id="chatHead"></div>
             <div class="chat-stream" id="chatStream"></div>
             <div class="chat-input">
+              <div id="imgAttach"></div>
               <div class="chat-tools">
                 <button class="emoji-btn" onclick="showToast('原型演示：选择文件（拖拽到输入区也可发送）')">📎 文件</button>
                 <button class="emoji-btn" onclick="showToast('原型演示：表情选择面板')">😀 表情</button>

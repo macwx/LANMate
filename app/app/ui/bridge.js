@@ -196,8 +196,10 @@
   }
   window.sendChatMessage=function(){
     const input=$("#chatInput");const text=input.value.trim();
-    if(!text)return;
+    const img=pendingImg;
+    if(!text&&!img)return;
     if(state.chatTab==="mass"){
+      if(img){showToast("群发暂不支持图片，请切回消息页签单独发送");return}
       const ids=[...state.massSelected];
       if(!ids.length){showToast("请先在左侧勾选收件人");return}
       input.value="";
@@ -215,17 +217,21 @@
     }
     const s=activeSessionObj();if(!s)return;
     input.value="";
-    s.messages.push({from:"me",type:"text",text,time:nowTime()});
-    renderChatRight();
-    invoke("send_chat",{peerId:s.peer,text}).then(r=>{
-      if(!r.ok){
-        s.messages.push({from:"sys",type:"sys",text:"发送失败："+(r.error||"未知原因"),time:nowTime()});
-        if(state.activeSession===s.id&&state.page==="chat")renderChatRight();
-      }
-    }).catch(e=>{
-      s.messages.push({from:"sys",type:"sys",text:"发送失败："+e,time:nowTime()});
-      if(state.page==="chat")renderChatRight();
-    });
+    pendingImg=null;renderImgAttach();
+    if(text){
+      s.messages.push({from:"me",type:"text",text,time:nowTime()});
+      renderChatRight();
+      invoke("send_chat",{peerId:s.peer,text}).then(r=>{
+        if(!r.ok){
+          s.messages.push({from:"sys",type:"sys",text:"发送失败："+(r.error||"未知原因"),time:nowTime()});
+          if(state.activeSession===s.id&&state.page==="chat")renderChatRight();
+        }
+      }).catch(e=>{
+        s.messages.push({from:"sys",type:"sys",text:"发送失败："+e,time:nowTime()});
+        if(state.page==="chat")renderChatRight();
+      });
+    }
+    if(img)pasteImageSend(img.file,img.name);   // 图片随文本一起发出（IMG| 协议独立消息，紧随文本）
   };
   listen("chat-inbound",ev=>{
     const c=ev.payload;
@@ -247,13 +253,37 @@
   });
 
 
-  /* ---- 4. 剪贴板图片粘贴发送（name 可选：表情包/粘贴图片共用） ---- */
-  async function pasteImageSend(file, displayName){
+  /* ---- 4. 剪贴板图片：粘贴后先挂到输入框（附件条），点发送/Enter 时随文本一起发出 ---- */
+  let pendingImg=null;
+  window.renderImgAttach=function(){
+    const box=$("#imgAttach");if(!box)return;
+    if(!pendingImg){box.classList.remove("has");box.innerHTML="";return}
+    box.classList.add("has");
+    box.innerHTML='<img src="'+pendingImg.url+'" title="点击移除" onclick="removePendingImg()">'
+      +'<div class="img-attach-info"><div class="img-attach-name">'+esc(pendingImg.name)+'</div>'
+      +'<div>'+esc(fmtSize(pendingImg.file.size))+' · 将随消息一起发送</div></div>'
+      +'<button class="img-attach-x" title="移除" onclick="removePendingImg()">✕</button>';
+  };
+  window.removePendingImg=function(){
+    if(pendingImg&&pendingImg.url)URL.revokeObjectURL(pendingImg.url);
+    pendingImg=null;renderImgAttach();
+  };
+  function attachPendingImg(f){
     const s=(state.chatTab==="msg")?activeSessionObj():null;
     if(!s){showToast("请先选择一个会话再粘贴图片");return}
+    if(pendingImg&&pendingImg.url)URL.revokeObjectURL(pendingImg.url);
+    const ts=new Date();const pad=n=>String(n).padStart(2,"0");
+    pendingImg={file:f,url:URL.createObjectURL(f),
+      name:"截图 "+ts.getFullYear()+"-"+pad(ts.getMonth()+1)+"-"+pad(ts.getDate())+" "+pad(ts.getHours())+pad(ts.getMinutes())+pad(ts.getSeconds())+".png"};
+    renderImgAttach();
+    const input=$("#chatInput");if(input)input.focus();
+  }
+  async function pasteImageSend(file, displayName){
+    const s=(state.chatTab==="msg")?activeSessionObj():null;
+    if(!s){showToast("请先选择一个会话再发送图片");return}
     const m=M(s.peer);
     if(!m||!m.online){showToast("对方已离线，无法发送图片");return}
-    if(!displayName)showToast("正在发送图片…");
+    showToast("正在发送图片…");
     try{
       const ts=new Date();
       const pad=n=>String(n).padStart(2,"0");
@@ -286,7 +316,7 @@
     for(const it of items){
       if(it.kind==="file"&&it.type.startsWith("image/")){
         const f=it.getAsFile();
-        if(f){ev.preventDefault();pasteImageSend(f);return}
+        if(f){ev.preventDefault();attachPendingImg(f);return}
       }
     }
   });
