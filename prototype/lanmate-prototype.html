@@ -1261,7 +1261,7 @@ function renderChat(){
     const list=[...SESSIONS].sort((a,b)=>(b.pinned?1:0)-(a.pinned?1:0));
     left.innerHTML=`<div class="search-box" style="margin-bottom:8px;height:28px"><svg class="ic ic-s"><use href="#ic-search"/></svg><input placeholder="搜索会话" oninput="filterSessions(this.value)"></div>`
       +list.map(s=>{const m=M(s.peer);const last=s.messages[s.messages.length-1];
-        const prev=s.mass?"[群发] "+last.text:(last.type==="file"?"[文件] "+last.file.name:last.text);
+        const prev=s.mass?"[群发] "+(last.text||""):(last.type==="file"?"[文件] "+((last.file&&last.file.name)||""):(last.type==="image"?"[图片]":(last.type==="sys"?(last.text||""):last.text||"")));
         const name=s.mass?"群发记录":m.name;
         return `<div class="session-item ${state.activeSession===s.id?"active":""}" data-sid="${s.id}" onclick="selectSession('${s.id}')">
           <div class="avatar" style="background:${s.mass?"var(--brand-500)":avColor(name)}">${s.mass?"📢":esc(name.charAt(0))}</div>
