@@ -1,0 +1,24 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/lanmate-core",
+    "crates/lanmate-service",
+    "app",
+]
+
+[workspace.package]
+version = "0.2.0"
+edition = "2021"
+license = "MIT"
+
+[workspace.dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+if-addrs = "0.13"
+sha2 = "0.10"
+base64 = "0.22"
+
+[profile.release]
+lto = true
+codegen-units = 1
+strip = true

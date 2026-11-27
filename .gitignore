@@ -1,0 +1,21 @@
+# Rust / Cargo
+app/target/
+**/*.rs.bk
+
+# 编译产物与安装器（不入库）
+*.exe
+tools/rustup-init.exe
+
+# Node / 前端构建（本项目为静态前端，理论无）
+node_modules/
+
+# 系统与编辑器
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.swp
+
+# 临时文件
+~$*
+*.log

@@ -1,0 +1,71 @@
+//! 全局常量与节点身份。
+
+use std::fs;
+use std::path::PathBuf;
+
+/// UDP 广播发现端口
+pub const DISCOVERY_PORT: u16 = 43110;
+/// TCP 消息直连端口
+pub const TCP_PORT: u16 = 43111;
+/// HTTP 文件站端口
+pub const HTTP_PORT: u16 = 43112;
+/// 协议版本
+pub const PROTOCOL_VERSION: u32 = 1;
+/// 对端心跳超时（秒），超过即判定离线
+pub const PEER_TIMEOUT_SECS: u64 = 10;
+/// announce 广播间隔（秒）
+pub const ANNOUNCE_INTERVAL_SECS: u64 = 2;
+/// 发现包 magic
+pub const DISCOVERY_MAGIC: &str = "LANMATE";
+/// 应用配置目录名
+pub const APP_DIR: &str = "lanmate";
+
+/// 返回（并按需创建）本应用的配置目录。
+pub fn app_config_dir() -> PathBuf {
+    let dir = dirs_home().join("AppData").join("Roaming").join(APP_DIR);
+    let _ = fs::create_dir_all(&dir);
+    dir
+}
+
+fn dirs_home() -> PathBuf {
+    std::env::var("USERPROFILE")
+        .or_else(|_| std::env::var("HOME"))
+        .map(PathBuf::from)
+        .unwrap_or_else(|_| PathBuf::from("."))
+}
+
+/// 读取或创建持久化的节点 ID（跨重启稳定，用于区分自己与对端）。
+pub fn load_or_create_node_id() -> String {
+    let path = app_config_dir().join("node_id");
+    if let Ok(s) = fs::read_to_string(&path) {
+        let s = s.trim().to_string();
+        if !s.is_empty() {
+            return s;
+        }
+    }
+    let id = format!(
+        "{}-{:08x}",
+        hostname_fallback(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_nanos() as u32
+    );
+    let _ = fs::write(&path, &id);
+    id
+}
+
+/// 主机名（取不到时回退 "pc"）。
+pub fn hostname() -> String {
+    std::env::var("COMPUTERNAME")
+        .or_else(|_| std::env::var("HOSTNAME"))
+        .unwrap_or_else(|_| "pc".into())
+}
+
+fn hostname_fallback() -> String {
+    hostname()
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric())
+        .collect::<String>()
+        .to_lowercase()
+}

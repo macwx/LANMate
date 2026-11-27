@@ -1,0 +1,314 @@
+# -*- coding: utf-8 -*-
+"""把原型 HTML 构建为客户端 UI（app/ui/index.html）。
+
+客户端化内容：
+1.  删除「静态原型说明」横幅
+2.  删除顶栏 3 个演示按钮 + 假窗口控制按钮 + 通知铃铛
+3.  主窗口铺满整个应用窗口（去除两侧空白）
+4.  删除开场演示 setTimeout 代码
+5.  品牌副标题去掉「原型」
+6.  扫描按钮改为真实「刷新设备」
+7.  删除分组管理下拉（V0.1 无分组管理）
+8.  聊天工具栏：📎 文件接真实共享、删除表情按钮、新增「发送」按钮
+9.  机器详情：删除批量分发/部署软件/资产详情按钮，删除内存/磁盘卡片
+10. 批量操作条：删除分发/部署按钮
+11. 导航「批量分发/软件部署/资产概览」标记为即将上线（行为拦截在 bridge.js）
+12. 传输页按钮接真实（清空已完成 / 打开接收目录）
+13. 删除引用已删按钮的 JS 监听（避免脚本报错）
+14. 设置模态精简：仅保留昵称（只读）/保存目录/端口/关于
+15. 追加 bridge.js（Tauri 桥接层；浏览器直开时 demo 数据仍可预览）
+
+用法：python tools/build_ui.py
+"""
+import io
+import os
+import re
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+SRC = os.path.join(ROOT, "prototype", "lanmate-prototype.html")
+DST = os.path.join(ROOT, "app", "app", "ui", "index.html")
+
+html = io.open(SRC, encoding="utf-8").read()
+n0 = len(html)
+
+
+def remove_div_block(h, start_idx):
+    """从 start_idx（一个 <div ...> 开始标签）起，按括号平衡删除整个 div 块。"""
+    depth = 0
+    for m in re.finditer(r"<div\b[^>]*>|</div>", h[start_idx:]):
+        if m.group(0).startswith("</"):
+            depth -= 1
+            if depth == 0:
+                end = start_idx + m.end()
+                return h[:start_idx] + h[end:]
+        else:
+            depth += 1
+    return h
+
+
+def drop_row(h, marker):
+    """删除包含 marker 的整个 <div class="set-row"> 块。"""
+    i = h.find(marker)
+    if i < 0:
+        print("  [WARN] 未找到待删行: %s" % marker)
+        return h
+    start = h.rfind('<div class="set-row">', 0, i)
+    return remove_div_block(h, start)
+
+
+# 1. 删除静态原型说明横幅
+html = re.sub(r'<div class="proto-note"[^>]*>.*?</div>\s*', "", html, flags=re.S)
+html = re.sub(r"<div><b>静态原型说明</b>.*?</div>\s*", "", html, flags=re.S)
+
+# 2. 删除顶栏 3 个演示按钮 + 假窗口控制 + 铃铛
+html = re.sub(r'\s*<button class="demo-btn"[^>]*>[^<]*</button>', "", html)
+html = re.sub(r'\s*<button class="icon-btn" onclick="showToast\(\'原型演示：最小化到任务栏\'\)"[^>]*>.*?</button>', "", html, flags=re.S)
+html = re.sub(r'\s*<button class="icon-btn" onclick="showToast\(\'原型演示：关闭到托盘常驻\'\)"[^>]*>.*?</button>', "", html, flags=re.S)
+html = re.sub(r'\s*<button class="icon-btn" id="bellBtn".*?</button>', "", html, flags=re.S)
+
+# 删除悬浮窗演示小组件（触发按钮已删，本体一并删除避免残留引用）
+gi = html.find('<div class="float-widget" id="floatWidget"')
+if gi > 0:
+    html = remove_div_block(html, gi)
+# 删除他人资产详情模态（触发按钮已删）与其打开函数
+gi = html.find('<div class="modal-mask" id="assetModal">')
+if gi > 0:
+    html = remove_div_block(html, gi)
+html = re.sub(r'function openAssetModal\(id\)\{.*?\n\}\n\s*', "", html, count=1, flags=re.S)
+
+# 3. 主窗口铺满应用窗口
+html = html.replace(
+    ".window{width:1000px;height:720px;margin:10px 0 24px;background:var(--bg-panel);"
+    "border-radius:10px;box-shadow:0 8px 32px rgba(43,41,38,.18);display:flex;"
+    "flex-direction:column;overflow:hidden;position:relative;transition:width .2s ease-out;flex-shrink:0}",
+    ".window{width:100vw;height:100vh;margin:0;background:var(--bg-panel);"
+    "border-radius:0;box-shadow:none;display:flex;flex-direction:column;"
+    "overflow:hidden;position:relative;transition:width .2s ease-out;flex-shrink:0}",
+)
+html = html.replace("body{font-family:var(--font);font-size:13px;line-height:20px;"
+                    "color:var(--text-primary);background:#E9E7E3;display:flex;"
+                    "flex-direction:column;align-items:center;overflow:auto}",
+                    "body{font-family:var(--font);font-size:13px;line-height:20px;"
+                    "color:var(--text-primary);background:var(--bg-panel);display:flex;"
+                    "flex-direction:column;align-items:stretch;overflow:auto}")
+
+# 5. 品牌副标题去掉「原型」
+html = html.replace("局域网通信管理器 · 原型", "局域网通信管理器")
+
+# 6. 扫描按钮改真实刷新
+html = html.replace('<button class="btn btn-secondary" id="scanBtn">开始扫描网段</button>',
+                    '<button class="btn btn-secondary" id="scanBtn">刷新设备</button>')
+
+# 7. 删除分组管理下拉整块
+gi = html.find('<div class="dropdown" id="groupMenuWrap">')
+if gi > 0:
+    html = remove_div_block(html, gi)
+
+# 8. 聊天工具栏：真实文件共享 + 表情面板 + 发送按钮
+html = html.replace(
+    '''<button class="emoji-btn" onclick="showToast('原型演示：选择文件（拖拽到输入区也可发送）')">📎 文件</button>
+                <button class="emoji-btn" onclick="showToast('原型演示：表情选择面板')">😀 表情</button>''',
+    '''<button class="emoji-btn" onclick="chatShareFile()">📎 文件</button>
+                <button class="emoji-btn" onclick="toggleEmojiPanel()">😀 表情</button>
+                <span style="flex:1"></span>
+                <button class="btn btn-primary btn-sm" onclick="sendChatMessage()">发送</button>''')
+
+# 9. 机器详情卡片精简
+html = html.replace('${m.online?"在线 · 5 分钟前活跃":"离线"}', '${m.online?"在线":"离线"}')
+html = html.replace(
+    '''    <div class="mini-cards">
+      <div class="mini-card"><div class="k">系统版本</div><div class="v">${esc(m.os)}</div></div>
+      <div class="mini-card"><div class="k">内存</div><div class="v">${m.mem}</div></div>
+      <div class="mini-card" style="grid-column:1/-1"><div class="k">磁盘</div><div class="v">${m.disk}</div></div>
+    </div>''',
+    '''    <div class="mini-cards">
+      <div class="mini-card"><div class="k">系统版本</div><div class="v">${esc(m.os)}</div></div>
+      <div class="mini-card"><div class="k">蓝莓特版本</div><div class="v">${esc(m.version||"—")}</div></div>
+    </div>''')
+html = html.replace("""      <button class="btn btn-secondary" onclick="prefillWizard('dispatch','${m.id}')">批量分发</button>
+      <button class="btn btn-secondary" onclick="prefillWizard('deploy','${m.id}')">部署软件</button>
+      <button class="btn btn-secondary" onclick="openSharer('${m.id}')">查看文件站</button>
+      <button class="btn btn-secondary" onclick="openAssetModal('${m.id}')">资产详情</button>""",
+    """      <button class="btn btn-secondary" onclick="openSharer('${m.id}')">查看文件站</button>""")
+html = html.replace(
+    '<div style="font-size:11px;color:var(--text-tertiary);margin-top:10px">'
+    '${m.allowDeploy?"✓ 已允许远程部署":"✕ 未允许远程部署"} · '
+    '${m.share?"✓ 已开启文件站":"✕ 未开启文件站"} · 右键菜单（原型静态）含复制 IP / 改分组</div>',
+    '<div style="font-size:11px;color:var(--text-tertiary);margin-top:10px">'
+    '${m.share?"✓ 已开启文件站 · 对方可浏览并下载":"✕ 未开启文件站"}</div>')
+
+# 10. 批量操作条：删除分发/部署
+html = html.replace("""          <button class="btn btn-secondary" onclick="massFromSelect('dispatch')">分发</button>
+          <button class="btn btn-secondary" onclick="massFromSelect('deploy')">部署</button>""", "")
+
+# 11. 导航即将上线标记
+for pid, label in [("dispatch", "批量分发"), ("deploy", "软件部署"), ("assets", "资产概览")]:
+    html = html.replace(
+        '<button class="nav-item" data-page="%s" title="%s">' % (pid, label),
+        '<button class="nav-item soon" data-page="%s" title="%s（后续版本上线）">' % (pid, label))
+html = html.replace("</style>", ".nav-item.soon{opacity:.4}\n</style>", 1)
+
+# 12. 传输页按钮接真实
+html = html.replace("onclick=\"showToast('原型演示：已清空已完成记录')\"", 'onclick="clearDoneTransfers()"')
+html = html.replace("onclick=\"showToast('原型演示：打开所在目录')\"", 'onclick="openRecvDir()"')
+html = html.replace("""`<button class="btn btn-text btn-sm" onclick="showToast('原型演示：打开文件夹')">打开文件夹</button>
+         <button class="btn btn-text btn-sm" onclick="showToast('原型演示：再次发送')">再次发送</button>`);""",
+    """`<button class="btn btn-text btn-sm" onclick="openRecvDir()">打开文件夹</button>`);""")
+html = html.replace("""acts=`<button class="btn btn-text btn-sm" onclick="showToast('原型演示：传输详情')">详情</button>`;""",
+                    'acts="";')
+html = html.replace("onclick=\"showToast('原型演示：打开所在文件夹')\"", 'onclick="openRecvDir()"')
+
+# 群发「展开收件人列表」demo 按钮删除
+html = html.replace(""" · <button class="btn btn-text" style="height:20px;font-size:12px" onclick="showToast('原型演示：展开收件人列表')">展开收件人列表 ▾</button>""", "")
+
+# 13. 删除引用已删按钮的 JS 监听
+html = re.sub(r'\$\("#bellBtn"\)\.addEventListener\([^\n]*\n', "", html)
+html = re.sub(r'\$\("#btnNarrow"\)\.addEventListener\("click",function\(\)\{.*?\n\}\);\s*', "", html, flags=re.S)
+html = re.sub(r'\$\("#btnFloat"\)\.addEventListener\("click",function\(\)\{.*?\n\}\);\s*', "", html, flags=re.S)
+html = re.sub(r'function hideFloatWidget\(\)\{[^}]*\}\s*', "", html)
+html = re.sub(r'\$\("#btnConfirm"\)\.addEventListener\([^\n]*\n', "", html)
+html = re.sub(r'\$\("#scanBtn"\)\.addEventListener\("click",function\(\)\{.*?\},90\);\s*\}\);\s*', "", html, flags=re.S)
+
+# 14. 设置模态精简
+html = html.replace('<button data-anchor="set-receive"><svg class="ic ic-s"><use href="#ic-shield"/></svg>接收策略</button>', "")
+gi = html.find('<div class="set-group" id="set-receive">')
+if gi > 0:
+    html = remove_div_block(html, gi)
+html = drop_row(html, 's-name">分组')
+html = drop_row(html, "开机自动启动")
+html = drop_row(html, "启动时最小化到托盘")
+html = drop_row(html, "并发传输数")
+html = drop_row(html, "断点续传")
+html = drop_row(html, "UDP 广播间隔")
+html = drop_row(html, "扫描兜底")
+html = drop_row(html, "检查更新")
+# 昵称：真实值由 bridge 填入，V0.1 只读
+html = html.replace('<input class="select" style="width:180px" value="大橘">',
+                    '<input class="select" style="width:180px" id="setNickname" readonly value="" title="昵称修改将在后续版本支持">')
+# 保存目录：接真实选择器（仅改 set-transfer 组内那一处）
+gi = html.find('id="set-transfer"')
+if gi > 0:
+    si = html.find('value="C:\\Downloads"', gi)
+    if si > 0:
+        html = html[:si] + 'id="setRecvDirInput" value=""' + html[si + len('value="C:\\Downloads"'):]
+        si2 = html.find("onclick=\"showToast('原型演示：打开目录选择器')\"", gi)
+        if si2 > 0:
+            html = html[:si2] + 'onclick="changeRecvDir()"' + html[si2 + len("onclick=\"showToast('原型演示：打开目录选择器')\""):]
+# 端口：显示真实端口（只读）
+html = html.replace('<input class="pkg-param" style="width:80px" value="9500"><input class="pkg-param" style="width:80px" value="9501"><input class="pkg-param" style="width:80px" value="8899">',
+                    '<input class="pkg-param" style="width:80px" value="43110" readonly><input class="pkg-param" style="width:80px" value="43111" readonly><input class="pkg-param" style="width:80px" value="43112" readonly>')
+html = html.replace("版本 1.0.0 · Tauri 2 · Windows 10+", "版本 0.1.0 · Tauri 2 · Windows 10+")
+
+# 4b. 掏空全部演示数据常量（运行时数据一律由 bridge.js 注入，杜绝任何原型残留）
+html = re.sub(r"const GROUPS = \[.*?\];", 'const GROUPS = ["局域网"];', html, count=1, flags=re.S)
+html = re.sub(r"const MACHINES = \[.*?\];", "const MACHINES = [];", html, count=1, flags=re.S)
+html = re.sub(r"const SESSIONS = \[.*?\];", "const SESSIONS = [];", html, count=1, flags=re.S)
+html = re.sub(r"const TRANSFERS = \{.*?\};",
+              "const TRANSFERS = {active:[],done:[],failed:[]};", html, count=1, flags=re.S)
+html = re.sub(r"const SHARERS = \[.*?\];", "const SHARERS = [];", html, count=1, flags=re.S)
+
+# 聊天 📎 文件：已在第 8 步直接接 chatShareFile()（此处兜底）
+html = html.replace('<button class="emoji-btn" onclick="pickShareFiles()">📎 文件</button>',
+                    '<button class="emoji-btn" onclick="chatShareFile()">📎 文件</button>')
+
+# 昵称：可编辑 + 保存按钮（真实持久化，重启广播生效）
+html = html.replace(
+    '<input class="select" style="width:180px" id="setNickname" readonly value="" title="昵称修改将在后续版本支持">',
+    '<input class="select" style="width:180px" id="setNickname" maxlength="20" value="" placeholder="显示给其他人的名称">'
+    '<button class="btn btn-secondary btn-sm" onclick="saveNickname()">保存</button>')
+
+# 16. 自绘标题栏：去掉系统蓝条（decorations:false），顶栏变拖拽区 + 真实窗口按钮
+html = html.replace('<div class="topbar">', '<div class="topbar" data-tauri-drag-region>')
+html = html.replace('<div class="brand">', '<div class="brand" data-tauri-drag-region>')
+html = html.replace(
+    '<button class="icon-btn" id="settingsBtn" title="设置"><svg class="ic"><use href="#ic-gear"/></svg></button>',
+    '''<button class="icon-btn" id="settingsBtn" title="设置"><svg class="ic"><use href="#ic-gear"/></svg></button>
+      <span class="winsep"></span>
+      <button class="winbtn" id="btnWinMin" title="最小化"><svg width="12" height="12" viewBox="0 0 12 12"><path d="M1.5 6 H10.5" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg></button>
+      <button class="winbtn" id="btnWinMax" title="最大化 / 还原"><svg width="12" height="12" viewBox="0 0 12 12"><rect x="1.8" y="1.8" width="8.4" height="8.4" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.4"/></svg></button>
+      <button class="winbtn winbtn-close" id="btnWinClose" title="关闭"><svg width="12" height="12" viewBox="0 0 12 12"><path d="M2 2 L10 10 M10 2 L2 10" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg></button>''')
+
+# 17. 表情面板（内容与行为由 bridge.js 填充）
+html = html.replace('<div class="chat-input">',
+                    '''<div id="emojiPanel" style="display:none"></div>
+            <div class="chat-input">''', 1)
+
+# 客户端专属 CSS（自绘标题栏 + 表情面板 + 聊天图片）
+html = html.replace("</style>", """
+/* ---- 客户端专属（build_ui 注入） ---- */
+.topbar{user-select:none}
+.winsep{width:1px;height:20px;background:var(--border-default);margin:0 4px}
+.winbtn{width:36px;height:32px;display:flex;align-items:center;justify-content:center;border:none;background:transparent;border-radius:6px;cursor:pointer;color:var(--text-secondary)}
+.winbtn:hover{background:rgba(0,0,0,.08);color:var(--text-primary)}
+.winbtn-close:hover{background:#E5484D;color:#fff}
+#emojiPanel{position:absolute;bottom:calc(100% + 4px);left:12px;width:268px;max-height:186px;overflow:auto;background:var(--bg-panel);border:1px solid var(--border-default);border-radius:10px;box-shadow:0 8px 24px rgba(43,41,38,.16);padding:8px;display:none;grid-template-columns:repeat(8,1fr);gap:2px;z-index:80}
+#emojiPanel.open{display:grid}
+#emojiPanel button{font-size:18px;line-height:30px;height:30px;border:none;background:transparent;border-radius:6px;cursor:pointer}
+#emojiPanel button:hover{background:rgba(0,0,0,.06)}
+.chat-input{position:relative}
+.img-msg{max-width:280px;max-height:220px;border-radius:10px;display:block;cursor:zoom-in}
+.img-fallback{font-size:12px;color:var(--text-tertiary);padding:4px 2px}
+</style>""", 1)
+
+# 18. 品牌更名：大橘 → 蓝莓特（LANMate 谐音）
+html = html.replace("大橘", "蓝莓特")
+html = html.replace("版本 0.1.0 · Tauri 2 · Windows 10+", "版本 0.2.0 · Tauri 2 · Windows 10+")
+
+# 19. 关于区：作者信息 + 开源仓库链接（替换原型演示的"开源许可"行）
+html = html.replace(
+    '''<div style="font-size:11px;color:var(--text-tertiary);padding-top:8px"><a href="javascript:void(0)" style="color:var(--brand-600)" onclick="showToast('原型演示：打开开源许可页面')">开源许可</a> · 免费使用 · 无广告</div>''',
+    '''<div style="font-size:12px;color:var(--text-tertiary);padding-top:10px;line-height:2">
+              <div>作者：<b style="color:var(--text-primary)">马超伟</b>（清如许）</div>
+              <div>开源：<a href="https://github.com/macwx/LANMate" target="_blank" style="color:var(--brand-600)">github.com/macwx/LANMate</a> · 觉得好用请点个 Star</div>
+              <div>博客：<a href="https://www.macw.cc" target="_blank" style="color:var(--brand-600)">www.macw.cc</a> · MIT 许可 · 免费使用 · 无广告</div>
+            </div>''')
+
+# 4+15. 删除开场演示块，补全尾部并挂 bridge.js
+TAIL = '</script>\n<script src="bridge.js"></script>\n</body>\n</html>\n'
+demo_start = html.find("/* 开场演示")
+if demo_start > 0:
+    html = html[:demo_start].rstrip() + "\n" + TAIL
+else:
+    html = re.sub(r"</script>\s*(</body>\s*</html>\s*)?$", TAIL, html, count=1)
+
+io.open(DST, "w", encoding="utf-8").write(html)
+
+checks = {
+    "说明横幅已删": "静态原型说明" not in html,
+    "原型字样已清": "· 原型" not in html,
+    "演示按钮已删": "demo-btn id" not in html and 'class="demo-btn"' not in html,
+    "窗口已铺满": "width:100vw;height:100vh" in html,
+    "开场演示已删": "开场演示" not in html,
+    "发送按钮已加": "onclick=\"sendChatMessage()\">发送" in html,
+    "分组管理已删": "groupMenuWrap" not in html,
+    "资产详情已删": "openAssetModal('${m.id}')" not in html,
+    "内存磁盘卡片已删": "m.mem" not in html and "m.disk" not in html,
+    "导航 soon 已标": html.count("nav-item soon") == 3,
+    "假窗口按钮已删": "最小化到任务栏" not in html,
+    "铃铛监听已删": "bellBtn" not in html,
+    "窄窗悬浮监听已删": "btnNarrow" not in html and "btnFloat" not in html and "hideFloatWidget" not in html,
+    "假扫描已删": "扫描中…（" not in html,
+    "桥接层已接": "bridge.js" in html,
+    "作者信息已加": "马超伟" in html and "github.com/macwx/LANMate" in html,
+    "开源许可演示已删": "打开开源许可页面" not in html,
+    "设置项已精简": "开机自动启动" not in html and "并发传输数" not in html,
+    "真实端口已填": 'value="43110" readonly' in html,
+    "演示数据已掏空": "设计部-张伟" not in html and "const MACHINES = [];" in html and "const SESSIONS = [];" in html,
+    "昵称可保存": "saveNickname()" in html,
+    "聊天文件已接": "chatShareFile()" in html,
+    "已更名蓝莓特": "大橘" not in html and "蓝莓特 LANMate" in html,
+    "版本已升0.2.0": "版本 0.2.0" in html,
+    "自绘标题栏": "data-tauri-drag-region" in html and "btnWinClose" in html,
+    "表情面板已加": 'onclick="toggleEmojiPanel()"' in html and 'id="emojiPanel"' in html,
+    "图片消息样式": "img-msg" in html,
+}
+print("index.html 构建完成: %d -> %d 字符" % (n0, len(html)))
+fails = 0
+for k, v in checks.items():
+    print(("  [OK]   " if v else "  [FAIL] ") + k)
+    fails += 0 if v else 1
+# 残留的原型演示 toast（应仅剩“即将上线”页面内部的）
+left = re.findall(r"原型演示：[^'\")]+", html)
+print("残留原型演示 toast: %d 处" % len(left))
+for x in sorted(set(left)):
+    print("   -", x)

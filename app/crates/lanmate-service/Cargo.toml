@@ -1,0 +1,9 @@
+[package]
+name = "lanmate-service"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "大橘 LANMate Windows 后台服务（V1.0 预留壳）"
+
+[dependencies]
+lanmate-core = { path = "../lanmate-core" }

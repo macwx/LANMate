@@ -1,0 +1,1986 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>大橘 LANMate · 可点击原型</title>
+<style>
+/* ================= 设计令牌（Phase 1 视觉规范） ================= */
+:root{
+  --brand-500:#F2762E; --brand-600:#D95F1A; --brand-100:#FDEBDC; --brand-50:#FEF6F0; --brand-text:#8A3D0F;
+  --success:#3BA55C; --success-bg:#E8F5EC;
+  --warning:#E6A817; --warning-bg:#FDF4E0;
+  --danger:#D64545; --danger-bg:#FBEAEA;
+  --info:#4C8DD6;
+  --bg-app:#F6F5F3; --bg-panel:#FFFFFF; --bg-hover:#F1EFEC; --bg-selected:#FDEBDC;
+  --border-default:#E4E1DC; --border-strong:#D0CCC5;
+  --text-primary:#2B2926; --text-secondary:#6B6862; --text-tertiary:#9C9890; --text-disabled:#C4C0B8;
+  --shadow-modal:0 4px 12px rgba(43,41,38,.10);
+  --shadow-card:0 2px 8px rgba(43,41,38,.06);
+  --font:"PingFang SC","Microsoft YaHei","Segoe UI",sans-serif;
+  --mono:"Cascadia Mono","Consolas",monospace;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%}
+body{font-family:var(--font);font-size:13px;line-height:20px;color:var(--text-primary);background:#E9E7E3;display:flex;flex-direction:column;align-items:center;overflow:auto}
+button{font-family:var(--font);cursor:pointer}
+input,textarea,select{font-family:var(--font)}
+:focus-visible{outline:2px solid rgba(242,118,46,.5);outline-offset:1px;border-radius:4px}
+.mono{font-family:var(--mono);font-size:12px;line-height:18px;color:var(--text-secondary)}
+svg.ic{width:20px;height:20px;stroke:currentColor;fill:none;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round;flex-shrink:0}
+svg.ic-s{width:16px;height:16px}
+
+/* ================= 原型说明条 ================= */
+.proto-note{width:1000px;max-width:calc(100vw - 16px);margin-top:10px;background:var(--bg-app);border:1px solid var(--border-default);border-radius:8px;padding:6px 14px;font-size:12px;line-height:18px;color:var(--text-secondary);display:flex;gap:6px;align-items:flex-start}
+.proto-note b{color:var(--brand-text);font-weight:600}
+.proto-note svg{margin-top:2px;color:var(--brand-500)}
+
+/* ================= 主窗口 ================= */
+.window{width:1000px;height:720px;margin:10px 0 24px;background:var(--bg-panel);border-radius:10px;box-shadow:0 8px 32px rgba(43,41,38,.18);display:flex;flex-direction:column;overflow:hidden;position:relative;transition:width .2s ease-out;flex-shrink:0}
+.window.narrow{width:880px}
+
+/* 顶栏 48px */
+.topbar{height:48px;flex-shrink:0;display:flex;align-items:center;padding:0 12px 0 16px;border-bottom:1px solid var(--border-default);background:var(--bg-panel);gap:10px}
+.brand{display:flex;align-items:center;gap:8px}
+.brand-name{font-size:18px;line-height:26px;font-weight:600}
+.brand-sub{font-size:12px;line-height:18px;color:var(--text-tertiary);margin-left:2px}
+.narrow .brand-sub{display:none}
+.topbar-right{margin-left:auto;display:flex;align-items:center;gap:4px}
+.demo-btn{height:24px;padding:0 8px;border-radius:6px;border:1px dashed var(--border-strong);background:var(--bg-app);font-size:11px;color:var(--text-secondary);margin-right:2px}
+.demo-btn:hover{color:var(--brand-600);border-color:var(--brand-500);background:var(--brand-50)}
+.demo-btn.on{background:var(--brand-100);color:var(--brand-text);border-style:solid;border-color:var(--brand-500)}
+.icon-btn{width:28px;height:28px;border-radius:6px;border:none;background:transparent;color:var(--text-secondary);display:flex;align-items:center;justify-content:center}
+.icon-btn:hover{background:var(--bg-hover);color:var(--text-primary)}
+.icon-btn .dot{position:absolute;top:4px;right:4px;width:7px;height:7px;border-radius:50%;background:var(--danger);border:1.5px solid #fff}
+.icon-btn{position:relative}
+
+/* ================= 左侧导航 ================= */
+.main{flex:1;display:flex;min-height:0}
+.sidenav{width:72px;flex-shrink:0;background:var(--bg-app);border-right:1px solid var(--border-default);display:flex;flex-direction:column;align-items:center;padding:10px 0 8px;gap:4px;transition:width .2s ease-out}
+.narrow .sidenav{width:56px}
+.nav-item{width:56px;height:52px;border:none;background:transparent;border-radius:8px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;color:var(--text-secondary);position:relative;transition:background .15s,color .15s}
+.narrow .nav-item{width:40px}
+.nav-item:hover{background:var(--bg-hover);color:var(--text-primary)}
+.nav-item.active{background:var(--bg-selected);color:var(--brand-500)}
+.nav-item.active::before{content:"";position:absolute;left:-8px;top:18px;width:3px;height:16px;border-radius:2px;background:var(--brand-500)}
+.narrow .nav-item.active::before{left:0}
+.nav-item .lbl{font-size:11px;line-height:14px}
+.narrow .nav-item .lbl{display:none}
+.nav-badge{position:absolute;top:3px;right:5px;min-width:16px;height:16px;border-radius:8px;background:var(--danger);color:#fff;font-size:11px;font-weight:600;line-height:16px;text-align:center;padding:0 4px;display:none}
+.nav-badge.show{display:block}
+.nav-item .nav-badge.warn{background:var(--brand-500)}
+.side-bottom{margin-top:auto;display:flex;flex-direction:column;align-items:center;gap:4px;width:100%}
+.tray-hint{font-size:11px;color:var(--text-tertiary);display:flex;align-items:center;gap:4px;padding:4px 0}
+
+/* ================= 内容区 ================= */
+.content{flex:1;min-width:0;display:flex;flex-direction:column;position:relative;background:var(--bg-panel)}
+.page{display:none;flex:1;min-height:0;flex-direction:column;padding:24px;overflow:hidden}
+.page.active{display:flex}
+.page-head{height:40px;flex-shrink:0;display:flex;align-items:center;gap:12px;margin-bottom:16px}
+.page-head h2{font-size:15px;line-height:22px;font-weight:600}
+.head-actions{margin-left:auto;display:flex;align-items:center;gap:8px}
+.scroll-area{flex:1;min-height:0;overflow:auto}
+
+/* 状态栏 28px */
+.statusbar{height:28px;flex-shrink:0;border-top:1px solid var(--border-default);background:var(--bg-app);display:flex;align-items:center;padding:0 16px;gap:16px;font-size:12px;color:var(--text-secondary)}
+.statusbar .sep{flex:1}
+.st-dot{width:8px;height:8px;border-radius:50%;display:inline-block;margin-right:6px;vertical-align:-1px}
+.st-dot.on{background:var(--success)} .st-dot.off{background:var(--text-disabled)}
+
+/* ================= 按钮体系 ================= */
+.btn{height:32px;padding:0 16px;border-radius:8px;font-size:13px;font-weight:400;display:inline-flex;align-items:center;gap:6px;border:1px solid transparent;transition:background .15s,color .15s,border-color .15s;white-space:nowrap}
+.btn-primary{background:var(--brand-500);color:#fff;font-weight:600}
+.btn-primary:hover{background:var(--brand-600)}
+.btn-secondary{background:var(--bg-panel);color:var(--text-primary);border-color:var(--border-strong)}
+.btn-secondary:hover{background:var(--bg-hover)}
+.btn-text{background:transparent;color:var(--brand-600);height:28px;padding:0 8px}
+.btn-text:hover{background:var(--bg-hover)}
+.btn-danger{background:transparent;color:var(--danger);border-color:rgba(214,69,69,.4)}
+.btn-danger:hover{background:var(--danger-bg)}
+.btn-sm{height:26px;padding:0 10px;font-size:12px;border-radius:6px}
+.btn:disabled{background:var(--bg-hover)!important;color:var(--text-disabled)!important;border-color:var(--border-default)!important;cursor:not-allowed}
+
+/* ================= 通用小组件 ================= */
+.search-box{display:flex;align-items:center;gap:6px;height:32px;padding:0 10px;border:1px solid var(--border-strong);border-radius:8px;background:var(--bg-panel);color:var(--text-tertiary);flex:1;min-width:0}
+.search-box input{border:none;outline:none;flex:1;min-width:0;font-size:13px;background:transparent;color:var(--text-primary)}
+.select{height:32px;border:1px solid var(--border-strong);border-radius:8px;background:var(--bg-panel);padding:0 8px;font-size:12px;color:var(--text-primary)}
+.dot{width:8px;height:8px;border-radius:50%;display:inline-block;flex-shrink:0}
+.dot.on{background:var(--success)} .dot.off{background:var(--text-disabled)} .dot.busy{background:var(--warning);animation:pulse 1.5s infinite}
+@keyframes pulse{0%,100%{opacity:1}50%{opacity:.4}}
+.badge{min-width:16px;height:16px;border-radius:8px;background:var(--danger);color:#fff;font-size:11px;font-weight:600;line-height:16px;text-align:center;padding:0 5px;display:inline-block}
+.badge.brand{background:var(--brand-500)}
+.badge.gray{background:var(--bg-hover);color:var(--text-secondary);border:1px solid var(--border-default)}
+.tag{display:inline-flex;align-items:center;height:20px;padding:0 8px;border-radius:4px;font-size:11px;line-height:16px}
+.tag.ok{background:var(--success-bg);color:#21683A}
+.tag.warn{background:var(--warning-bg);color:#7A5A08}
+.tag.err{background:var(--danger-bg);color:#8C2626}
+.tag.info{background:rgba(76,141,214,.1);color:#2C5C8F}
+.tag.brand{background:var(--brand-100);color:var(--brand-text)}
+.progress{height:6px;border-radius:3px;background:var(--bg-hover);overflow:hidden;flex:1;min-width:40px}
+.progress i{display:block;height:100%;border-radius:3px;background:var(--brand-500);transition:width .2s ease-out,background-color .3s}
+.progress.done i{background:var(--success)} .progress.paused i{background:var(--warning)} .progress.fail i{background:var(--danger)}
+.avatar{width:32px;height:32px;border-radius:8px;display:flex;align-items:center;justify-content:center;font-weight:600;font-size:13px;color:#fff;flex-shrink:0;position:relative}
+.avatar.sm{width:24px;height:24px;font-size:11px}
+.avatar.off{opacity:.4}
+.table{width:100%;border-collapse:collapse}
+.table th{height:36px;background:var(--bg-app);font-size:11px;font-weight:600;color:var(--text-secondary);text-align:left;padding:0 12px;border-bottom:1px solid var(--border-default);position:sticky;top:0;z-index:1}
+.table td{height:44px;padding:0 12px;border-bottom:1px solid rgba(228,225,220,.5);font-size:13px;vertical-align:middle}
+.table tr.hoverable:hover td{background:var(--bg-hover)}
+.table tr.selected td{background:var(--bg-selected)}
+.table .num{font-family:var(--mono);font-size:12px;text-align:right;color:var(--text-secondary)}
+.emoji-btn{background:none;border:none;font-size:14px;padding:2px 4px;border-radius:4px}
+.emoji-btn:hover{background:var(--bg-hover)}
+
+/* ================= 下拉菜单 ================= */
+.dropdown{position:relative}
+.dropdown-menu{position:absolute;top:36px;right:0;min-width:140px;background:var(--bg-panel);border:1px solid var(--border-default);border-radius:8px;box-shadow:var(--shadow-modal);padding:4px;display:none;z-index:30}
+.dropdown.open .dropdown-menu{display:block}
+.dropdown-menu button{display:block;width:100%;text-align:left;border:none;background:none;height:30px;padding:0 10px;border-radius:6px;font-size:12px;color:var(--text-primary)}
+.dropdown-menu button:hover{background:var(--bg-hover)}
+.dropdown-menu button.danger{color:var(--danger)}
+.dropdown-menu .dm-sep{height:1px;background:var(--border-default);margin:4px 0}
+
+/* ================= 通知横幅 ================= */
+.banner-slot{position:absolute;top:8px;left:0;right:0;display:flex;justify-content:center;z-index:45;pointer-events:none}
+.banner{pointer-events:auto;width:480px;background:var(--bg-panel);border:1px solid var(--border-default);border-radius:10px;box-shadow:var(--shadow-modal);padding:10px 16px 12px;display:flex;gap:10px;align-items:flex-start;position:relative;overflow:hidden;cursor:pointer;animation:bannerIn .18s ease-out}
+@keyframes bannerIn{from{opacity:0;transform:translateY(-4px)}to{opacity:1;transform:none}}
+.banner::before{content:"";position:absolute;top:0;left:0;right:0;height:3px;background:var(--success)}
+.banner.lv-brand::before{background:var(--brand-500)}
+.banner.lv-danger::before{background:var(--danger)}
+.banner.lv-warn::before{background:var(--warning)}
+.banner .b-title{font-size:13px;font-weight:600;line-height:20px}
+.banner .b-desc{font-size:12px;line-height:18px;color:var(--text-secondary)}
+.banner .b-close{margin-left:auto}
+.banner .countdown{position:absolute;bottom:0;left:0;height:2px;background:var(--brand-500);animation:cd 5s linear forwards}
+@keyframes cd{from{width:100%}to{width:0}}
+
+/* ================= 机器列表页 ================= */
+.machines-split{flex:1;min-height:0;display:flex;gap:16px}
+.pane-machines{flex:58;min-width:0;display:flex;flex-direction:column;gap:8px}
+.pane-detail{flex:42;min-width:0;overflow:auto}
+.machine-toolbar{display:flex;gap:8px;flex-shrink:0}
+.group-head{display:flex;align-items:center;gap:6px;height:32px;padding:0 8px;cursor:pointer;border-radius:6px;user-select:none;color:var(--text-secondary);font-size:12px;font-weight:600}
+.group-head:hover{background:var(--bg-hover);color:var(--text-primary)}
+.group-head .arrow{transition:transform .15s;font-size:10px}
+.group-head.collapsed .arrow{transform:rotate(-90deg)}
+.group-count{font-size:11px;background:var(--bg-hover);border-radius:8px;padding:0 7px;height:16px;line-height:16px;color:var(--text-tertiary)}
+.machine-item{height:52px;display:flex;align-items:center;gap:10px;padding:8px 12px;border-radius:8px;cursor:pointer;position:relative;margin-bottom:2px;transition:background .15s}
+.machine-item:hover{background:var(--bg-hover)}
+.machine-item.selected{background:var(--bg-selected)}
+.machine-item.selected::before{content:"";position:absolute;left:0;top:18px;width:3px;height:16px;border-radius:2px;background:var(--brand-500)}
+.machine-item .m-check{width:14px;height:14px;accent-color:var(--brand-500);flex-shrink:0;visibility:hidden}
+.machine-item.checking .m-check,.machine-item .m-check:checked{visibility:visible}
+.machine-item .m-name{font-size:13px;font-weight:600;line-height:20px}
+.machine-item .m-sub{font-size:12px;line-height:16px;color:var(--text-secondary)}
+.machine-item .m-sub .mono{font-size:12px}
+.machine-item .m-right{margin-left:auto;display:flex;align-items:center;gap:6px}
+.machine-item .m-ops{display:none;gap:0}
+.machine-item:hover .m-ops{display:flex}
+.machine-item .m-ops .icon-btn{width:26px;height:26px}
+.machine-item.offline{cursor:default}
+.machine-item.offline .m-name,.machine-item.offline .m-sub{color:var(--text-disabled)}
+.machine-item.offline:hover{background:transparent}
+.new-found{background:var(--brand-50);border:1px dashed var(--brand-500);color:var(--brand-text);border-radius:8px;height:32px;display:flex;align-items:center;padding:0 12px;font-size:12px;margin-bottom:4px;cursor:pointer}
+.list-stats{flex-shrink:0;height:32px;display:flex;align-items:center;gap:12px;font-size:12px;color:var(--text-tertiary);border-top:1px solid var(--border-default);padding-top:6px}
+.detail-card{background:var(--bg-panel);border:1px solid var(--border-default);border-radius:10px;padding:16px}
+.detail-head{display:flex;gap:12px;align-items:center}
+.detail-head .avatar{width:44px;height:44px;font-size:17px;border-radius:10px}
+.detail-head h3{font-size:15px;font-weight:600;line-height:22px}
+.detail-head .sub{font-size:12px;color:var(--text-secondary);display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.mini-cards{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:12px 0}
+.mini-card{background:var(--bg-app);border-radius:8px;padding:8px 12px}
+.mini-card .k{font-size:11px;color:var(--text-tertiary)}
+.mini-card .v{font-size:13px;font-weight:600;line-height:20px}
+.op-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.op-grid .btn{justify-content:center}
+.batch-bar{background:var(--brand-50);border:1px solid var(--brand-500);border-radius:10px;padding:14px 16px}
+.batch-bar h4{font-size:13px;font-weight:600;color:var(--brand-text);margin-bottom:10px}
+.empty-state{text-align:center;color:var(--text-tertiary);font-size:13px;padding:48px 0}
+.empty-state .cat{font-size:36px;opacity:.5;display:block;margin-bottom:8px}
+
+/* ================= 聊天页 ================= */
+#page-chat{padding:0}
+.chat-split{flex:1;min-height:0;display:flex}
+.chat-left{width:260px;flex-shrink:0;border-right:1px solid var(--border-default);display:flex;flex-direction:column;min-height:0}
+.chat-tabs{height:36px;flex-shrink:0;display:flex;border-bottom:1px solid var(--border-default)}
+.chat-tab{flex:1;border:none;background:none;font-size:13px;color:var(--text-secondary);border-bottom:2px solid transparent;font-weight:600}
+.chat-tab.active{color:var(--brand-600);border-bottom-color:var(--brand-500)}
+.chat-left-body{flex:1;min-height:0;overflow:auto;padding:8px}
+.session-item{height:56px;display:flex;align-items:center;gap:10px;padding:8px;border-radius:8px;cursor:pointer;position:relative}
+.session-item:hover{background:var(--bg-hover)}
+.session-item.active{background:var(--bg-selected)}
+.session-item .s-name{font-size:13px;font-weight:600}
+.session-item .s-prev{font-size:12px;color:var(--text-secondary);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:140px}
+.session-item .s-time{font-family:var(--mono);font-size:11px;color:var(--text-tertiary);position:absolute;top:8px;right:10px}
+.session-item .badge{position:absolute;top:30px;right:10px}
+.chat-right{flex:1;min-width:0;display:flex;flex-direction:column}
+.chat-head{height:48px;flex-shrink:0;border-bottom:1px solid var(--border-default);display:flex;align-items:center;gap:10px;padding:0 16px}
+.chat-head .ch-name{font-size:13px;font-weight:600}
+.chat-head .ch-sub{font-size:12px;color:var(--text-secondary);display:flex;align-items:center;gap:6px}
+.chat-stream{flex:1;min-height:0;overflow:auto;padding:16px 24px;display:flex;flex-direction:column;gap:8px}
+.day-sep{text-align:center;font-size:11px;color:var(--text-tertiary);margin:8px 0;position:relative}
+.day-sep::before,.day-sep::after{content:"";position:absolute;top:9px;width:60px;height:1px;background:var(--border-default)}
+.day-sep::before{left:calc(50% - 110px)} .day-sep::after{left:calc(50% + 50px)}
+.msg-row{display:flex;gap:8px;max-width:68%}
+.msg-row.me{align-self:flex-end;flex-direction:row-reverse}
+.msg-row .avatar{margin-top:18px}
+.msg-col{display:flex;flex-direction:column;gap:2px;min-width:0}
+.msg-name{font-size:12px;font-weight:600;color:var(--text-secondary);padding-left:2px}
+.msg-row.me .msg-name{text-align:right;padding-left:0;padding-right:2px;color:var(--text-tertiary);font-weight:400}
+.bubble{padding:10px 12px;border-radius:12px;background:#fff;border:1px solid var(--border-default);font-size:13px;line-height:20px;word-break:break-word}
+.msg-row.me .bubble{background:var(--brand-100);border:none;color:#4A2E15;border-bottom-right-radius:4px}
+.msg-row.peer .bubble{border-bottom-left-radius:4px}
+.bubble .m-time{display:block;font-size:11px;color:var(--text-tertiary);margin-top:2px;text-align:right}
+.msg-row.me .bubble .m-time{color:rgba(74,46,21,.5)}
+.sys-msg{align-self:center;font-size:12px;color:var(--text-tertiary);background:var(--bg-app);border-radius:8px;padding:2px 10px}
+/* 文件卡片 64px */
+.file-card{width:100%;max-width:320px;min-width:240px;height:64px;background:var(--bg-panel);border:1px solid var(--border-default);border-radius:10px;display:flex;align-items:center;gap:10px;padding:0 12px;position:relative}
+.file-ico{width:40px;height:40px;border-radius:8px;display:flex;align-items:center;justify-content:center;flex-shrink:0;font-size:16px}
+.fi-zip{background:var(--warning-bg)} .fi-doc{background:rgba(76,141,214,.08)} .fi-exe{background:var(--danger-bg)} .fi-img{background:var(--success-bg)} .fi-generic{background:var(--bg-hover)}
+.file-card .f-name{font-size:13px;font-weight:600;line-height:18px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.file-card .f-sub{font-size:12px;line-height:16px;color:var(--text-secondary);display:flex;gap:8px;align-items:center}
+.file-card .f-sub .mono{font-size:11px}
+.file-card .f-actions{margin-left:auto;display:flex;gap:4px;align-items:center;flex-shrink:0}
+.file-card .f-progress{position:absolute;left:12px;right:12px;bottom:6px;width:auto}
+.file-card.fail .f-name{color:var(--danger)}
+.msg-badge-row{display:inline-flex;align-items:center;gap:6px;margin-top:2px}
+.chat-input{height:96px;flex-shrink:0;border-top:1px solid var(--border-default);display:flex;flex-direction:column;padding:8px 16px;gap:4px}
+.chat-tools{display:flex;gap:4px;align-items:center}
+.chat-input textarea{flex:1;border:none;outline:none;resize:none;font-size:13px;font-family:var(--font);background:transparent;color:var(--text-primary);line-height:20px}
+.rcpt-group{margin:4px 0}
+.rcpt-head{display:flex;align-items:center;gap:6px;height:28px;font-size:12px;font-weight:600;color:var(--text-secondary);padding:0 6px}
+.rcpt-head input{accent-color:var(--brand-500)}
+.rcpt-item{display:flex;align-items:center;gap:8px;height:40px;padding:0 6px;border-radius:6px;cursor:pointer}
+.rcpt-item:hover{background:var(--bg-hover)}
+.rcpt-item input{accent-color:var(--brand-500)}
+.rcpt-foot{height:36px;flex-shrink:0;border-top:1px solid var(--border-default);display:flex;align-items:center;padding:0 10px;font-size:12px;color:var(--text-secondary)}
+
+/* ================= 传输管理 ================= */
+.tabbar{height:40px;flex-shrink:0;display:flex;gap:4px;border-bottom:1px solid var(--border-default);margin-bottom:12px}
+.tabbar button{border:none;background:none;height:40px;padding:0 14px;font-size:13px;color:var(--text-secondary);border-bottom:2px solid transparent;font-weight:600;display:flex;align-items:center;gap:6px}
+.tabbar button.active{color:var(--brand-600);border-bottom-color:var(--brand-500)}
+.transfer-row{min-height:64px;display:flex;gap:12px;align-items:center;padding:8px 12px;border-radius:8px;border:1px solid transparent;position:relative;margin-bottom:4px}
+.transfer-row:hover{background:var(--bg-hover)}
+.transfer-row.flash{animation:flashBg 1.2s ease-out}
+@keyframes flashBg{0%{background:var(--brand-100)}100%{background:transparent}}
+.tr-dir{width:24px;height:24px;border-radius:6px;display:flex;align-items:center;justify-content:center;font-size:13px;font-weight:600;flex-shrink:0}
+.tr-dir.in{border:1.5px solid var(--success);color:var(--success)}
+.tr-dir.out{border:1.5px solid var(--brand-500);color:var(--brand-600)}
+.tr-main{flex:1;min-width:0}
+.tr-name{font-size:13px;font-weight:600;line-height:20px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tr-line2{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--text-secondary);margin-top:4px}
+.tr-line2 .mono{font-size:12px}
+.tr-actions{display:flex;gap:4px;align-items:center;flex-shrink:0}
+.done-sep{font-size:11px;color:var(--text-tertiary);margin:12px 0 6px;font-weight:600}
+
+/* ================= 向导（分发 / 部署） ================= */
+.wizard-steps{height:48px;flex-shrink:0;display:flex;align-items:center;gap:0;margin-bottom:16px}
+.wstep{display:flex;align-items:center;gap:8px;background:none;border:none;font-size:13px;color:var(--text-tertiary);padding:0 4px}
+.wstep .wnum{width:22px;height:22px;border-radius:50%;background:var(--bg-hover);border:1px solid var(--border-default);display:flex;align-items:center;justify-content:center;font-size:12px;font-weight:600;color:var(--text-secondary)}
+.wstep.active{color:var(--text-primary);font-weight:600}
+.wstep.active .wnum{background:var(--brand-500);border-color:var(--brand-500);color:#fff}
+.wstep.done{color:var(--text-secondary);cursor:pointer}
+.wstep.done .wnum{background:var(--success-bg);border-color:var(--success);color:var(--success)}
+.wstep-sep{width:32px;height:1px;background:var(--border-default);margin:0 8px}
+.wizard-body{flex:1;min-height:0;overflow:auto;display:flex;flex-direction:column}
+.dropzone{height:180px;border:2px dashed var(--border-strong);border-radius:12px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;color:var(--text-secondary);background:var(--bg-app);cursor:pointer;transition:border-color .15s,background .15s;margin-bottom:16px}
+.dropzone:hover{border-color:var(--brand-500);background:var(--brand-50)}
+.file-row{height:64px;display:flex;align-items:center;gap:12px;padding:0 12px;border:1px solid var(--border-default);border-radius:10px;margin-bottom:8px;background:var(--bg-panel)}
+.wizard-foot{flex-shrink:0;display:flex;justify-content:flex-end;gap:8px;padding-top:12px;border-top:1px solid var(--border-default)}
+.wizard-foot .spacer{flex:1}
+.target-split{flex:1;min-height:0;display:flex;gap:16px}
+.target-left{flex:40;min-width:0;overflow:auto;border:1px solid var(--border-default);border-radius:10px;padding:8px}
+.target-right{flex:60;min-width:0;display:flex;flex-direction:column;gap:8px}
+.target-panel{border:1px solid var(--border-default);border-radius:10px;padding:12px;flex:1;min-height:0;overflow:auto}
+.chip{display:inline-flex;align-items:center;gap:4px;height:24px;padding:0 8px;border-radius:12px;background:var(--bg-app);border:1px solid var(--border-default);font-size:12px;margin:0 6px 6px 0}
+.chip.off{background:var(--warning-bg);border-color:var(--warning);color:#7A5A08}
+.chip button{border:none;background:none;font-size:12px;color:var(--text-tertiary);padding:0 0 0 2px}
+.chip button:hover{color:var(--danger)}
+.warn-strip{background:var(--warning-bg);border-radius:8px;padding:8px 12px;font-size:12px;color:#7A5A08;display:flex;align-items:center;gap:8px;margin-bottom:8px}
+.info-strip{background:rgba(76,141,214,.08);border-radius:8px;padding:8px 12px;font-size:12px;color:#2C5C8F;display:flex;align-items:center;gap:8px;margin-bottom:8px}
+.sum-strip{height:36px;flex-shrink:0;display:flex;align-items:center;gap:12px;font-size:12px;color:var(--text-secondary);background:var(--bg-app);border-radius:8px;padding:0 12px;margin-bottom:8px}
+.pkg-param{background:var(--bg-app);border:1px solid var(--border-strong);border-radius:8px;height:32px;width:100%;font-family:var(--mono);font-size:12px;padding:0 10px;color:var(--text-primary)}
+.radio{accent-color:var(--brand-500);width:14px;height:14px}
+.checkbox{accent-color:var(--brand-500);width:14px;height:14px}
+
+/* ================= 文件站 ================= */
+.addr-card{height:72px;background:var(--brand-50);border-radius:12px;padding:12px 16px;display:flex;align-items:center;gap:12px;margin-bottom:16px}
+.addr-card .addr{font-family:var(--mono);font-size:18px;color:var(--brand-text);font-weight:600}
+.addr-card .addr-sub{font-size:12px;color:var(--text-secondary)}
+.sharer-item{height:52px;display:flex;align-items:center;gap:10px;padding:8px 12px;border-radius:8px;cursor:pointer}
+.sharer-item:hover{background:var(--bg-hover)}
+.sharer-item.active{background:var(--bg-selected)}
+.fs-split{flex:1;min-height:0;display:flex;gap:16px}
+.fs-left{flex:30;min-width:0;overflow:auto}
+.fs-right{flex:70;min-width:0;overflow:auto;border:1px solid var(--border-default);border-radius:10px;display:flex;flex-direction:column}
+.fs-bar{height:40px;flex-shrink:0;display:flex;align-items:center;gap:8px;padding:0 12px;border-bottom:1px solid var(--border-default)}
+.crumb{font-size:12px;color:var(--text-secondary)}
+.crumb b{color:var(--text-primary);font-weight:600}
+.fs-path-input{flex:1;min-width:0;height:26px;border:1px solid var(--border-strong);border-radius:6px;padding:0 8px;font-family:var(--mono);font-size:11px;color:var(--text-primary)}
+.dir-name{cursor:pointer;color:var(--text-primary)}
+.dir-name:hover{color:var(--brand-600)}
+.fs-ico{display:inline-flex;width:24px;height:24px;border-radius:6px;background:var(--bg-hover);align-items:center;justify-content:center;font-size:13px;margin-right:8px;vertical-align:-6px}
+.fs-ico.dir{background:rgba(76,141,214,.1)}
+
+/* ================= 资产概览 ================= */
+.asset-grid{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+.asset-card{background:var(--bg-panel);border:1px solid var(--border-default);border-radius:12px;padding:16px;grid-column:span 1}
+.asset-card.wide{grid-column:1/-1}
+.asset-card h4{font-size:13px;font-weight:600;margin-bottom:12px;display:flex;align-items:center;gap:8px}
+.asset-card h4 .sub{margin-left:auto;font-size:12px;font-weight:400;color:var(--text-tertiary)}
+.kv{display:flex;justify-content:space-between;padding:6px 0;border-bottom:1px solid rgba(228,225,220,.5);font-size:13px}
+.kv:last-child{border-bottom:none}
+.kv .k{color:var(--text-secondary)}
+.kv .v{font-family:var(--mono);font-size:12px;color:var(--text-primary)}
+.disk-row{margin:10px 0}
+.disk-row .lbl{display:flex;justify-content:space-between;font-size:12px;color:var(--text-secondary);margin-bottom:4px}
+
+/* ================= 模态 ================= */
+.modal-mask{position:absolute;inset:0;background:rgba(43,41,38,.4);display:none;align-items:center;justify-content:center;z-index:60}
+.modal-mask.open{display:flex}
+.modal{background:var(--bg-panel);border-radius:12px;box-shadow:var(--shadow-modal);display:flex;flex-direction:column;overflow:hidden;animation:bannerIn .18s ease-out}
+.modal-head{height:48px;flex-shrink:0;display:flex;align-items:center;padding:0 8px 0 20px;border-bottom:1px solid var(--border-default);font-size:15px;font-weight:600;gap:8px}
+#settingsModal .modal{width:900px;height:640px}
+#confirmModal .modal{width:440px}
+#assetModal .modal{width:720px;max-height:600px}
+.settings-body{flex:1;display:flex;min-height:0}
+.settings-nav{width:200px;flex-shrink:0;background:var(--bg-app);border-right:1px solid var(--border-default);padding:12px 8px}
+.settings-nav button{display:flex;align-items:center;gap:8px;width:100%;height:36px;padding:0 12px;border:none;background:none;border-radius:8px;font-size:13px;color:var(--text-secondary);text-align:left;margin-bottom:2px;border-left:3px solid transparent}
+.settings-nav button:hover{background:var(--bg-hover);color:var(--text-primary)}
+.settings-nav button.active{background:var(--bg-selected);color:var(--brand-text);font-weight:600;border-left-color:var(--brand-500)}
+.settings-content{flex:1;min-width:0;overflow:auto;padding:20px 24px}
+.set-group{margin-bottom:8px;padding-bottom:8px;border-bottom:1px solid var(--border-default)}
+.set-group h4{font-size:15px;font-weight:600;padding:8px 0 12px}
+.set-row{min-height:56px;display:flex;align-items:center;gap:12px;padding:6px 0}
+.set-row .s-ico{width:32px;height:32px;border-radius:8px;background:var(--bg-app);display:flex;align-items:center;justify-content:center;color:var(--text-secondary);flex-shrink:0}
+.set-row .s-main{flex:1;min-width:0}
+.set-row .s-name{font-size:13px;font-weight:600}
+.set-row .s-desc{font-size:12px;color:var(--text-secondary)}
+.set-row .s-ctrl{flex-shrink:0}
+.switch{width:36px;height:20px;border-radius:10px;background:var(--border-strong);border:none;position:relative;transition:background .15s}
+.switch::after{content:"";position:absolute;top:2px;left:2px;width:16px;height:16px;border-radius:50%;background:#fff;transition:left .15s;box-shadow:0 1px 2px rgba(0,0,0,.2)}
+.switch.on{background:var(--brand-500)}
+.switch.on::after{left:18px}
+.confirm-files{max-height:200px;overflow:auto;border:1px solid var(--border-default);border-radius:8px;margin:12px 0}
+.confirm-files .cf-row{display:flex;align-items:center;gap:10px;padding:8px 12px;border-bottom:1px solid rgba(228,225,220,.5);font-size:13px}
+.confirm-files .cf-row:last-child{border-bottom:none}
+.confirm-files .cf-name{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-weight:600}
+.confirm-files .cf-size{font-family:var(--mono);font-size:12px;color:var(--text-secondary)}
+.confirm-total{font-size:12px;color:var(--text-secondary);padding:8px 4px;border-top:1px solid var(--border-default);margin-top:-12px;background:var(--bg-app);border-radius:0 0 8px 8px}
+.mini-opt{font-size:12px;color:var(--text-secondary);display:flex;align-items:center;gap:6px;margin-top:8px;justify-content:flex-end}
+.mini-opt input{accent-color:var(--brand-500)}
+
+/* ================= 日志抽屉 ================= */
+.drawer{position:absolute;top:48px;right:0;bottom:28px;width:420px;background:var(--bg-panel);border-left:1px solid var(--border-default);box-shadow:-4px 0 12px rgba(43,41,38,.08);transform:translateX(105%);transition:transform .18s ease-out;z-index:50;display:flex;flex-direction:column}
+.drawer.open{transform:translateX(0)}
+.drawer-head{height:44px;flex-shrink:0;display:flex;align-items:center;gap:8px;padding:0 12px 0 16px;border-bottom:1px solid var(--border-default);font-size:13px;font-weight:600}
+.drawer-head .sub{font-size:12px;font-weight:400;color:var(--text-tertiary)}
+.drawer-body{flex:1;min-height:0;background:#1E1C1A;color:#D8D4CE;font-family:var(--mono);font-size:11px;line-height:17px;padding:12px 14px;overflow:auto;white-space:pre-wrap}
+.log-err{color:#FF8A80}.log-ok{color:#7BC96F}.log-warn{color:#F5C542}
+.drawer-foot{height:44px;flex-shrink:0;display:flex;justify-content:flex-end;gap:8px;align-items:center;padding:0 12px;border-top:1px solid var(--border-default)}
+
+/* ================= 传输悬浮小窗 / Toast ================= */
+.float-widget{position:absolute;right:16px;bottom:44px;width:200px;height:72px;background:rgba(255,255,255,.92);backdrop-filter:blur(4px);border:1px solid var(--border-default);border-radius:12px;box-shadow:var(--shadow-card);padding:10px 12px;display:none;z-index:40;cursor:pointer}
+.float-widget.show{display:block}
+.float-widget .fw-title{font-size:12px;font-weight:600;display:flex;align-items:center;gap:6px}
+.float-widget .fw-line{display:flex;align-items:center;gap:6px;margin-top:6px;font-family:var(--mono);font-size:11px;color:var(--text-secondary)}
+.float-widget .fw-x{position:absolute;top:2px;right:2px}
+#toast{position:absolute;bottom:44px;left:50%;transform:translateX(-50%);background:#2B2926;color:#fff;font-size:12px;padding:8px 16px;border-radius:8px;box-shadow:var(--shadow-modal);opacity:0;transition:opacity .18s;z-index:70;pointer-events:none;white-space:nowrap}
+#toast.show{opacity:1}
+</style>
+</head>
+<body>
+
+<!-- SVG 图标库（线性 1.5px，Lucide 风格） -->
+<svg style="display:none" xmlns="http://www.w3.org/2000/svg">
+  <symbol id="ic-monitor" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></symbol>
+  <symbol id="ic-chat" viewBox="0 0 24 24"><path d="M21 11.5a8.5 8.5 0 0 1-8.5 8.5c-1.6 0-3.1-.4-4.4-1.2L3 20l1.2-5.1A8.5 8.5 0 1 1 21 11.5z"/></symbol>
+  <symbol id="ic-transfer" viewBox="0 0 24 24"><path d="M7 4v13M4 14l3 3 3-3"/><path d="M17 20V7M14 10l3-3 3 3"/></symbol>
+  <symbol id="ic-dispatch" viewBox="0 0 24 24"><rect x="8" y="7" width="12" height="13" rx="2"/><path d="M16 7V5a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h2"/></symbol>
+  <symbol id="ic-deploy" viewBox="0 0 24 24"><path d="M12 3l8 4.5v9L12 21l-8-4.5v-9L12 3z"/><path d="M12 12l8-4.5M12 12v9M12 12L4 7.5"/></symbol>
+  <symbol id="ic-folder" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7z"/></symbol>
+  <symbol id="ic-gauge" viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 0-18 0"/><path d="M12 12l4.5-4.5"/><path d="M3 16h18"/></symbol>
+  <symbol id="ic-gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M19.1 4.9L17 7M7 17l-2.1 2.1M2 12h3M19 12h3"/></symbol>
+  <symbol id="ic-bell" viewBox="0 0 24 24"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.9 1.9 0 0 0 3.4 0"/></symbol>
+  <symbol id="ic-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/></symbol>
+  <symbol id="ic-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></symbol>
+  <symbol id="ic-minus" viewBox="0 0 24 24"><path d="M6 12h12"/></symbol>
+  <symbol id="ic-user" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 3.6-6 8-6s8 2 8 6"/></symbol>
+  <symbol id="ic-file" viewBox="0 0 24 24"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9l-6-6z"/><path d="M14 3v6h6"/></symbol>
+  <symbol id="ic-link" viewBox="0 0 24 24"><path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7"/><path d="M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7"/></symbol>
+  <symbol id="ic-send" viewBox="0 0 24 24"><path d="M22 2L11 13"/><path d="M22 2l-7 20-4-9-9-4 20-7z"/></symbol>
+  <symbol id="ic-hdd" viewBox="0 0 24 24"><rect x="3" y="8" width="18" height="8" rx="2"/><path d="M6 12h.01M10 12h.01M7 16v2M17 16v2"/></symbol>
+  <symbol id="ic-cpu" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2"/><rect x="10" y="10" width="4" height="4"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4M5 5l2 2M17 17l2 2"/></symbol>
+  <symbol id="ic-wifi" viewBox="0 0 24 24"><path d="M2 9a15 15 0 0 1 20 0M5.5 12.8a10 10 0 0 1 13 0M9 16.5a5 5 0 0 1 6 0"/><circle cx="12" cy="20" r="1"/></symbol>
+  <symbol id="ic-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 3"/></symbol>
+  <symbol id="ic-shield" viewBox="0 0 24 24"><path d="M12 2l8 3v6c0 5-3.5 9.5-8 11-4.5-1.5-8-6-8-11V5l8-3z"/></symbol>
+  <symbol id="ic-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 8h.01M12 11v5"/></symbol>
+  <symbol id="ic-refresh" viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-2.6-6.4"/><path d="M21 3v6h-6"/></symbol>
+</svg>
+
+<!-- 原型说明条 -->
+<div class="proto-note">
+  <svg class="ic ic-s"><use href="#ic-info"/></svg>
+  <div><b>静态原型说明</b>：这是大橘 LANMate 的可点击原型（无真实网络功能）。可以玩：左侧导航切换 7 个页面；机器列表可搜索/多选/折叠分组/「开始扫描网段」；聊天可发消息（3 秒假回复）和群发；传输页进度条会自己跑、可暂停/重试；「批量分发」「软件部署」两个三步向导可完整走通（部署页有日志抽屉）；顶栏右侧 3 个虚线小按钮是演示开关：窄窗口布局 / 传输悬浮窗 / 收到文件确认弹窗（走「接收」或「拒收」看不同结果）；右上角齿轮打开设置模态。约 5 秒后会自动弹出「收到文件请求」横幅，点它试试。</div>
+</div>
+
+<!-- ================= 主窗口 ================= -->
+<div class="window" id="appWindow">
+
+  <!-- 顶栏 -->
+  <div class="topbar">
+    <div class="brand">
+      <svg viewBox="0 0 32 26" width="30" height="25" aria-label="大橘 LANMate">
+        <path d="M9 13 L6.5 4.5 L14.5 8.5 Z" fill="#F2762E"/>
+        <path d="M23 13 L25.5 4.5 L17.5 8.5 Z" fill="#F2762E"/>
+        <path d="M10.2 10.8 L9 6.6 L12.8 8.8 Z" fill="#4A2E15"/>
+        <path d="M21.8 10.8 L23 6.6 L19.2 8.8 Z" fill="#4A2E15"/>
+        <path d="M3.5 24 C3.5 17.5 9 13.5 16 13.5 C23 13.5 28.5 17.5 28.5 24 Z" fill="#F2762E"/>
+        <path d="M28.5 24 C30.5 23 31 20.5 29.8 18.6" stroke="#F2762E" stroke-width="2.4" fill="none" stroke-linecap="round"/>
+        <path d="M6.5 21.5 H25.5" stroke="#FFF" stroke-width="1.2" stroke-linecap="round" opacity=".85"/>
+        <circle cx="13" cy="18.6" r="1.3" fill="#4A2E15"/>
+        <circle cx="19" cy="18.6" r="1.3" fill="#4A2E15"/>
+      </svg>
+      <span class="brand-name">大橘 LANMate</span>
+      <span class="brand-sub">局域网通信管理器 · 原型</span>
+    </div>
+    <div class="topbar-right">
+      <button class="demo-btn" id="btnNarrow" title="把主窗口切到 880px 宽验证窄窗口布局">窄窗演示</button>
+      <button class="demo-btn" id="btnFloat" title="演示最小化到托盘时的传输悬浮小窗">悬浮窗演示</button>
+      <button class="demo-btn" id="btnConfirm" title="弹出「收到文件请求」确认弹窗">收到文件演示</button>
+      <span style="width:8px"></span>
+      <button class="icon-btn" id="bellBtn" title="通知"><svg class="ic"><use href="#ic-bell"/></svg><span class="dot" id="bellDot"></span></button>
+      <button class="icon-btn" id="settingsBtn" title="设置"><svg class="ic"><use href="#ic-gear"/></svg></button>
+      <button class="icon-btn" onclick="showToast('原型演示：最小化到任务栏')" title="最小化"><svg class="ic"><use href="#ic-minus"/></svg></button>
+      <button class="icon-btn" onclick="showToast('原型演示：关闭到托盘常驻')" title="关闭到托盘"><svg class="ic"><use href="#ic-x"/></svg></button>
+    </div>
+  </div>
+
+  <div class="main">
+    <!-- 左侧导航 -->
+    <nav class="sidenav">
+      <button class="nav-item active" data-page="machines" title="机器列表"><svg class="ic"><use href="#ic-monitor"/></svg><span class="lbl">机器列表</span></button>
+      <button class="nav-item" data-page="chat" title="聊天"><svg class="ic"><use href="#ic-chat"/></svg><span class="lbl">聊天</span><span class="nav-badge" id="navBadgeChat">2</span></button>
+      <button class="nav-item" data-page="transfers" title="传输管理"><svg class="ic"><use href="#ic-transfer"/></svg><span class="lbl">传输管理</span><span class="nav-badge warn" id="navBadgeTransfer">1</span></button>
+      <button class="nav-item" data-page="dispatch" title="批量分发"><svg class="ic"><use href="#ic-dispatch"/></svg><span class="lbl">批量分发</span></button>
+      <button class="nav-item" data-page="deploy" title="软件部署"><svg class="ic"><use href="#ic-deploy"/></svg><span class="lbl">软件部署</span></button>
+      <button class="nav-item" data-page="files" title="文件站"><svg class="ic"><use href="#ic-folder"/></svg><span class="lbl">文件站</span></button>
+      <button class="nav-item" data-page="assets" title="资产概览"><svg class="ic"><use href="#ic-gauge"/></svg><span class="lbl">资产概览</span></button>
+      <div class="side-bottom">
+        <button class="nav-item" id="navSettings" title="设置"><svg class="ic"><use href="#ic-gear"/></svg><span class="lbl">设置</span></button>
+        <div class="tray-hint" title="托盘常驻示意"><svg class="ic" style="width:12px;height:12px"><use href="#ic-monitor"/></svg>托盘</div>
+      </div>
+    </nav>
+
+    <!-- 内容区 -->
+    <div class="content">
+      <div class="banner-slot" id="bannerSlot"></div>
+
+      <!-- 1. 机器列表 -->
+      <section class="page active" id="page-machines">
+        <div class="page-head">
+          <h2>机器列表</h2>
+          <div class="head-actions">
+            <button class="btn btn-secondary" id="scanBtn">开始扫描网段</button>
+            <div class="dropdown" id="groupMenuWrap">
+              <button class="btn btn-secondary" onclick="toggleDropdown(event,'groupMenuWrap')">分组管理 ▾</button>
+              <div class="dropdown-menu">
+                <button onclick="showToast('原型演示：新建分组');closeDropdowns()">新建分组</button>
+                <button onclick="showToast('原型演示：重命名「设计部」');closeDropdowns()">重命名分组</button>
+                <div class="dm-sep"></div>
+                <button class="danger" onclick="showToast('原型演示：删除后组内机器归入「未分组」');closeDropdowns()">删除分组…</button>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="machines-split">
+          <div class="pane-machines">
+            <div class="machine-toolbar">
+              <div class="search-box"><svg class="ic ic-s"><use href="#ic-search"/></svg><input id="machineSearch" placeholder="搜索昵称 / IP / 主机名"></div>
+              <select class="select" id="groupFilter" style="width:96px"><option value="">全部分组</option></select>
+              <select class="select" id="sortSel" style="width:104px"><option>在线优先</option><option>按昵称拼音</option></select>
+            </div>
+            <div class="scroll-area" id="machineList"></div>
+            <div class="list-stats" id="machineStats"></div>
+          </div>
+          <div class="pane-detail" id="machineDetail"></div>
+        </div>
+      </section>
+
+      <!-- 2. 聊天 -->
+      <section class="page" id="page-chat">
+        <div class="chat-split">
+          <div class="chat-left">
+            <div class="chat-tabs">
+              <button class="chat-tab active" data-ctab="msg">消息</button>
+              <button class="chat-tab" data-ctab="mass">群发</button>
+            </div>
+            <div class="chat-left-body" id="chatLeftBody"></div>
+            <div class="rcpt-foot" id="chatLeftFoot" style="display:none">已选 0 台</div>
+          </div>
+          <div class="chat-right">
+            <div class="chat-head" id="chatHead"></div>
+            <div class="chat-stream" id="chatStream"></div>
+            <div class="chat-input">
+              <div class="chat-tools">
+                <button class="emoji-btn" onclick="showToast('原型演示：选择文件（拖拽到输入区也可发送）')">📎 文件</button>
+                <button class="emoji-btn" onclick="showToast('原型演示：表情选择面板')">😀 表情</button>
+              </div>
+              <textarea id="chatInput" rows="2" placeholder="输入消息，Enter 发送，Shift+Enter 换行"></textarea>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 3. 传输管理 -->
+      <section class="page" id="page-transfers">
+        <div class="page-head">
+          <h2>传输管理</h2>
+          <div class="head-actions">
+            <button class="btn btn-secondary btn-sm" onclick="showToast('原型演示：已清空已完成记录')">清空已完成</button>
+            <button class="btn btn-secondary btn-sm" id="pauseAllBtn">全部暂停</button>
+          </div>
+        </div>
+        <div class="tabbar" id="transferTabs">
+          <button class="active" data-ttab="active">进行中 <span class="badge gray" id="cntActive">0</span></button>
+          <button data-ttab="done">已完成 <span class="badge gray" id="cntDone">0</span></button>
+          <button data-ttab="failed">失败 <span class="badge gray" id="cntFailed">0</span></button>
+        </div>
+        <div class="scroll-area" id="transferList"></div>
+      </section>
+
+      <!-- 4. 批量分发 -->
+      <section class="page" id="page-dispatch">
+        <div class="page-head"><h2>批量分发</h2><div class="head-actions"><span class="tag info">关闭页面不终止任务，后台继续</span></div></div>
+        <div class="wizard-steps" id="dispatchSteps"></div>
+        <div class="wizard-body" id="dispatchBody"></div>
+      </section>
+
+      <!-- 5. 软件部署 -->
+      <section class="page" id="page-deploy">
+        <div class="page-head">
+          <h2>软件部署</h2>
+          <div class="head-actions"><button class="btn btn-secondary btn-sm" onclick="showToast('原型演示：选择本地安装包')">＋ 添加安装包</button></div>
+        </div>
+        <div class="wizard-steps" id="deploySteps"></div>
+        <div class="wizard-body" id="deployBody"></div>
+      </section>
+
+      <!-- 6. 文件站 -->
+      <section class="page" id="page-files">
+        <div class="page-head">
+          <h2>文件站</h2>
+          <div class="head-actions">
+            <button class="btn btn-primary" onclick="showToast('已复制 http://192.168.1.23:8899 到剪贴板')">复制我的地址</button>
+          </div>
+        </div>
+        <div class="tabbar" id="fsTabs">
+          <button class="active" data-ftab="mine">我的共享</button>
+          <button data-ftab="others">浏览他人 <span class="badge gray" id="fsOnlineCnt">3</span></button>
+        </div>
+        <div class="scroll-area" id="fsMine"></div>
+        <div class="fs-split" id="fsOthers" style="display:none">
+          <div class="fs-left" id="sharerList"></div>
+          <div class="fs-right" id="fsBrowser"></div>
+        </div>
+      </section>
+
+      <!-- 7. 资产概览 -->
+      <section class="page" id="page-assets">
+        <div class="page-head">
+          <h2>资产概览</h2>
+          <div class="head-actions">
+            <span class="tag gray" style="background:var(--bg-app);border:1px solid var(--border-default)" id="assetTime">数据获取于 14:32</span>
+            <button class="btn btn-secondary btn-sm" id="assetRefresh">刷新</button>
+          </div>
+        </div>
+        <div class="scroll-area">
+          <div class="asset-grid">
+            <div class="asset-card wide">
+              <h4><svg class="ic ic-s"><use href="#ic-monitor"/></svg>本机信息</h4>
+              <div style="display:flex;gap:24px;flex-wrap:wrap">
+                <div><div style="font-size:11px;color:var(--text-tertiary)">计算机名</div><div style="font-size:15px;font-weight:600">LMX-ORANGE-23</div></div>
+                <div><div style="font-size:11px;color:var(--text-tertiary)">昵称</div><div style="font-size:15px;font-weight:600">大橘</div></div>
+                <div><div style="font-size:11px;color:var(--text-tertiary)">IP 地址</div><div class="mono" style="font-size:13px;color:var(--text-primary)">192.168.1.23</div></div>
+                <div><div style="font-size:11px;color:var(--text-tertiary)">操作系统</div><div style="font-size:15px;font-weight:600">Windows 10 专业版 22H2</div></div>
+                <div><div style="font-size:11px;color:var(--text-tertiary)">处理器</div><div style="font-size:15px;font-weight:600">Intel Core i7-10700</div></div>
+              </div>
+            </div>
+            <div class="asset-card">
+              <h4><svg class="ic ic-s"><use href="#ic-hdd"/></svg>磁盘 · C: 512GB</h4>
+              <div class="disk-row">
+                <div class="lbl"><span>已用 317GB</span><span class="mono">62%</span></div>
+                <div class="progress"><i style="width:62%"></i></div>
+              </div>
+              <div class="kv"><span class="k">总量</span><span class="v">512 GB</span></div>
+              <div class="kv"><span class="k">已用</span><span class="v">317 GB</span></div>
+              <div class="kv"><span class="k">空闲</span><span class="v">195 GB</span></div>
+              <div class="kv"><span class="k">文件系统</span><span class="v">NTFS</span></div>
+            </div>
+            <div class="asset-card">
+              <h4><svg class="ic ic-s"><use href="#ic-cpu"/></svg>内存</h4>
+              <div class="disk-row">
+                <div class="lbl"><span>已用 9.2GB / 16GB</span><span class="mono">58%</span></div>
+                <div class="progress"><i style="width:58%"></i></div>
+              </div>
+              <div class="kv"><span class="k">占用 TOP1 · chrome.exe</span><span class="v">2.4 GB</span></div>
+              <div class="kv"><span class="k">占用 TOP2 · wps.exe</span><span class="v">1.1 GB</span></div>
+              <div class="kv"><span class="k">占用 TOP3 · lanmate.exe</span><span class="v">86 MB</span></div>
+            </div>
+            <div class="asset-card">
+              <h4><svg class="ic ic-s"><use href="#ic-wifi"/></svg>网络</h4>
+              <div class="kv"><span class="k">IP 地址</span><span class="v">192.168.1.23</span></div>
+              <div class="kv"><span class="k">子网掩码</span><span class="v">255.255.255.0</span></div>
+              <div class="kv"><span class="k">默认网关</span><span class="v">192.168.1.1</span></div>
+              <div class="kv"><span class="k">MAC 地址</span><span class="v">5C-80-B6-2A-11-3F</span></div>
+              <div class="kv"><span class="k">网卡</span><span class="v">Realtek PCIe GbE</span></div>
+            </div>
+            <div class="asset-card">
+              <h4><svg class="ic ic-s"><use href="#ic-clock"/></svg>运行时长</h4>
+              <div class="kv"><span class="k">本次开机时间</span><span class="v">2025-06-16 08:41</span></div>
+              <div class="kv"><span class="k">已运行</span><span class="v">3 天 14 小时</span></div>
+              <div class="kv"><span class="k">LANMate 在线时长</span><span class="v">3 天 14 小时</span></div>
+              <div class="kv"><span class="k">累计接收文件</span><span class="v">28 个 · 12.6 GB</span></div>
+            </div>
+          </div>
+        </div>
+      </section>
+    </div>
+  </div>
+
+  <!-- 状态栏 -->
+  <div class="statusbar">
+    <span><span class="st-dot on"></span>在线 · 已发现 <b id="stTotal">17</b> 台（离线 <b id="stOffline">8</b> 台）</span>
+    <span id="stTasks">传输中 2 · 排队 1</span>
+    <span class="sep"></span>
+    <span class="mono">本机 192.168.1.23</span>
+  </div>
+
+  <!-- 日志抽屉 -->
+  <div class="drawer" id="logDrawer">
+    <div class="drawer-head"><span id="drawerTitle">部署日志</span><span class="sub mono" id="drawerTime"></span>
+      <button class="icon-btn" style="margin-left:auto" onclick="closeDrawer()"><svg class="ic ic-s"><use href="#ic-x"/></svg></button>
+    </div>
+    <div class="drawer-body" id="drawerBody"></div>
+    <div class="drawer-foot">
+      <button class="btn btn-secondary btn-sm" onclick="showToast('已复制日志到剪贴板')">复制日志</button>
+      <button class="btn btn-secondary btn-sm" onclick="closeDrawer()">关闭</button>
+    </div>
+  </div>
+
+  <!-- 设置模态 -->
+  <div class="modal-mask" id="settingsModal">
+    <div class="modal">
+      <div class="modal-head">设置<button class="icon-btn" style="margin-left:auto" onclick="closeModal('settingsModal')"><svg class="ic ic-s"><use href="#ic-x"/></svg></button></div>
+      <div class="settings-body">
+        <div class="settings-nav" id="settingsNav">
+          <button data-anchor="set-identity" class="active"><svg class="ic ic-s"><use href="#ic-user"/></svg>本机身份</button>
+          <button data-anchor="set-receive"><svg class="ic ic-s"><use href="#ic-shield"/></svg>接收策略</button>
+          <button data-anchor="set-transfer"><svg class="ic ic-s"><use href="#ic-transfer"/></svg>传输</button>
+          <button data-anchor="set-network"><svg class="ic ic-s"><use href="#ic-wifi"/></svg>网络</button>
+          <button data-anchor="set-about"><svg class="ic ic-s"><use href="#ic-info"/></svg>关于</button>
+        </div>
+        <div class="settings-content" id="settingsContent">
+          <div class="set-group" id="set-identity">
+            <h4>本机身份</h4>
+            <div class="set-row">
+              <div class="s-ico"><svg class="ic ic-s"><use href="#ic-user"/></svg></div>
+              <div class="s-main"><div class="s-name">昵称</div><div class="s-desc">其他人看到的名称，必填</div></div>
+              <div class="s-ctrl"><input class="select" style="width:180px" value="大橘"></div>
+            </div>
+            <div class="set-row">
+              <div class="s-ico"><svg class="ic ic-s"><use href="#ic-folder"/></svg></div>
+              <div class="s-main"><div class="s-name">分组</div><div class="s-desc">所属分组，可选新建</div></div>
+              <div class="s-ctrl"><select class="select" style="width:180px"><option>运维</option><option>设计部</option><option>开发部</option><option>测试</option><option>财务</option><option>行政</option><option>未分组</option><option>＋ 新建分组…</option></select></div>
+            </div>
+            <div class="set-row">
+              <div class="s-ico"><svg class="ic ic-s"><use href="#ic-monitor"/></svg></div>
+              <div class="s-main"><div class="s-name">开机自动启动</div><div class="s-desc">登录 Windows 后自动运行</div></div>
+              <div class="s-ctrl"><button class="switch on" onclick="this.classList.toggle('on')"></button></div>
+            </div>
+            <div class="set-row">
+              <div class="s-ico"><svg class="ic ic-s"><use href="#ic-minus"/></svg></div>
+              <div class="s-main"><div class="s-name">启动时最小化到托盘</div><div class="s-desc">不弹出主窗口，仅在托盘显示</div></div>
+              <div class="s-ctrl"><button class="switch" onclick="this.classList.toggle('on')"></button></div>
+            </div>
+          </div>
+          <div class="set-group" id="set-receive">
+            <h4>接收策略</h4>
+            <div class="set-row">
+              <div class="s-ico"><svg class="ic ic-s"><use href="#ic-file"/></svg></div>
+              <div class="s-main"><div class="s-name">文件接收</div><div class="s-desc">手动确认每次接收，或自动接收全部文件</div></div>
+              <div class="s-ctrl" style="display:flex;gap:8px">
+                <label style="display:flex;align-items:center;gap:4px;font-size:12px"><input type="radio" name="recv" class="radio" checked>手动确认</label>
+                <label style="display:flex;align-items:center;gap:4px;font-size:12px"><input type="radio" name="recv" class="radio">自动接收</label>
+              </div>
+            </div>
+            <div class="set-row" id="deploySwitchRow">
+              <div class="s-ico"><svg class="ic ic-s"><use href="#ic-deploy"/></svg></div>
+              <div class="s-main"><div class="s-name">允许远程部署</div><div class="s-desc">关闭后他人无法向你部署软件，仍可收到文件</div></div>
+              <div class="s-ctrl"><button class="switch on" onclick="toggleDeploySwitch(this)"></button></div>
+            </div>
+            <div class="warn-strip" id="deploySwitchWarn" style="display:none">已关闭远程部署：机房内他人将无法向本机推送安装包，文件收发不受影响。</div>
+            <div class="set-row">
+              <div class="s-ico"><svg class="ic ic-s"><use href="#ic-deploy"/></svg></div>
+              <div class="s-main"><div class="s-name">自动接收部署包不执行</div><div class="s-desc">接收安装包后仅保存，不运行安装程序</div></div>
+              <div class="s-ctrl"><button class="switch on" onclick="this.classList.toggle('on')"></button></div>
+            </div>
+          </div>
+          <div class="set-group" id="set-transfer">
+            <h4>传输</h4>
+            <div class="set-row">
+              <div class="s-ico"><svg class="ic ic-s"><use href="#ic-folder"/></svg></div>
+              <div class="s-main"><div class="s-name">默认保存目录</div><div class="s-desc">接收文件保存位置</div></div>
+              <div class="s-ctrl" style="display:flex;gap:6px"><input class="pkg-param" style="width:180px" value="C:\Downloads"><button class="btn btn-secondary btn-sm" onclick="showToast('原型演示：打开目录选择器')">更改</button></div>
+            </div>
+            <div class="set-row">
+              <div class="s-ico"><svg class="ic ic-s"><use href="#ic-transfer"/></svg></div>
+              <div class="s-main"><div class="s-name">并发传输数</div><div class="s-desc">同时进行的收发任务上限</div></div>
+              <div class="s-ctrl"><select class="select" style="width:90px"><option>1</option><option>2</option><option selected>3</option><option>4</option><option>5</option></select></div>
+            </div>
+            <div class="set-row">
+              <div class="s-ico"><svg class="ic ic-s"><use href="#ic-refresh"/></svg></div>
+              <div class="s-main"><div class="s-name">断点续传</div><div class="s-desc">中断后从已传位置继续，无需重头开始</div></div>
+              <div class="s-ctrl"><button class="switch on" onclick="this.classList.toggle('on')"></button></div>
+            </div>
+          </div>
+          <div class="set-group" id="set-network">
+            <h4>网络</h4>
+            <div class="set-row">
+              <div class="s-ico"><svg class="ic ic-s"><use href="#ic-wifi"/></svg></div>
+              <div class="s-main"><div class="s-name">发现端口 / 传输端口 / 文件站端口</div><div class="s-desc">修改后需重启应用生效</div></div>
+              <div class="s-ctrl" style="display:flex;gap:6px">
+                <input class="pkg-param" style="width:80px" value="9500"><input class="pkg-param" style="width:80px" value="9501"><input class="pkg-param" style="width:80px" value="8899">
+              </div>
+            </div>
+            <div class="set-row">
+              <div class="s-ico"><svg class="ic ic-s"><use href="#ic-refresh"/></svg></div>
+              <div class="s-main"><div class="s-name">UDP 广播间隔</div><div class="s-desc">在线状态广播频率</div></div>
+              <div class="s-ctrl"><select class="select" style="width:120px"><option>5 秒</option><option selected>10 秒</option><option>30 秒</option></select></div>
+            </div>
+            <div class="set-row">
+              <div class="s-ico"><svg class="ic ic-s"><use href="#ic-search"/></svg></div>
+              <div class="s-main"><div class="s-name">扫描兜底</div><div class="s-desc">广播丢失时自动对网段做 TCP 探测补扫</div></div>
+              <div class="s-ctrl"><button class="switch on" onclick="this.classList.toggle('on')"></button></div>
+            </div>
+          </div>
+          <div class="set-group" id="set-about" style="border-bottom:none">
+            <h4>关于</h4>
+            <div style="display:flex;align-items:center;gap:12px;padding:8px 0">
+              <svg viewBox="0 0 32 26" width="42" height="34"><path d="M9 13 L6.5 4.5 L14.5 8.5 Z" fill="#F2762E"/><path d="M23 13 L25.5 4.5 L17.5 8.5 Z" fill="#F2762E"/><path d="M3.5 24 C3.5 17.5 9 13.5 16 13.5 C23 13.5 28.5 17.5 28.5 24 Z" fill="#F2762E"/><circle cx="13" cy="18.6" r="1.3" fill="#4A2E15"/><circle cx="19" cy="18.6" r="1.3" fill="#4A2E15"/></svg>
+              <div><div style="font-size:15px;font-weight:600">大橘 LANMate</div><div class="mono">版本 1.0.0 · Tauri 2 · Windows 10+</div></div>
+            </div>
+            <div class="set-row"><div class="s-ico"><svg class="ic ic-s"><use href="#ic-refresh"/></svg></div><div class="s-main"><div class="s-name">检查更新</div><div class="s-desc">当前已是最新版本</div></div><div class="s-ctrl"><button class="btn btn-secondary btn-sm" onclick="showToast('原型演示：检查更新')">检查更新</button></div></div>
+            <div style="font-size:11px;color:var(--text-tertiary);padding-top:8px"><a href="javascript:void(0)" style="color:var(--brand-600)" onclick="showToast('原型演示：打开开源许可页面')">开源许可</a> · 免费使用 · 无广告</div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 收到文件确认弹窗 -->
+  <div class="modal-mask" id="confirmModal">
+    <div class="modal">
+      <div class="modal-head"><svg class="ic ic-s" style="color:var(--brand-500)"><use href="#ic-file"/></svg>收到文件请求<button class="icon-btn" style="margin-left:auto" onclick="closeModal('confirmModal')"><svg class="ic ic-s"><use href="#ic-x"/></svg></button></div>
+      <div style="padding:12px 20px 16px">
+        <div style="display:flex;align-items:center;gap:10px;padding-bottom:12px;border-bottom:1px solid var(--border-default)">
+          <div class="avatar" style="background:#E8A87C">周</div>
+          <div><b>运维-老周</b><span class="mono" style="margin-left:8px">192.168.1.120</span><span class="tag brand" style="margin-left:8px">运维</span></div>
+        </div>
+        <div class="confirm-files">
+          <div class="cf-row"><span class="fs-ico fi-zip" style="margin:0">🗜</span><span class="cf-name">驱动包.zip</span><span class="cf-size">24 MB</span></div>
+          <div class="cf-row"><span class="fs-ico fi-doc" style="margin:0">📄</span><span class="cf-name">机房布线图.vsdx</span><span class="cf-size">8.2 MB</span></div>
+          <div class="cf-row"><span class="fs-ico fi-zip" style="margin:0">🗜</span><span class="cf-name">固件升级工具.zip</span><span class="cf-size">156 MB</span></div>
+          <div class="cf-row"><span class="fs-ico fi-doc" style="margin:0">📄</span><span class="cf-name">交接文档.docx</span><span class="cf-size">1.4 MB</span></div>
+        </div>
+        <div class="confirm-total">共 4 项 · 189.6 MB</div>
+        <div style="display:flex;align-items:center;gap:8px;margin:12px 0 4px">
+          <span style="font-size:12px;color:var(--text-secondary)">保存位置</span>
+          <input class="pkg-param" style="flex:1" value="C:\Downloads" readonly>
+          <button class="btn btn-secondary btn-sm" onclick="showToast('原型演示：更改保存目录')">更改</button>
+        </div>
+        <div style="display:flex;align-items:center;justify-content:flex-end;gap:8px;margin-top:12px">
+          <button class="btn btn-danger" id="rejectBtn">拒收</button>
+          <button class="btn btn-primary" id="acceptBtn">全部接收</button>
+        </div>
+        <div class="mini-opt"><input type="checkbox" id="noAskChk"><label for="noAskChk">本次会话内不再询问</label></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 他人资产详情模态 -->
+  <div class="modal-mask" id="assetModal">
+    <div class="modal">
+      <div class="modal-head"><span id="assetModalTitle">资产详情</span><button class="icon-btn" style="margin-left:auto" onclick="closeModal('assetModal')"><svg class="ic ic-s"><use href="#ic-x"/></svg></button></div>
+      <div style="padding:16px 20px;overflow:auto" id="assetModalBody"></div>
+    </div>
+  </div>
+
+  <!-- 传输悬浮小窗（演示） -->
+  <div class="float-widget" id="floatWidget" onclick="hideFloatWidget();showPage('transfers')">
+    <div class="fw-title"><span class="tr-dir in" style="width:18px;height:18px;font-size:11px">↓</span>接收 驱动包.zip</div>
+    <div class="fw-line"><div class="progress" style="height:5px"><i id="fwBar" style="width:62%"></i></div><span id="fwPct">62%</span><span>8.4MB/s</span></div>
+    <button class="icon-btn fw-x" onclick="event.stopPropagation();hideFloatWidget();showToast('悬浮窗已隐藏，任务不终止')" title="隐藏"><svg class="ic" style="width:12px;height:12px"><use href="#ic-x"/></svg></button>
+  </div>
+
+  <div id="toast"></div>
+</div>
+
+<script>
+"use strict";
+/* ============================================================
+   大橘 LANMate 可点击原型 · 数据与交互脚本
+   ============================================================ */
+
+/* ---------- 假数据 ---------- */
+const LOCAL_ME = { name:"大橘", ip:"192.168.1.23" };
+
+const GROUPS = ["设计部","开发部","运维","测试","财务","行政","未分组"];
+const AV_COLORS = ["#E8A87C","#8FBFE0","#A3D9A5","#D9B3E6","#F2C94C","#E0A3B8","#9AD0C2","#C4A3D9","#F0B27A","#7FB3D5"];
+
+const MACHINES = [
+  {id:"m1", name:"设计部-张伟", host:"ZW-DESIGN-01", ip:"192.168.1.101", group:"设计部", online:true,  os:"Windows 11 专业版", mem:"32GB", disk:"1TB（空闲 420GB）", allowDeploy:true,  share:true,  unread:2},
+  {id:"m2", name:"设计部-阿霞", host:"XX-DESIGN-02", ip:"192.168.1.102", group:"设计部", online:true,  os:"Windows 11 专业版", mem:"16GB", disk:"512GB（空闲 88GB）", allowDeploy:true,  share:false, unread:0},
+  {id:"m3", name:"设计部-小北", host:"XB-DESIGN-03", ip:"192.168.1.103", group:"设计部", online:false, os:"Windows 10 专业版", mem:"16GB", disk:"512GB（空闲 201GB）", allowDeploy:true,  share:false, unread:0},
+  {id:"m4", name:"开发部-大刘", host:"DL-DEV-01",    ip:"192.168.1.111", group:"开发部", online:true,  os:"Windows 11 企业版", mem:"64GB", disk:"2TB（空闲 1.1TB）", allowDeploy:true,  share:true,  unread:1},
+  {id:"m5", name:"开发部-Bob",  host:"BOB-DEV-02",   ip:"192.168.1.112", group:"开发部", online:true,  os:"Windows 11 企业版", mem:"32GB", disk:"1TB（空闲 640GB）", allowDeploy:true,  share:false, unread:0},
+  {id:"m6", name:"开发部-阿杰", host:"AJ-DEV-03",    ip:"192.168.1.113", group:"开发部", online:true,  os:"Windows 10 专业版", mem:"16GB", disk:"512GB（空闲 96GB）", allowDeploy:false, share:false, unread:0},
+  {id:"m7", name:"开发部-老K",  host:"LK-DEV-04",    ip:"192.168.1.114", group:"开发部", online:false, os:"Windows 10 专业版", mem:"32GB", disk:"1TB（空闲 310GB）", allowDeploy:true,  share:false, unread:0},
+  {id:"m8", name:"运维-老周",   host:"ZY-OPS-01",    ip:"192.168.1.120", group:"运维",   online:true,  os:"Windows 10 专业版", mem:"16GB", disk:"512GB（空闲 244GB）", allowDeploy:true,  share:true,  unread:0},
+  {id:"m9", name:"机柜-A2服务器", host:"RACK-A2",    ip:"192.168.1.121", group:"运维",   online:false, os:"Windows Server 2019", mem:"64GB", disk:"4TB（RAID5）", allowDeploy:true, share:false, unread:0},
+  {id:"m10",name:"测试-悟空",   host:"WK-QA-01",     ip:"192.168.1.131", group:"测试",   online:true,  os:"Windows 10 专业版", mem:"32GB", disk:"1TB（空闲 512GB）", allowDeploy:true,  share:false, unread:0},
+  {id:"m11",name:"测试-八戒",   host:"BJ-QA-02",     ip:"192.168.1.132", group:"测试",   online:false, os:"Windows 10 专业版", mem:"16GB", disk:"512GB（空闲 40GB）", allowDeploy:true,  share:false, unread:0},
+  {id:"m12",name:"财务-小敏",   host:"XM-FIN-01",    ip:"192.168.1.141", group:"财务",   online:true,  os:"Windows 10 专业版", mem:"16GB", disk:"512GB（空闲 380GB）", allowDeploy:false, share:true,  unread:0},
+  {id:"m13",name:"财务-出纳机", host:"CN-FIN-02",    ip:"192.168.1.142", group:"财务",   online:false, os:"Windows 10 专业版", mem:"8GB",  disk:"256GB（空闲 190GB）", allowDeploy:false, share:false, unread:0},
+  {id:"m14",name:"行政-前台小美",host:"XM-ADM-01",   ip:"192.168.1.151", group:"行政",   online:true,  os:"Windows 11 家庭版", mem:"16GB", disk:"512GB（空闲 410GB）", allowDeploy:false, share:false, unread:0},
+  {id:"m15",name:"行政-打印机工作站",host:"PRT-ADM-02",ip:"192.168.1.152", group:"行政", online:false, os:"Windows 10 专业版", mem:"8GB",  disk:"256GB（空闲 210GB）", allowDeploy:false, share:false, unread:0},
+  {id:"m16",name:"会议室-投影机", host:"PROJ-M1",    ip:"192.168.1.161", group:"未分组", online:true,  os:"Windows 10 IoT",   mem:"8GB",  disk:"128GB（空闲 60GB）",  allowDeploy:true,  share:false, unread:0},
+  {id:"m17",name:"会议室-会议平板",host:"PAD-M2",    ip:"192.168.1.162", group:"未分组", online:true,  os:"Android 12（WSA）", mem:"8GB", disk:"64GB（空闲 30GB）",   allowDeploy:false, share:false, unread:0},
+];
+const M = id => MACHINES.find(m => m.id === id) || state.foundNew.find(m => m.id === id);
+
+/* 会话：含文本/文件（各状态）/群发记录/系统提示 */
+const SESSIONS = [
+  {id:"s1", peer:"m1", unread:2, pinned:true, messages:[
+    {from:"peer", type:"text", text:"大橘，机房 A2 那台服务器的驱动包我发你一下", time:"14:20"},
+    {from:"peer", type:"file", time:"14:21", file:{name:"驱动包.zip", size:"24 MB", dir:"in", state:"transferring", pct:62, rate:"8.4 MB/s"}},
+    {from:"me",   type:"text", text:"收到，我确认接收一下", time:"14:22"},
+    {from:"peer", type:"text", text:"顺便看下 A2 的磁盘 SMART 还正不正常 🙏", time:"14:22"},
+  ]},
+  {id:"s2", peer:"m4", unread:1, pinned:false, messages:[
+    {from:"peer", type:"text", text:"昨晚构建的素材包放你这儿一份", time:"13:05"},
+    {from:"peer", type:"file", time:"13:06", file:{name:"设计稿合集.zip", size:"368 MB", dir:"in", state:"done"}},
+    {from:"me",   type:"text", text:"已收到，辛苦了", time:"13:10"},
+    {from:"peer", type:"text", text:"下个迭代排期表晚点发你", time:"13:11"},
+  ]},
+  {id:"s3", peer:"m8", unread:0, pinned:false, messages:[
+    {from:"me",   type:"file", time:"11:30", file:{name:"网络拓扑图.vsdx", size:"6.8 MB", dir:"out", state:"done"}},
+    {from:"sys",  type:"sys", text:"对方拒收了文件", time:"11:31"},
+    {from:"me",   type:"text", text:"拓扑图重画了一版，老周你看邮箱吧", time:"11:35"},
+    {from:"peer", type:"text", text:"好，我下午核对网段规划", time:"11:36"},
+  ]},
+  {id:"s4", peer:"m10", unread:0, pinned:false, messages:[
+    {from:"peer", type:"text", text:"回归测试视频教程传你", time:"10:02"},
+    {from:"peer", type:"file", time:"10:02", file:{name:"视频教程.mp4", size:"1.1 GB", dir:"in", state:"failed", failReason:"连接中断"}},
+    {from:"peer", type:"text", text:"网好像抖了一下，你点重试就行", time:"10:03"},
+  ]},
+  {id:"s5", peer:"m12", unread:0, pinned:false, messages:[
+    {from:"peer", type:"text", text:"报销单模板更新了，记得用新版", time:"昨天 17:40"},
+    {from:"me",   type:"text", text:"好的 👌", time:"昨天 17:42"},
+  ]},
+  {id:"s6", peer:"m14", unread:0, pinned:false, messages:[
+    {from:"peer", type:"text", text:"下午会议室投影机连不上了", time:"昨天 14:15"},
+    {from:"me",   type:"text", text:"我去看看，应该是 HDMI 采集卡松了", time:"昨天 14:20"},
+  ]},
+  {id:"s7", peer:"__mass__", unread:0, pinned:false, mass:true, messages:[
+    {from:"me", type:"mass", text:"今晚 22:00 机房断电检修，请大家提前保存文件并关机。", time:"昨天 09:00", massCount:17},
+  ]},
+];
+
+/* 传输任务 */
+const TRANSFERS = {
+  active: [
+    {id:"t1", dir:"in",  name:"驱动包.zip",       peer:"设计部-张伟", size:"1.2 GB", pct:62, rate:"8.4 MB/s", eta:"剩余 40s"},
+    {id:"t2", dir:"out", name:"项目素材包.rar",   peer:"设计部-阿霞", size:"2.1 GB", pct:35, rate:"6.1 MB/s", eta:"剩余 2m20s"},
+    {id:"t3", dir:"out", name:"驱动更新.exe",     peer:"测试-八戒",   size:"86 MB",  queued:true, queueNote:"对方离线，上线后自动续传"},
+  ],
+  done: [
+    {id:"d1", dir:"in",  name:"设计稿合集.zip",   peer:"开发部-大刘", size:"368 MB", day:"今天", time:"13:06"},
+    {id:"d2", dir:"out", name:"网络拓扑图.vsdx",  peer:"运维-老周",   size:"6.8 MB", day:"今天", time:"11:32"},
+    {id:"d3", dir:"in",  name:"报销单模板.xlsx",  peer:"财务-小敏",   size:"420 KB", day:"昨天", time:"17:41"},
+    {id:"d4", dir:"out", name:"部署手册.pdf",     peer:"测试-悟空",   size:"12 MB",  day:"昨天", time:"15:20"},
+    {id:"d5", dir:"in",  name:"打印机驱动.exe",   peer:"行政-前台小美", size:"58 MB", day:"更早", time:"06-10 09:12"},
+  ],
+  failed: [
+    {id:"f1", dir:"out", name:"设计规范.iso",     peer:"开发部-大刘", reason:"对方拒收"},
+    {id:"f2", dir:"out", name:"视频教程.mp4",     peer:"测试-悟空",   reason:"连接中断"},
+  ],
+};
+
+/* 部署包 */
+const PACKAGES = [
+  {id:"p1", name:"OpenJDK 21（Java 21）", ver:"21.0.3", size:"190 MB",  mode:"silent",     params:"/s INSTALLDIR=D:\\Java\\jdk-21", last:"2025-06-12"},
+  {id:"p2", name:"7-Zip",                 ver:"24.05",  size:"1.6 MB",  mode:"silent",     params:"/S /D=C:\\Program Files\\7-Zip", last:"2025-06-10"},
+  {id:"p3", name:"WPS 政企版 2023",        ver:"12.1.0", size:"320 MB",  mode:"distribute", params:"", last:"2025-05-28"},
+];
+
+/* 文件站共享者与目录树（工具/驱动/文档 三级） */
+const SHARERS = [
+  {mid:"m8", tree:{
+    "/":[{n:"工具",d:1},{n:"驱动",d:1},{n:"文档",d:1},{n:"网络诊断工具包.zip",s:"24 MB",t:"2025-06-01"}],
+    "/工具/":[{n:"ipscan.exe",s:"890 KB",t:"2025-03-12"},{n:"putty.zip",s:"3.2 MB",t:"2025-02-20"},{n:"winscp.exe",s:"11 MB",t:"2025-01-08"}],
+    "/驱动/":[{n:"Realtek网卡驱动.zip",s:"58 MB",t:"2025-05-30"},{n:"HP打印机驱动.exe",s:"58 MB",t:"2025-04-11"}],
+    "/文档/":[{n:"机房交接文档.docx",s:"1.4 MB",t:"2025-06-14"},{n:"网段规划表.xlsx",s:"220 KB",t:"2025-06-14"}],
+  }},
+  {mid:"m1", tree:{
+    "/":[{n:"工具",d:1},{n:"驱动",d:1},{n:"文档",d:1},{n:"设计交付规范.pdf",s:"18 MB",t:"2025-06-15"}],
+    "/工具/":[{n:"figma-fonts.zip",s:"220 MB",t:"2025-05-02"},{n:"color-picker.exe",s:"1.2 MB",t:"2025-04-18"}],
+    "/驱动/":[{n:"数位板驱动.zip",s:"96 MB",t:"2025-05-22"}],
+    "/文档/":[{n:"UI走查清单.xlsx",s:"340 KB",t:"2025-06-15"}],
+  }},
+  {mid:"m12", tree:{
+    "/":[{n:"文档",d:1},{n:"工具",d:1},{n:"报销系统客户端.exe",s:"42 MB",t:"2025-06-05"}],
+    "/工具/":[{n:"发票识别工具.exe",s:"28 MB",t:"2025-05-19"}],
+    "/文档/":[{n:"2025报销制度.pdf",s:"2.1 MB",t:"2025-06-01"},{n:"费用科目表.xlsx",s:"180 KB",t:"2025-06-01"}],
+  }},
+];
+
+const REPLIES = ["收到 👌","好的，我马上看","了解了，辛苦","嗯嗯，没问题","稍等，我确认一下"];
+
+/* ---------- 全局状态 ---------- */
+const state = {
+  page:"machines",
+  collapsed:new Set(),
+  checked:new Set(),          // 机器多选
+  selectedMachine:null,
+  foundNew:[],                // 扫描新发现
+  chatTab:"msg",
+  activeSession:"s1",
+  massSelected:new Set(),
+  transferTab:"active",
+  fsTab:"mine",
+  activeSharer:0,
+  fsPath:"/",
+  d:{step:1, files:[], targets:new Set(), running:false},
+  p:{step:1, pkg:null, params:"", targets:new Set(), running:false},
+};
+
+/* ---------- 小工具 ---------- */
+const $ = s => document.querySelector(s);
+const $$ = s => Array.from(document.querySelectorAll(s));
+function esc(s){return String(s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;")}
+function avColor(name){let h=0;for(const c of name)h=(h*31+c.charCodeAt(0))>>>0;return AV_COLORS[h%AV_COLORS.length]}
+function fileIco(name){const e=name.split(".").pop().toLowerCase();
+  if(["zip","rar","7z","tar","gz"].includes(e))return["🗜","fi-zip"];
+  if(["exe","msi","bat"].includes(e))return["⚙️","fi-exe"];
+  if(["mp4","avi","mkv","mov"].includes(e))return["🎬","fi-img"];
+  if(["png","jpg","gif","svg"].includes(e))return["🖼","fi-img"];
+  return["📄","fi-doc"];}
+function toastTimer(){}
+let toastT=null;
+function showToast(text){const t=$("#toast");t.textContent=text;t.classList.add("show");clearTimeout(toastT);toastT=setTimeout(()=>t.classList.remove("show"),2200)}
+function toggleDropdown(e,id){e.stopPropagation();const w=document.getElementById(id);const was=w.classList.contains("open");closeDropdowns();if(!was)w.classList.add("open")}
+function closeDropdowns(){$$(".dropdown.open").forEach(d=>d.classList.remove("open"))}
+document.addEventListener("click",closeDropdowns);
+
+/* ---------- 通知横幅 ---------- */
+function showBanner(title,desc,level,onClick,sticky){
+  const slot=$("#bannerSlot");
+  slot.innerHTML="";
+  const b=document.createElement("div");
+  b.className="banner"+(level&&level!=="success"?" lv-"+level:"");
+  b.innerHTML=`<div style="min-width:0;flex:1"><div class="b-title">${esc(title)}</div><div class="b-desc">${esc(desc||"")}</div></div>
+    <button class="icon-btn b-close"><svg class="ic ic-s"><use href="#ic-x"/></svg></button>
+    ${sticky?"":'<div class="countdown"></div>'}`;
+  b.querySelector(".b-close").addEventListener("click",e=>{e.stopPropagation();b.remove()});
+  b.addEventListener("click",()=>{b.remove();if(onClick)onClick()});
+  slot.appendChild(b);
+  if(!sticky)setTimeout(()=>{if(b.parentNode)b.remove()},5000);
+}
+
+/* ---------- 页面切换 ---------- */
+function showPage(id){
+  state.page=id;
+  $$(".page").forEach(p=>p.classList.toggle("active",p.id==="page-"+id));
+  $$(".sidenav .nav-item[data-page]").forEach(n=>n.classList.toggle("active",n.dataset.page===id));
+  if(id==="chat")renderChat();
+  if(id==="transfers")renderTransfers();
+  if(id==="machines")renderMachines();
+}
+$$(".sidenav .nav-item[data-page]").forEach(n=>n.addEventListener("click",()=>showPage(n.dataset.page)));
+$("#navSettings").addEventListener("click",()=>openModal("settingsModal"));
+$("#settingsBtn").addEventListener("click",()=>openModal("settingsModal"));
+$("#bellBtn").addEventListener("click",()=>showToast("原型演示：通知中心（历史通知列表）"));
+
+function openModal(id){document.getElementById(id).classList.add("open")}
+function closeModal(id){document.getElementById(id).classList.remove("open")}
+$$(".modal-mask").forEach(m=>m.addEventListener("click",e=>{if(e.target===m)m.classList.remove("open")}));
+
+/* ---------- 窄窗口演示 ---------- */
+$("#btnNarrow").addEventListener("click",function(){
+  const w=$("#appWindow");w.classList.toggle("narrow");
+  this.classList.toggle("on");this.textContent=w.classList.contains("narrow")?"窄窗演示 ✓":"窄窗演示";
+});
+
+/* ---------- 悬浮窗演示 ---------- */
+$("#btnFloat").addEventListener("click",function(){
+  const w=$("#floatWidget");w.classList.toggle("show");
+  this.classList.toggle("on");
+  if(w.classList.contains("show"))showBanner("已最小化到托盘","正在接收 驱动包.zip，右下角显示传输悬浮窗","brand",()=>{hideFloatWidget();showPage("transfers")});
+});
+function hideFloatWidget(){$("#floatWidget").classList.remove("show");$("#btnFloat").classList.remove("on")}
+
+/* ---------- 状态栏 ---------- */
+function updateStatusbar(){
+  const total=MACHINES.length+state.foundNew.length;
+  const offline=MACHINES.filter(m=>!m.online).length+state.foundNew.filter(m=>!m.online).length;
+  $("#stTotal").textContent=total;$("#stOffline").textContent=offline;
+  const active=TRANSFERS.active.filter(t=>!t.paused&&!t.queued);
+  const queued=TRANSFERS.active.filter(t=>t.queued).length;
+  $("#stTasks").textContent=`传输中 ${active.length} · 排队 ${queued}`;
+  $("#navBadgeTransfer").textContent=TRANSFERS.failed.length;
+  $("#navBadgeTransfer").classList.toggle("show",TRANSFERS.failed.length>0);
+  const unread=SESSIONS.reduce((a,s)=>a+(s.unread||0),0);
+  $("#navBadgeChat").textContent=unread>99?"99+":unread;
+  $("#navBadgeChat").classList.toggle("show",unread>0);
+}
+
+/* ============================================================
+   1. 机器列表
+   ============================================================ */
+function machineMatches(m,q){
+  if(!q)return true;
+  q=q.toLowerCase();
+  return m.name.toLowerCase().includes(q)||m.ip.includes(q)||m.host.toLowerCase().includes(q);
+}
+function renderMachines(){
+  const q=$("#machineSearch").value.trim();
+  const gf=$("#groupFilter").value;
+  const sortByName=$("#sortSel").value==="按昵称拼音";
+  const wrap=$("#machineList");
+  wrap.innerHTML="";
+  const groups=gf?[gf]:GROUPS;
+  let shown=0,onlineCnt=0;
+  if(state.foundNew.length){
+    const bar=document.createElement("div");
+    bar.className="new-found";
+    bar.textContent=`🔔 新发现 ${state.foundNew.length} 台（点击展开查看）`;
+    bar.onclick=()=>{state.collapsed.delete("__new__");renderMachines()};
+    wrap.appendChild(bar);
+    if(!state.collapsed.has("__new__")){
+      state.foundNew.forEach(m=>{wrap.appendChild(machineItemEl(m,"__new__"));shown++;if(m.online)onlineCnt++});
+    }
+  }
+  groups.forEach(g=>{
+    let list=MACHINES.filter(m=>m.group===g&&!state.foundNew.find(f=>f.id===m.id)&&machineMatches(m,q));
+    if(sortByName)list.sort((a,b)=>a.name.localeCompare(b.name,"zh"));
+    else list.sort((a,b)=>(b.online?1:0)-(a.online?1:0)||a.name.localeCompare(b.name,"zh"));
+    if(!list.length)return;
+    const head=document.createElement("div");
+    head.className="group-head"+(state.collapsed.has(g)?" collapsed":"");
+    head.innerHTML=`<span class="arrow">▼</span>${esc(g)}<span class="group-count">${list.length}</span>`;
+    head.onclick=()=>{state.collapsed.has(g)?state.collapsed.delete(g):state.collapsed.add(g);renderMachines()};
+    wrap.appendChild(head);
+    if(!state.collapsed.has(g))list.forEach(m=>{wrap.appendChild(machineItemEl(m,g));shown++;if(m.online)onlineCnt++});
+  });
+  if(!shown)wrap.innerHTML='<div class="empty-state"><span class="cat">🐱</span>没有匹配的机器<br><button class="btn btn-text" onclick="document.getElementById(\'machineSearch\').value=\'\';renderMachines()">清空搜索</button></div>';
+  $("#machineStats").innerHTML=`共 ${MACHINES.length+state.foundNew.length} 台 · 在线 ${onlineCnt} 台 · 离线 ${MACHINES.filter(m=>!m.online).length} 台`;
+  /* 分组筛选下拉选项 */
+  const sel=$("#groupFilter");const cur=sel.value;
+  sel.innerHTML='<option value="">全部分组</option>'+GROUPS.map(g=>`<option ${gf===g?"selected":""}>${g}</option>`).join("");
+  renderMachineDetail();
+}
+function machineItemEl(m,groupKey){
+  const el=document.createElement("div");
+  el.className="machine-item"+(m.online?"":" offline")+(state.selectedMachine===m.id?" selected":"")+(state.checked.has(m.id)?" checking":"");
+  el.dataset.id=m.id;
+  const sub=m.online?`${m.ip} · ${m.host}`:`离线 · 最近活跃 ${m.host}`;
+  el.innerHTML=`
+    <input type="checkbox" class="m-check" ${state.checked.has(m.id)?"checked":""}>
+    <div class="avatar ${m.online?"":"off"}" style="background:${avColor(m.name)}">${esc(m.name.replace(/^[^-]*-/,"").charAt(0))}</div>
+    <div style="min-width:0"><div class="m-name">${esc(m.name)}</div><div class="m-sub"><span class="mono">${m.online?m.ip:"—"}</span> · ${esc(m.host)}</div></div>
+    <div class="m-right">
+      <div class="m-ops">
+        <button class="icon-btn" title="发消息" data-op="chat">💬</button>
+        <button class="icon-btn" title="传文件" data-op="file">📎</button>
+      </div>
+      ${m.unread?`<span class="badge">${m.unread}</span>`:""}
+      <span class="dot ${m.online?"on":"off"}"></span>
+    </div>`;
+  el.querySelector(".m-check").addEventListener("click",e=>e.stopPropagation());
+  el.querySelector(".m-check").addEventListener("change",e=>{
+    e.target.checked?state.checked.add(m.id):state.checked.delete(m.id);
+    el.classList.toggle("checking",e.target.checked);
+    renderMachineDetail();
+  });
+  el.addEventListener("click",e=>{
+    if(e.target.closest("[data-op]"))return;
+    if(e.target.closest(".m-check"))return;
+    state.selectedMachine=m.id;renderMachines(); // 离线机器仍可点击查看详情（降饱和展示）
+  });
+  el.querySelector('[data-op="chat"]').addEventListener("click",e=>{e.stopPropagation();openChatWith(m.id)});
+  el.querySelector('[data-op="file"]').addEventListener("click",e=>{e.stopPropagation();sendFileTo(m)});
+  return el;
+}
+$("#machineSearch").addEventListener("input",renderMachines);
+$("#groupFilter").addEventListener("change",renderMachines);
+$("#sortSel").addEventListener("change",renderMachines);
+
+/* 扫描假进度 */
+$("#scanBtn").addEventListener("click",function(){
+  if(this.disabled)return;
+  this.disabled=true;let n=0;
+  const t=setInterval(()=>{
+    n+=16;if(n>=256)n=256;
+    this.textContent=`扫描中…（${n}/256）`;
+    if(n===256){clearInterval(t);this.disabled=false;this.textContent="开始扫描网段";
+      const found=[
+        {id:"n1",name:"新发现-测试机-A",host:"TST-A",ip:"192.168.1.171",group:"未分组",online:true,os:"Windows 10 专业版",mem:"16GB",disk:"512GB（空闲 300GB）",allowDeploy:true,share:false,unread:0},
+        {id:"n2",name:"新发现-入库机-B",host:"WMS-B",ip:"192.168.1.172",group:"未分组",online:false,os:"Windows 10 专业版",mem:"8GB",disk:"256GB（空闲 200GB）",allowDeploy:true,share:false,unread:0},
+      ];
+      state.foundNew=found;renderMachines();updateStatusbar();
+      showBanner("新机器上线：新发现-测试机-A","扫描完成，新发现 2 台，已加入「未分组」","success",()=>showPage("machines"));
+    }
+  },90);
+});
+
+function sendFileTo(m){
+  if(!m.online){showToast(`${m.name} 离线，任务将排队（上线后自动推送）`);showBanner("已创建传输任务","「驱动更新.exe」→ "+m.name+"，等待对方上线","warn",()=>showPage("transfers"));
+    TRANSFERS.active.push({id:"t"+Date.now(),dir:"out",name:"驱动更新.exe",peer:m.name,size:"86 MB",queued:true,queueNote:"对方离线，上线后自动续传"});updateStatusbar();return;}
+  showToast("原型演示：已选择 "+m.name);
+  TRANSFERS.active.push({id:"t"+Date.now(),dir:"out",name:"驱动包.zip",peer:m.name,size:"24 MB",pct:2,rate:"0.8 MB/s",eta:"计算中…"});
+  updateStatusbar();
+  showPage("transfers");
+  showBanner("已发起传输","「驱动包.zip」→ "+m.name+"，等待对方确认","brand",()=>showPage("transfers"));
+}
+
+/* 机器详情右栏 */
+function renderMachineDetail(){
+  const box=$("#machineDetail");
+  if(state.checked.size>=1){
+    const ids=[...state.checked];
+    const offline=ids.filter(id=>{const m=M(id)||state.foundNew.find(x=>x.id===id);return m&&!m.online}).length;
+    box.innerHTML=`
+      <div class="batch-bar">
+        <h4>已选 ${ids.length} 台${offline?` · 其中离线 ${offline} 台`:""}</h4>
+        ${offline?`<div class="warn-strip" style="margin-bottom:10px">离线机器将排队，上线后自动推送</div>`:""}
+        <div class="op-grid">
+          <button class="btn btn-primary" onclick="massFromSelect('msg')">发消息</button>
+          <button class="btn btn-secondary" onclick="massFromSelect('file')">传文件</button>
+          <button class="btn btn-secondary" onclick="massFromSelect('dispatch')">分发</button>
+          <button class="btn btn-secondary" onclick="massFromSelect('deploy')">部署</button>
+        </div>
+        <div style="margin-top:10px;text-align:right"><button class="btn btn-text" onclick="clearChecked()">取消多选</button></div>
+      </div>
+      <div style="height:16px"></div>
+      ${ids.length===1?detailCardHTML(M(ids[0])):""}`;
+    return;
+  }
+  const m=state.selectedMachine?(M(state.selectedMachine)||state.foundNew.find(x=>x.id===state.selectedMachine)):null;
+  box.innerHTML=m?detailCardHTML(m):`
+    <div class="detail-card"><div class="empty-state"><span class="cat">🐱</span>点选左侧机器查看详情<br><span style="font-size:12px">悬停机器项可快捷发消息 / 传文件</span></div></div>`;
+}
+function detailCardHTML(m){
+  return `
+  <div class="detail-card">
+    <div class="detail-head">
+      <div class="avatar ${m.online?"":"off"}" style="background:${avColor(m.name)}">${esc(m.name.replace(/^[^-]*-/,"").charAt(0))}</div>
+      <div style="min-width:0">
+        <h3>${esc(m.name)}</h3>
+        <div class="sub"><span class="mono">${m.ip}</span> · ${esc(m.host)}<span class="tag brand">${esc(m.group)}</span></div>
+        <div class="sub" style="margin-top:2px"><span class="dot ${m.online?"on":"off"}"></span>${m.online?"在线 · 5 分钟前活跃":"离线"}</div>
+      </div>
+    </div>
+    <div class="mini-cards">
+      <div class="mini-card"><div class="k">系统版本</div><div class="v">${esc(m.os)}</div></div>
+      <div class="mini-card"><div class="k">内存</div><div class="v">${m.mem}</div></div>
+      <div class="mini-card" style="grid-column:1/-1"><div class="k">磁盘</div><div class="v">${m.disk}</div></div>
+    </div>
+    <div class="op-grid">
+      <button class="btn btn-primary" onclick="openChatWith('${m.id}')">发消息</button>
+      <button class="btn btn-secondary" onclick='sendFileTo(M("${m.id}")||state.foundNew.find(x=>x.id==="${m.id}"))'>传文件</button>
+      <button class="btn btn-secondary" onclick="prefillWizard('dispatch','${m.id}')">批量分发</button>
+      <button class="btn btn-secondary" onclick="prefillWizard('deploy','${m.id}')">部署软件</button>
+      <button class="btn btn-secondary" onclick="openSharer('${m.id}')">查看文件站</button>
+      <button class="btn btn-secondary" onclick="openAssetModal('${m.id}')">资产详情</button>
+    </div>
+    <div style="font-size:11px;color:var(--text-tertiary);margin-top:10px">${m.allowDeploy?"✓ 已允许远程部署":"✕ 未允许远程部署"} · ${m.share?"✓ 已开启文件站":"✕ 未开启文件站"} · 右键菜单（原型静态）含复制 IP / 改分组</div>
+  </div>`;
+}
+function clearChecked(){state.checked.clear();renderMachines()}
+function massFromSelect(kind){
+  const ids=[...state.checked];
+  if(kind==="msg"){openChatMass(ids);return}
+  if(kind==="file"){showToast("原型演示：向 "+ids.length+" 台发起传输");const peer=ids.length+" 台机器";TRANSFERS.active.push({id:"t"+Date.now(),dir:"out",name:"驱动包.zip",peer,size:"24 MB",pct:2,rate:"0.5 MB/s",eta:"…"});updateStatusbar();showPage("transfers");showBanner("已发起批量传输","「驱动包.zip」→ "+peer,"brand",()=>showPage("transfers"));return}
+  prefillWizard(kind,null,ids);
+}
+
+/* 他人资产详情模态 */
+function openAssetModal(id){
+  const m=M(id)||state.foundNew.find(x=>x.id===id);if(!m)return;
+  $("#assetModalTitle").textContent="资产详情 · "+m.name;
+  $("#assetModalBody").innerHTML=`
+    <div class="asset-card wide" style="border:none;padding:0">
+      <div class="kv"><span class="k">计算机名</span><span class="v">${m.host}</span></div>
+      <div class="kv"><span class="k">IP 地址</span><span class="v">${m.ip}</span></div>
+      <div class="kv"><span class="k">操作系统</span><span class="v">${m.os}</span></div>
+      <div class="kv"><span class="k">内存</span><span class="v">${m.mem}</span></div>
+      <div class="kv"><span class="k">磁盘</span><span class="v">${m.disk}</span></div>
+      <div class="kv"><span class="k">允许远程部署</span><span class="v">${m.allowDeploy?"是":"否"}</span></div>
+    </div>`;
+  openModal("assetModal");
+}
+
+/* ============================================================
+   2. 聊天
+   ============================================================ */
+function openChatWith(mid){
+  let s=SESSIONS.find(x=>x.peer===mid);
+  if(!s){s={id:"s"+Date.now(),peer:mid,unread:0,pinned:false,messages:[]};SESSIONS.push(s)}
+  state.chatTab="msg";state.activeSession=s.id;s.unread=0;
+  $$(".chat-tab").forEach(t=>t.classList.toggle("active",t.dataset.ctab==="msg"));
+  showPage("chat");updateStatusbar();
+}
+function openChatMass(ids){
+  state.chatTab="mass";
+  $$(".chat-tab").forEach(t=>t.classList.toggle("active",t.dataset.ctab==="mass"));
+  state.massSelected=new Set(ids.filter(id=>{const m=M(id);return m&&m.online}));
+  showPage("chat");
+}
+$$(".chat-tab").forEach(t=>t.addEventListener("click",()=>{
+  state.chatTab=t.dataset.ctab;
+  $$(".chat-tab").forEach(x=>x.classList.toggle("active",x===t));
+  if(state.chatTab==="mass"&&!state.massSelected.size)SESSIONS.filter(s=>s.mass).length; // noop
+  renderChat();
+}));
+
+function renderChat(){
+  const left=$("#chatLeftBody");
+  if(state.chatTab==="msg"){
+    $("#chatLeftFoot").style.display="none";
+    const list=[...SESSIONS].sort((a,b)=>(b.pinned?1:0)-(a.pinned?1:0));
+    left.innerHTML=`<div class="search-box" style="margin-bottom:8px;height:28px"><svg class="ic ic-s"><use href="#ic-search"/></svg><input placeholder="搜索会话" oninput="filterSessions(this.value)"></div>`
+      +list.map(s=>{const m=M(s.peer);const last=s.messages[s.messages.length-1];
+        const prev=s.mass?"[群发] "+last.text:(last.type==="file"?"[文件] "+last.file.name:last.text);
+        const name=s.mass?"群发记录":m.name;
+        return `<div class="session-item ${state.activeSession===s.id?"active":""}" data-sid="${s.id}" onclick="selectSession('${s.id}')">
+          <div class="avatar" style="background:${s.mass?"var(--brand-500)":avColor(name)}">${s.mass?"📢":esc(name.charAt(0))}</div>
+          <div style="min-width:0"><div class="s-name">${esc(name)}${s.pinned?" 📌":""}</div><div class="s-prev">${esc(prev)}</div></div>
+          <span class="s-time">${esc(last.time)}</span>
+          ${s.unread?`<span class="badge">${s.unread}</span>`:""}
+        </div>`}).join("");
+  }else{
+    $("#chatLeftFoot").style.display="flex";
+    const all=MACHINES.filter(m=>m.online);
+    left.innerHTML=`<div class="search-box" style="margin-bottom:8px;height:28px"><svg class="ic ic-s"><use href="#ic-search"/></svg><input placeholder="搜索机器"></div>
+      <label class="rcpt-head"><input type="checkbox" id="massAll" ${state.massSelected.size===all.length?"checked":""}> 全部在线机器（${all.length}）</label>`
+      +GROUPS.map(g=>{
+        const ms=MACHINES.filter(m=>m.group===g&&m.online);
+        if(!ms.length)return"";
+        return `<div class="rcpt-group"><label class="rcpt-head"><input type="checkbox" class="mass-group" data-group="${g}" ${ms.every(m=>state.massSelected.has(m.id))?"checked":""}> ${g}</label>`
+          +ms.map(m=>`<label class="rcpt-item"><input type="checkbox" class="mass-one" data-id="${m.id}" ${state.massSelected.has(m.id)?"checked":""}>
+            <span class="avatar sm" style="background:${avColor(m.name)}">${esc(m.name.replace(/^[^-]*-/,"").charAt(0))}</span>
+            <span style="font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(m.name)}</span></label>`).join("")+"</div>";
+      }).join("");
+    left.querySelectorAll(".mass-one").forEach(c=>c.addEventListener("change",()=>{
+      c.checked?state.massSelected.add(c.dataset.id):state.massSelected.delete(c.dataset.id);updateMassFoot()}));
+    left.querySelectorAll(".mass-group").forEach(c=>c.addEventListener("change",()=>{
+      MACHINES.filter(m=>m.group===c.dataset.group&&m.online).forEach(m=>c.checked?state.massSelected.add(m.id):state.massSelected.delete(m.id));renderChat()}));
+    const allChk=left.querySelector("#massAll");
+    if(allChk)allChk.addEventListener("change",()=>{
+      MACHINES.filter(m=>m.online).forEach(m=>allChk.checked?state.massSelected.add(m.id):state.massSelected.delete(m.id));renderChat()});
+    left.querySelectorAll(".search-box input")[0].addEventListener("input",function(){
+      const q=this.value.toLowerCase();
+      left.querySelectorAll(".rcpt-item").forEach(it=>{const m=M(it.querySelector(".mass-one").dataset.id);it.style.display=m.name.toLowerCase().includes(q)?"":"none"});
+    });
+  }
+  updateMassFoot();
+  renderChatRight();
+}
+function updateMassFoot(){
+  if(state.chatTab!=="mass")return;
+  const n=state.massSelected.size;
+  const off=MACHINES.filter(m=>state.massSelected.has(m.id)&&!m.online).length;
+  $("#chatLeftFoot").textContent=`已选 ${n} 台${off?` · 含离线 ${off} 台（将排队）`:""}`;
+}
+function filterSessions(q){q=q.toLowerCase();$$("#chatLeftBody .session-item").forEach(el=>{
+  const s=SESSIONS.find(x=>x.id===el.dataset.sid);const name=s.mass?"群发记录":(M(s.peer)||{}).name||"";
+  el.style.display=name.toLowerCase().includes(q)?"":"none"})}
+
+function activeSessionObj(){return SESSIONS.find(s=>s.id===state.activeSession)}
+function renderChatRight(){
+  const head=$("#chatHead"),stream=$("#chatStream");
+  if(state.chatTab==="mass"){
+    head.innerHTML=`<div class="avatar" style="background:var(--brand-500)">📢</div>
+      <div><div class="ch-name">群发</div><div class="ch-sub">已选 <b>${state.massSelected.size}</b> 台 · <button class="btn btn-text" style="height:20px;font-size:12px" onclick="showToast('原型演示：展开收件人列表')">展开收件人列表 ▾</button></div></div>`;
+    const mass=SESSIONS.find(s=>s.mass);
+    stream.innerHTML=mass.messages.map(m=>massBubbleHTML(m)).join("")||'<div class="empty-state">还没有群发记录</div>';
+  }else{
+    const s=activeSessionObj();
+    if(!s){stream.innerHTML="";return}
+    if(s.mass){ /* 群发记录会话 */
+      head.innerHTML=`<div class="avatar" style="background:var(--brand-500)">📢</div>
+        <div><div class="ch-name">群发记录</div><div class="ch-sub">历史全员 / 分组群发消息</div></div>`;
+      stream.innerHTML=s.messages.map(m=>massBubbleHTML(m)).join("")||'<div class="empty-state">还没有群发记录</div>';
+      stream.scrollTop=stream.scrollHeight;
+      return;
+    }
+    const m=M(s.peer);
+    head.innerHTML=`<div class="avatar" style="background:${avColor(m.name)}">${esc(m.name.charAt(0))}</div>
+      <div><div class="ch-name">${esc(m.name)}</div><div class="ch-sub"><span class="dot ${m.online?"on":"off"}"></span>${m.online?"在线":"离线"} · <span class="mono">${m.ip}</span></div></div>
+      <button class="btn btn-secondary btn-sm" style="margin-left:auto" onclick='sendFileTo(M("${m.id}"))'>📎 传文件</button>`;
+    stream.innerHTML=s.messages.map((msg,i)=>bubbleHTML(msg,s,i)).join("");
+  }
+  stream.scrollTop=stream.scrollHeight;
+}
+function massBubbleHTML(msg){
+  return `<div class="msg-row me" style="max-width:80%"><div class="msg-col"><div class="msg-name">我 · 群发</div>
+    <div class="bubble">${esc(msg.text)}<div class="msg-badge-row"><span class="badge brand">${msg.massCount} 台</span><span class="m-time">${msg.time}</span></div></div></div></div>`;
+}
+function bubbleHTML(msg,s,idx){
+  if(msg.type==="sys")return `<div class="sys-msg">${esc(msg.text)}</div>`;
+  if(msg.type==="mass")return massBubbleHTML(msg);
+  const me=msg.from==="me";
+  const name=me?"我":(M(s.peer)||{}).name||"";
+  const showName=!me&&(idx===0||s.messages[idx-1].from!==msg.from);
+  let inner="";
+  if(msg.type==="file"){const f=msg.file;const[ico,cls]=fileIco(f.name);
+    let sub="",prog="",acts="";
+    if(f.state==="transferring"){sub=`<span class="mono">${f.pct}%</span><span class="mono">${f.rate}</span>`;
+      prog=`<div class="progress f-progress"><i style="width:${f.pct}%"></i></div>`;
+      acts=`<button class="btn btn-text btn-sm" onclick="showToast('原型演示：传输详情')">详情</button>`;}
+    else if(f.state==="done"){sub=f.dir==="in"?"<span style='color:var(--success)'>✓ 已接收</span>":"<span style='color:var(--success)'>✓ 已送达</span>";
+      acts=`<button class="btn btn-text btn-sm" onclick="showToast('原型演示：打开所在文件夹')">打开文件夹</button>`;}
+    else if(f.state==="failed"){sub=`<span style="color:var(--danger)">✕ ${esc(f.failReason||"失败")}</span>`;
+      acts=`<button class="btn btn-text btn-sm" onclick="retryFile(this)">重试</button>`;}
+    else if(f.state==="pending"){sub="等待对方确认";}
+    inner=`<div class="file-card ${f.state==="failed"?"fail":""}">
+      <div class="file-ico ${cls}">${ico}</div>
+      <div style="min-width:0"><div class="f-name">${esc(f.name)}</div><div class="f-sub"><span class="mono">${f.size}</span>${sub}</div></div>
+      <div class="f-actions">${acts}</div>${prog}</div>`;}
+  else inner=esc(msg.text);
+  return `<div class="msg-row ${me?"me":"peer"}" style="max-width:68%">${me?"":`<div class="avatar" style="background:${avColor(name)}">${esc(name.charAt(0))}</div>`}
+    <div class="msg-col">${showName?`<div class="msg-name">${esc(name)}</div>`:""}
+    <div class="bubble">${inner}<span class="m-time">${esc(msg.time)}</span></div></div></div>`;
+}
+function retryFile(btn){btn.textContent="重传中…";setTimeout(()=>{const b=btn.closest(".file-card");b.classList.remove("fail");btn.remove();b.querySelector(".f-sub").innerHTML="<span style='color:var(--success)'>✓ 已接收</span>";showBanner("传输完成","「视频教程.mp4」已重新接收","success",()=>showPage("transfers"))},1500)}
+
+function selectSession(sid){
+  state.activeSession=sid;
+  const s=SESSIONS.find(x=>x.id===sid);if(s)s.unread=0;
+  renderChat();updateStatusbar();
+}
+$("#chatInput").addEventListener("keydown",e=>{
+  if(e.key==="Enter"&&!e.shiftKey){e.preventDefault();sendChatMessage()}
+});
+function nowTime(){const d=new Date();return String(d.getHours()).padStart(2,"0")+":"+String(d.getMinutes()).padStart(2,"0")}
+function sendChatMessage(){
+  const input=$("#chatInput");const text=input.value.trim();if(!text)return;
+  input.value="";
+  if(state.chatTab==="mass"){
+    const n=state.massSelected.size;
+    if(!n){showToast("请先在左侧勾选收件人");return}
+    const mass=SESSIONS.find(s=>s.mass);
+    mass.messages.push({from:"me",type:"mass",text,time:nowTime(),massCount:n});
+    renderChatRight();
+    showBanner("群发已提交",`已发送给 ${n} 台在线机器`,"success",()=>showPage("chat"));
+    return;
+  }
+  const s=activeSessionObj();if(!s)return;
+  s.messages.push({from:"me",type:"text",text,time:nowTime()});
+  renderChatRight();
+  const peer=s.peer;
+  setTimeout(()=>{
+    const target=SESSIONS.find(x=>x.peer===peer);if(!target)return;
+    target.messages.push({from:"peer",type:"text",text:REPLIES[Math.floor(Math.random()*REPLIES.length)],time:nowTime()});
+    if(state.activeSession===target.id&&state.page==="chat"&&state.chatTab==="msg")renderChatRight();
+    else{target.unread=(target.unread||0)+1;updateStatusbar();
+      showBanner((M(peer)||{}).name+" 发来一条消息","点击查看","success",()=>openChatWith(peer))}
+  },3000);
+}
+$("#chatInput").addEventListener("input",function(){
+  this.style.height="auto";this.style.height=Math.min(this.scrollHeight,72)+"px";
+});
+
+/* ---------- 收到文件确认弹窗（两条路径） ---------- */
+$("#btnConfirm").addEventListener("click",()=>{openModal("confirmModal");startConfirmCountdown()});
+function startConfirmCountdown(){/* 15 秒收缩为横幅（原型演示为 12 秒） */
+  clearTimeout(window.__cdT);
+  window.__cdT=setTimeout(()=>{
+    if($("#confirmModal").classList.contains("open")){
+      closeModal("confirmModal");
+      showBanner("运维-老周 请求发送 4 个文件","共 189.6 MB · 点击查看","brand",()=>openModal("confirmModal"),true);
+    }
+  },12000);
+}
+$("#acceptBtn").addEventListener("click",()=>{
+  closeModal("confirmModal");
+  showBanner("开始接收 驱动包.zip","共 4 项 · 189.6 MB → C:\\Downloads","brand",()=>showPage("transfers"));
+  TRANSFERS.active.unshift({id:"t"+Date.now(),dir:"in",name:"驱动包.zip",peer:"运维-老周",size:"189.6 MB",pct:3,rate:"0 MB/s",eta:"计算中…"});
+  updateStatusbar();
+  const s=SESSIONS.find(x=>x.peer==="m8");
+  if(s)s.messages.push({from:"peer",type:"sys",text:"你已接收老周发送的 4 个文件",time:nowTime()});
+  if(state.activeSession==="s3")renderChatRight();
+  showToast("已全部接收，可在传输管理查看进度");
+});
+$("#rejectBtn").addEventListener("click",()=>{
+  closeModal("confirmModal");
+  /* 拒收路径：发起方（老周侧视角演示）出现红色失败卡片 + 系统提示 */
+  const s=SESSIONS.find(x=>x.peer==="m8");
+  if(s)s.messages.push(
+    {from:"peer",type:"file",time:nowTime(),file:{name:"驱动包.zip",size:"189.6 MB",dir:"out",state:"failed",failReason:"对方已拒收"}},
+    {from:"sys",type:"sys",text:"你拒收了老周发送的文件，对方已看到红色失败卡片",time:nowTime()});
+  if(state.activeSession==="s3"&&state.page==="chat")renderChatRight();
+  showBanner("发送到 运维-老周 失败","对方拒收了文件请求","danger",()=>{showPage("transfers");renderTransfers()});
+  TRANSFERS.failed.push({id:"f"+Date.now(),dir:"out",name:"驱动包.zip",peer:"运维-老周",reason:"对方拒收"});
+  updateStatusbar();
+});
+
+/* ============================================================
+   3. 传输管理
+   ============================================================ */
+$$("#transferTabs button").forEach(b=>b.addEventListener("click",()=>{
+  state.transferTab=b.dataset.ttab;
+  $$("#transferTabs button").forEach(x=>x.classList.toggle("active",x===b));
+  renderTransfers();
+}));
+$("#pauseAllBtn").addEventListener("click",()=>{
+  TRANSFERS.active.forEach(t=>{if(!t.queued)t.paused=true});
+  renderTransfers();updateStatusbar();showToast("已全部暂停（支持断点续传）");
+});
+function renderTransfers(){
+  $("#cntActive").textContent=TRANSFERS.active.length;
+  $("#cntDone").textContent=TRANSFERS.done.length;
+  $("#cntFailed").textContent=TRANSFERS.failed.length;
+  const box=$("#transferList");
+  if(state.transferTab==="active"){
+    if(!TRANSFERS.active.length){box.innerHTML='<div class="empty-state"><span class="cat">🐱</span>没有进行中的传输</div>';return}
+    box.innerHTML=TRANSFERS.active.map(t=>{
+      if(t.queued)return rowHTML(t,`<span class="tag warn">排队中</span><span style="font-size:12px;color:var(--warning)">（${t.queueNote}）</span>`,
+        `<button class="btn btn-danger btn-sm" onclick="removeQueue('${t.id}')">移除队列</button>`);
+      const paused=t.paused;
+      const l2=`<div class="progress ${paused?"paused":""}"><i style="width:${t.pct}%"></i></div>
+        <span class="mono">${Math.round(t.pct)}%</span><span class="mono">${paused?"已暂停":t.rate}</span><span class="mono">${paused?"可续传":t.eta}</span>`;
+      const acts=(paused?
+        `<button class="btn btn-secondary btn-sm" onclick="togglePause('${t.id}',false)">继续</button>`:
+        `<button class="btn btn-secondary btn-sm" onclick="togglePause('${t.id}',true)">暂停</button>`)
+        +`<button class="btn btn-danger btn-sm" onclick="cancelTransfer('${t.id}')">取消</button>
+          <button class="btn btn-text btn-sm" onclick="showToast('原型演示：打开所在目录')">打开目录</button>`;
+      return rowHTML(t,l2,acts);
+    }).join("");
+  }else if(state.transferTab==="done"){
+    let html="",day="";
+    TRANSFERS.done.forEach(t=>{
+      if(t.day!==day){day=t.day;html+=`<div class="done-sep">${day}</div>`}
+      html+=rowHTML(t,`<span class="tag ok">已完成</span><span class="mono">${t.time}</span>`,
+        `<button class="btn btn-text btn-sm" onclick="showToast('原型演示：打开文件夹')">打开文件夹</button>
+         <button class="btn btn-text btn-sm" onclick="showToast('原型演示：再次发送')">再次发送</button>`);
+    });
+    box.innerHTML=html;
+  }else{
+    box.innerHTML=TRANSFERS.failed.map(t=>rowHTML(t,
+      `<span class="tag err">失败</span><span style="font-size:12px;color:var(--danger)">${esc(t.reason)}</span>`,
+      `<button class="btn btn-secondary btn-sm" onclick="retryTransfer('${t.id}')">重试</button>
+       <button class="btn btn-text btn-sm" onclick="removeFailed('${t.id}')">删除记录</button>`)).join("")
+      ||'<div class="empty-state"><span class="cat">🐱</span>没有失败的传输</div>';
+  }
+}
+function rowHTML(t,l2,acts){
+  return `<div class="transfer-row" id="tr-${t.id}">
+    <div class="tr-dir ${t.dir}">${t.dir==="in"?"↓":"↑"}</div>
+    <div class="tr-main"><div class="tr-name">${esc(t.name)}</div>
+      <div class="tr-line2">${t.dir==="in"?"":""}<span style="font-size:12px;color:var(--text-secondary)">${t.dir==="in"?esc(t.peer)+" → 我":"我 → "+esc(t.peer)}</span></div>
+      <div class="tr-line2">${l2}</div></div>
+    <div class="tr-actions">${acts}</div></div>`;
+}
+function togglePause(id,p){const t=TRANSFERS.active.find(x=>x.id===id);if(t){t.paused=p;renderTransfers();updateStatusbar();
+  if(p)showToast(`已暂停 · 已传 ${t.pct}%，可续传`)}}
+function cancelTransfer(id){TRANSFERS.active=TRANSFERS.active.filter(t=>t.id!==id);renderTransfers();updateStatusbar();showToast("已取消任务")}
+function removeQueue(id){TRANSFERS.active=TRANSFERS.active.filter(t=>t.id!==id);renderTransfers();updateStatusbar();showToast("已移除队列")}
+function retryTransfer(id){const t=TRANSFERS.failed.find(x=>x.id===id);if(!t)return;
+  TRANSFERS.failed=TRANSFERS.failed.filter(x=>x.id!==id);
+  TRANSFERS.active.push({id:"t"+Date.now(),dir:t.dir,name:t.name,peer:t.peer,size:"—",pct:1,rate:"重连中…",eta:"…"});
+  renderTransfers();updateStatusbar();showBanner("已重新发起传输",t.name+" → "+t.peer,"brand",()=>showPage("transfers"));}
+function removeFailed(id){TRANSFERS.failed=TRANSFERS.failed.filter(x=>x.id!==id);renderTransfers();updateStatusbar()}
+/* 进度自动推进 */
+setInterval(()=>{
+  let changed=false;
+  TRANSFERS.active.forEach(t=>{
+    if(t.queued||t.paused)return;
+    t.pct=Math.min(100,t.pct+Math.random()*2+0.5);
+    if(t.rate!=="重连中…"&&t.rate!=="0 MB/s")t.rate=(6+Math.random()*4).toFixed(1)+" MB/s";
+    else t.rate=(4+Math.random()*3).toFixed(1)+" MB/s";
+    if(t.pct>=100){t.justDone=true;changed=true}
+  });
+  const finished=TRANSFERS.active.filter(t=>t.justDone);
+  if(finished.length){
+    TRANSFERS.active=TRANSFERS.active.filter(t=>!t.justDone);
+    finished.forEach(t=>TRANSFERS.done.unshift({id:"d"+Date.now()+Math.random(),dir:t.dir,name:t.name,peer:t.peer,size:t.size,day:"今天",time:nowTime()}));
+    const f=finished[0];
+    showBanner("传输完成",`${f.dir==="in"?"已收到":"已发送"} 「${f.name}」(${f.size})`,"success",()=>showPage("transfers"));
+  }
+  if(state.page==="transfers"&&state.transferTab==="active")renderTransfers();
+  else{const el=$("#fwBar"),pct=$("#fwPct");const t=TRANSFERS.active[0];
+    if(t&&!t.queued&&$("#floatWidget").classList.contains("show")){el.style.width=t.pct+"%";pct.textContent=Math.round(t.pct)+"%"}}
+  updateStatusbar();
+},700);
+
+/* ============================================================
+   4/5. 向导通用（步骤条 + 目标选择）
+   ============================================================ */
+function stepsHTML(prefix,st){
+  const names=prefix==="d"?["选择文件","选择目标","推送进度"]:["选安装包","选目标","执行与结果"];
+  return names.map((n,i)=>{
+    const num=i+1;
+    let cls=num===st.step?"active":num<st.step?"done":"";
+    return `<button class="wstep ${cls}" ${num<st.step?`onclick="gotoStep('${prefix}',${num})"`:"disabled"}>
+      <span class="wnum">${num<st.step?"✓":num}</span>${n}</button>${num<3?'<span class="wstep-sep"></span>':""}`;
+  }).join("");
+}
+function gotoStep(prefix,n){
+  const st=prefix==="d"?state.d:state.p;
+  if(prefix==="p"&&n>=2&&!st.pkg){showToast("请先选择安装包");return}
+  if(prefix==="d"&&n>=2&&!st.files.length){showToast("请先选择文件");return}
+  if(st.running){showToast("任务进行中，暂不可回退");return}
+  st.step=n;renderWizard(prefix);
+}
+function prefillWizard(prefix,mid,ids){
+  const st=prefix==="d"?state.d:state.p;
+  if(ids&&ids.length)ids.forEach(id=>st.targets.add(id));
+  else if(mid)st.targets.add(mid);
+  st.step=2;showPage(prefix==="d"?"dispatch":"deploy");renderWizard(prefix);
+  showToast(prefix==="d"?"已预填分发目标":"已预填部署目标");
+}
+function renderWizard(prefix){
+  const st=prefix==="d"?state.d:state.p;
+  document.getElementById(prefix==="d"?"dispatchSteps":"deploySteps").innerHTML=stepsHTML(prefix,st);
+  const body=document.getElementById(prefix==="d"?"dispatchBody":"deployBody");
+  if(prefix==="d")renderDispatchStep(st.step,body);else renderDeployStep(st.step,body);
+}
+
+/* ---- 目标选择组件（两页复用） ---- */
+function targetPickerHTML(st,kind){
+  return `<div class="target-split">
+    <div class="target-left">
+      ${GROUPS.map(g=>{const ms=MACHINES.filter(m=>m.group===g);if(!ms.length)return"";
+        return `<div class="rcpt-group"><label class="rcpt-head"><input type="checkbox" class="tg-group" data-group="${g}" ${ms.every(m=>st.targets.has(m.id))?"checked":""}> ${g}（${ms.length}）</label>`
+        +ms.map(m=>`<label class="rcpt-item"><input type="checkbox" class="tg-one" data-id="${m.id}" ${st.targets.has(m.id)?"checked":""}>
+          <span class="avatar sm ${m.online?"":"off"}" style="background:${avColor(m.name)}">${esc(m.name.replace(/^[^-]*-/,"").charAt(0))}</span>
+          <span style="font-size:12px;flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(m.name)}</span>
+          ${m.online?"":'<span class="tag warn">离线</span>'}${m.allowDeploy?"":'<span class="tag err">未授权部署</span>'}</label>`).join("")+"</div>"}).join("")}
+    </div>
+    <div class="target-right">
+      <div class="target-panel" id="${kind}TargetPanel">${targetPanelHTML(st)}</div>
+    </div></div>`;
+}
+function targetPanelHTML(st){
+  const ids=[...st.targets];
+  const off=ids.filter(id=>{const m=M(id);return m&&!m.online}).length;
+  const noAuth=ids.filter(id=>{const m=M(id);return m&&!m.allowDeploy}).length;
+  let warn="";
+  if(off)warn+=`<div class="warn-strip">⚠ 已选 ${ids.length} 台 · 其中 ${off} 台离线，将排队，上线后自动推送</div>`;
+  if(noAuth)warn+=`<div class="warn-strip">⚠ ${noAuth} 台未允许远程部署/未授权，将显示「对方未授权」</div>`;
+  return `<div style="font-size:13px;font-weight:600;margin-bottom:8px">已选目标（${ids.length} 台${off?` · 离线 ${off} 台`:""}）</div>
+    ${warn}
+    <div>${ids.map(id=>{const m=M(id);if(!m)return"";return `<span class="chip ${m.online?"":"off"}">${esc(m.name)}<button onclick="unpick('${id}','${st===state.d?"d":"p"}')">✕</button></span>`}).join("")||'<span style="font-size:12px;color:var(--text-tertiary)">尚未选择目标，请在左侧勾选机器</span>'}</div>`;
+}
+function bindTargetPicker(containerId,st,kind){
+  const c=document.getElementById(containerId);
+  c.querySelectorAll(".tg-one").forEach(ch=>ch.addEventListener("change",()=>{
+    ch.checked?st.targets.add(ch.dataset.id):st.targets.delete(ch.dataset.id);
+    document.getElementById(kind+"TargetPanel").innerHTML=targetPanelHTML(st);
+    refreshGroupChecks(c,st);
+  }));
+  c.querySelectorAll(".tg-group").forEach(ch=>ch.addEventListener("change",()=>{
+    MACHINES.filter(m=>m.group===ch.dataset.group).forEach(m=>ch.checked?st.targets.add(m.id):st.targets.delete(m.id));
+    st.step=st.step;renderWizard(kind==="dTarget"?"d":"p");
+  }));
+}
+function refreshGroupChecks(c,st){
+  c.querySelectorAll(".tg-group").forEach(ch=>{
+    const ms=MACHINES.filter(m=>m.group===ch.dataset.group);
+    ch.checked=ms.every(m=>st.targets.has(m.id));
+  });
+}
+function unpick(id,kind){const st=kind==="d"?state.d:state.p;st.targets.delete(id);renderWizard(kind)}
+
+/* ============================================================
+   4. 批量分发向导
+   ============================================================ */
+const FAKE_FILES=[
+  {name:"驱动包.zip",size:"24 MB"},
+  {name:"固件升级工具.zip",size:"156 MB"},
+  {name:"机房布线图.vsdx",size:"8.2 MB"},
+];
+function renderDispatchStep(step,body){
+  if(step===1){
+    const total=state.d.files.length;
+    body.innerHTML=`
+      <div class="dropzone" onclick="addDispatchFile()">📦<div>拖拽文件 / 文件夹到此处，或</div><button class="btn btn-secondary">浏览选择</button></div>
+      <div id="dFileList">${state.d.files.map((f,i)=>`
+        <div class="file-row"><div class="file-ico ${fileIco(f.name)[1]}">${fileIco(f.name)[0]}</div>
+        <div style="flex:1;min-width:0"><div class="tr-name">${esc(f.name)}</div><div class="mono">${f.size}</div></div>
+        <button class="btn btn-danger btn-sm" onclick="rmDispatchFile(${i})">移除</button></div>`).join("")
+        ||'<div style="font-size:12px;color:var(--text-tertiary);padding:8px 4px">尚未选择文件</div>'}</div>
+      <div class="wizard-foot"><span class="spacer" style="flex:1;text-align:left;font-size:12px;color:var(--text-secondary);align-self:center">共 ${total} 项${total?" · 合计 "+sumSizes(state.d.files):""}</span>
+        <button class="btn btn-primary" ${total?"":"disabled"} onclick="gotoStep('d',2)">下一步</button></div>`;
+  }else if(step===2){
+    body.innerHTML=targetPickerHTML(state.d,"dTarget")
+      +`<div class="wizard-foot"><button class="btn btn-secondary" onclick="gotoStep('d',1)">上一步</button>
+        <span class="spacer"></span>
+        <button class="btn btn-primary" ${state.d.targets.size?"":"disabled"} onclick="startDispatch()">开始分发</button></div>`;
+    bindTargetPicker("dispatchBody",state.d,"dTarget");
+  }else{
+    const rows=state.d.dispatchRows||[];
+    body.innerHTML=`<div class="sum-strip" id="dSum">${dispatchSummaryHTML()}</div>
+      <table class="table"><thead><tr><th>机器</th><th>状态</th><th style="width:30%">进度</th><th>速率</th><th style="text-align:right">操作</th></tr></thead><tbody>
+      ${rows.map(r=>dispatchRowHTML(r)).join("")}</tbody></table>
+      <div class="wizard-foot"><button class="btn btn-secondary" id="dRetryBtn" onclick="retryDispatchFailed()">全部重试失败项</button>
+        <span class="spacer"></span><button class="btn btn-primary" onclick="finishWizard('d')">完成，关闭向导</button></div>`;
+  }
+}
+function dispatchRowHTML(r){
+  const tag=r.state==="wait"?'<span class="tag gray">等待</span>'
+    :r.state==="run"?'<span class="tag brand">传输中</span>'
+    :r.state==="ok"?'<span class="tag ok">成功</span>'
+    :r.state==="queue"?'<span class="tag warn">离线排队</span>'
+    :`<span class="tag err">失败</span><span style="font-size:12px;color:var(--danger)">${esc(r.reason||"")}</span>`;
+  const prog=r.state==="queue"?'<span style="font-size:12px;color:var(--text-tertiary)">—</span>'
+    :`<div class="progress ${r.state==="ok"?"done":r.state==="fail"?"fail":""}"><i style="width:${r.pct}%"></i></div><span class="mono" style="margin-left:8px">${Math.round(r.pct)}%</span>`;
+  const act=r.state==="fail"?`<button class="btn btn-text btn-sm" onclick="retryOne('d','${r.id}')">重试</button>`:"";
+  return `<tr><td><b>${esc(r.name)}</b></td><td>${tag}</td><td><div style="display:flex;align-items:center">${prog}</div></td><td class="mono">${r.state==="run"?(8+Math.random()*2).toFixed(1)+" MB/s":"—"}</td><td style="text-align:right">${act}</td></tr>`;
+}
+function dispatchSummaryHTML(){
+  const rows=state.d.dispatchRows||[];
+  const ok=rows.filter(r=>r.state==="ok").length,run=rows.filter(r=>r.state==="run").length,
+        q=rows.filter(r=>r.state==="queue").length,fail=rows.filter(r=>r.state==="fail").length;
+  return `成功 <b style="color:var(--success)">${ok}</b> · 进行中 <b style="color:var(--brand-600)">${run}</b> · 排队 <b style="color:var(--warning)">${q}</b>${fail?` · 失败 <b style="color:var(--danger)">${fail}</b>`:""}`;
+}
+function addDispatchFile(){state.d.files.push(...FAKE_FILES.map(f=>({...f})));renderWizard("d")}
+function rmDispatchFile(i){state.d.files.splice(i,1);renderWizard("d")}
+function sumSizes(files){return files.length+" 个文件"}
+function startDispatch(){
+  if(!state.d.targets.size)return;
+  state.d.dispatchRows=[...state.d.targets].map((id,i)=>{
+    const m=M(id);if(!m)return null;
+    return {id,name:m.name,online:m.online,state:m.online?"wait":"queue",pct:0,willFail:m.online&&i===Math.min(2,state.d.dispatchRowsSafe||2)&&[...state.d.targets].length>3};
+  }).filter(Boolean);
+  /* 保证演示效果：>3 台在线目标时，第 3 台失败（对方拒收） */
+  const online=state.d.dispatchRows.filter(r=>r.online);
+  state.d.dispatchRows.forEach(r=>r.willFail=false);
+  if(online.length>3)online[2].willFail=true;
+  state.d.step=3;state.d.running=true;renderWizard("d");
+  runDispatchTimer();
+}
+function runDispatchTimer(){
+  clearInterval(window.__dT);
+  window.__dT=setInterval(()=>{
+    const rows=state.d.dispatchRows||[];
+    let allDone=true;
+    rows.forEach(r=>{
+      if(r.state==="wait"){r.state="run";allDone=false}
+      else if(r.state==="run"){r.pct+=8+Math.random()*10;allDone=false;
+        if(r.pct>=100){r.pct=100;
+          if(r.willFail){r.state="fail";r.reason="对方拒收"}
+          else r.state="ok"}}
+      else if(r.state==="queue"){} /* 离线排队为终态，不阻塞完成 */
+    });
+    const body=$("#dispatchBody");
+    if(body.querySelector("table"))body.querySelector("tbody").innerHTML=rows.map(r=>dispatchRowHTML(r)).join("");
+    const s=$("#dSum");if(s)s.innerHTML=dispatchSummaryHTML();
+    if(allDone){clearInterval(window.__dT);state.d.running=false;
+      const ok=rows.filter(r=>r.state==="ok").length,q=rows.filter(r=>r.state==="queue").length,fail=rows.filter(r=>r.state==="fail").length;
+      showBanner("分发完成",`成功 ${ok} / 离线排队 ${q}${fail?` / 失败 ${fail}`:""} · 点击查看详情`,"success",()=>{showPage("dispatch");state.d.step=3;renderWizard("d")});}
+  },500);
+}
+function retryOne(kind,id){
+  const rows=kind==="d"?state.d.dispatchRows:state.p.execRows;
+  const r=rows.find(x=>x.id===id);if(r){r.state=kind==="d"?"run":"dispatch";r.pct=0;r.willFail=false;
+    if(kind==="p")r.plan="ok";
+    if(kind==="p"){runDeployTimer()}else runDispatchTimer();
+    renderWizard(kind)}
+}
+function retryDispatchFailed(){
+  (state.d.dispatchRows||[]).forEach(r=>{if(r.state==="fail"){r.state="run";r.pct=0;r.willFail=false}});
+  if(!state.d.running){state.d.running=true;runDispatchTimer()}
+  renderWizard("d");showToast("已重试全部失败项");
+}
+function finishWizard(kind){
+  const st=kind==="d"?state.d:state.p;
+  st.step=1;st.running=false;st.files=[];st.targets.clear();st.dispatchRows=null;st.execRows=null;st.pkg=null;
+  clearInterval(kind==="d"?window.__dT:window.__pT);
+  renderWizard(kind);showPage("machines");showToast("向导已关闭，任务已在后台完成");
+}
+
+/* ============================================================
+   5. 软件部署向导
+   ============================================================ */
+function renderDeployStep(step,body){
+  if(step===1){
+    body.innerHTML=`
+      <table class="table"><thead><tr><th style="width:36px">选择</th><th>包名</th><th>版本</th><th>大小</th><th>执行模式</th><th>最近使用</th><th style="text-align:right">操作</th></tr></thead><tbody>
+      ${PACKAGES.map(p=>`<tr class="hoverable ${state.p.pkg===p.id?"selected":""}" onclick="pickPkg('${p.id}')">
+        <td><input type="radio" name="pkg" class="radio" ${state.p.pkg===p.id?"checked":""} onclick="event.stopPropagation();pickPkg('${p.id}')"></td>
+        <td><b>${esc(p.name)}</b></td><td class="mono">${p.ver}</td><td class="num">${p.size}</td>
+        <td>${p.mode==="silent"?'<span class="tag info">静默安装</span>':'<span class="tag warn">仅分发不执行</span>'}</td>
+        <td class="mono">${p.last}</td>
+        <td style="text-align:right"><button class="btn btn-text btn-sm" onclick="event.stopPropagation();showToast('原型演示：设置静默参数')">参数设置</button>
+          <button class="btn btn-danger btn-sm" onclick="event.stopPropagation();removePkg('${p.id}')">移除</button></td></tr>`).join("")}
+      </tbody></table>
+      <div style="margin:12px 0 4px;font-size:13px;font-weight:600">静默参数（等宽，安装程序命令行）</div>
+      <input class="pkg-param" id="pkgParams" value="${esc(state.p.pkg?(PACKAGES.find(p=>p.id===state.p.pkg).params||""):"")}" placeholder="选中安装包后自动预填，可编辑">
+      <div class="wizard-foot"><span class="spacer"></span><button class="btn btn-primary" ${state.p.pkg?"":"disabled"} onclick="deployNext()">下一步</button></div>`;
+    const inp=$("#pkgParams");if(inp)inp.addEventListener("input",()=>{state.p.params=inp.value});
+  }else if(step===2){
+    const p=PACKAGES.find(x=>x.id===state.p.pkg);
+    body.innerHTML=`<div class="warn-strip">⚠ 将在目标机器${p.mode==="silent"?"静默执行安装程序":"分发安装包（不执行）"}，仅可选择「已允许远程部署」的机器</div>
+      ${targetPickerHTML(state.p,"pTarget")}
+      <div class="wizard-foot"><button class="btn btn-secondary" onclick="gotoStep('p',1)">上一步</button>
+        <span class="spacer"></span>
+        <button class="btn btn-primary" ${state.p.targets.size?"":"disabled"} onclick="startDeploy()">开始部署</button></div>`;
+    bindTargetPicker("deployBody",state.p,"pTarget");
+  }else{
+    const rows=state.p.execRows||[];
+    body.innerHTML=`<div class="sum-strip" id="pSum">${deploySummaryHTML()}</div>
+      <table class="table"><thead><tr><th>机器</th><th>状态</th><th style="width:26%">进度</th><th>退出码</th><th style="text-align:right">操作</th></tr></thead><tbody>
+      ${rows.map(r=>deployRowHTML(r)).join("")}</tbody></table>
+      <div class="wizard-foot"><span style="font-size:12px;color:var(--text-secondary);align-self:center">关闭页面不终止部署，后台继续</span><span class="spacer"></span>
+        <button class="btn btn-primary" onclick="finishWizard('p')">完成，关闭向导</button></div>`;
+  }
+}
+function deployRowHTML(r){
+  let tag="",code="—",act="";
+  if(r.state==="wait")tag='<span class="tag gray">等待</span>';
+  else if(r.state==="dispatch"){tag='<span class="tag brand">分发中</span>';act=`<div style="display:flex;align-items:center"><div class="progress"><i style="width:${r.pct}%"></i></div><span class="mono" style="margin-left:8px">${Math.round(r.pct)}%</span></div>`}
+  else if(r.state==="dised")tag='<span class="tag info">已分发</span>';
+  else if(r.state==="run"){tag='<span class="tag brand">执行中</span>';act=`<div style="display:flex;align-items:center"><div class="progress"><i style="width:${r.pct}%"></i></div></div>`}
+  else if(r.state==="ok"){tag=r.mode==="distribute"?'<span class="tag ok">已送达</span>':'<span class="tag ok">成功</span>';code='<span class="mono" style="color:var(--success)">0</span>';act='<button class="btn btn-text btn-sm" onclick="openLog(\''+r.id+'\')">日志</button>'}
+  else if(r.state==="fail"){tag='<span class="tag err">失败</span>';code='<span class="mono" style="color:var(--danger)">1603</span>';
+    act=`<button class="btn btn-text btn-sm" onclick="openLog('${r.id}')">日志</button><button class="btn btn-text btn-sm" onclick="retryOne('p','${r.id}')">重试</button>`}
+  else if(r.state==="unauth"){tag='<span class="tag err">对方未授权</span>';act=`<button class="btn btn-text btn-sm" onclick="retryOne('p','${r.id}')">重试</button>`}
+  return `<tr><td><b>${esc(r.name)}</b></td><td>${tag}</td><td>${act&&r.state==="dispatch"||r.state==="run"?act:'<span style="font-size:12px;color:var(--text-tertiary)">—</span>'}</td><td class="mono">${code}</td><td style="text-align:right">${r.state==="ok"||r.state==="fail"?act:(r.state==="unauth"?act:"")}</td></tr>`;
+}
+function deploySummaryHTML(){
+  const rows=state.p.execRows||[];
+  const c=s=>rows.filter(r=>r.state===s).length;
+  return `成功 <b style="color:var(--success)">${c("ok")}</b> · 执行中 <b style="color:var(--brand-600)">${c("run")}</b> · 分发中 ${c("dispatch")} · 失败 <b style="color:var(--danger)">${c("fail")+c("unauth")}</b>`;
+}
+function pickPkg(id){
+  state.p.pkg=id;state.p.params=PACKAGES.find(p=>p.id===id).params||"";
+  renderWizard("p");
+}
+function removePkg(id){const i=PACKAGES.findIndex(p=>p.id===id);if(i>-1){PACKAGES.splice(i,1);if(state.p.pkg===id)state.p.pkg=null;renderWizard("p");showToast("已移除安装包")}}
+function deployNext(){gotoStep("p",2)}
+function startDeploy(){
+  const p=PACKAGES.find(x=>x.id===state.p.pkg);
+  state.p.execRows=[...state.p.targets].map(id=>{const m=M(id);if(!m)return null;
+    return {id,name:m.name,allow:m.allowDeploy,online:m.online,state:m.online?"wait":"queue",pct:0,
+      mode:p.mode,
+      plan:m.allowDeploy?(m.online?"ok":"queue"):"unauth"}}).filter(Boolean);
+  /* 剧本：第 2 台在线已授权机器失败（退出码 1603），未授权机器显示「对方未授权」 */
+  const onlineAuth=state.p.execRows.filter(r=>r.allow&&r.online);
+  if(onlineAuth.length>1)onlineAuth[1].plan="fail";
+  state.p.step=3;state.p.running=true;renderWizard("p");
+  showBanner("部署已开始",`${p.name} → ${state.p.targets.size} 台机器`,"brand",()=>showPage("deploy"));
+  runDeployTimer();
+}
+function runDeployTimer(){
+  clearInterval(window.__pT);
+  window.__pT=setInterval(()=>{
+    const rows=state.p.execRows||[];let allDone=true;
+    rows.forEach(r=>{
+      if(r.state==="wait"){r.state="dispatch";r.pct=0;allDone=false}
+      else if(r.state==="dispatch"){r.pct+=10+Math.random()*12;allDone=false;
+        if(r.pct>=100)r.state="dised"}
+      else if(r.state==="dised"){allDone=false;
+        if(r.plan==="unauth")r.state="unauth";
+        else if(r.mode==="distribute")r.state="ok"; /* 仅分发模式：已送达即终态，无执行中 */
+        else if(r.plan==="fail")r.state="run",r.pct=30;
+        else r.state="run",r.pct=20}
+      else if(r.state==="run"){r.pct+=15+Math.random()*15;allDone=false;
+        if(r.pct>=100)r.state=r.plan==="fail"?"fail":"ok"}
+      /* queue / ok / fail / unauth 为终态，不阻塞完成 */
+    });
+    const body=$("#deployBody");
+    if(body.querySelector("table"))body.querySelector("tbody").innerHTML=rows.map(r=>deployRowHTML(r)).join("");
+    const s=$("#pSum");if(s)s.innerHTML=deploySummaryHTML();
+    if(allDone){clearInterval(window.__pT);state.p.running=false;
+      const ok=rows.filter(r=>r.state==="ok").length,fail=rows.filter(r=>r.state==="fail"||r.state==="unauth").length;
+      showBanner("部署完成",`成功 ${ok} · 失败 ${fail}${fail?" · 点击查看失败日志":""}`,"success",()=>{showPage("deploy");state.p.step=3;renderWizard("p")});}
+  },550);
+}
+/* 日志抽屉 */
+function openLog(id){
+  const r=(state.p.execRows||[]).find(x=>x.id===id);if(!r)return;
+  const pkg=PACKAGES.find(p=>p.id===state.p.pkg)||{name:"安装包"};
+  $("#drawerTitle").textContent=`部署日志 · ${r.name}`;
+  $("#drawerTime").textContent=new Date().toLocaleString("zh-CN",{hour12:false});
+  let log;
+  if(r.state==="fail"){
+    log=`<span class="log-err">[摘要] 安装程序返回 1603：致命错误（安装过程中发生无法恢复的错误）</span>
+[14:32:01] 开始分发 ${pkg.name} (${pkg.size}) → ${r.name}（${r.ip||"192.168.1.x"}）
+[14:32:03] 分发完成，校验 SHA256 通过
+[14:32:04] 以 SYSTEM 身份启动静默安装，参数：${esc(state.p.params||"(默认)")}
+[14:32:09] MSIEXEC:ACTION=INSTALL PROPERTY=...
+[14:32:31] <span class="log-err">MSI (s) (2C:5C) [14:32:31:882]: Product: -- Installation operation failed.
+[14:32:31] MSI (s) (2C:5C): 返回值 3，退出码 1603
+[14:32:31] stderr: CustomAction InstallServices returned actual error code 1603</span>
+[14:32:32] 已回滚部分安装动作
+[14:32:33] 部署结束：失败（退出码 1603）`;
+  }else if(r.state==="unauth"){
+    log=`<span class="log-err">[摘要] 对方未授权远程部署，任务被目标机器拒绝</span>
+[14:32:01] 开始分发 ${pkg.name} → ${r.name}
+[14:32:02] 目标机器返回：deploy_unauthorized（「允许远程部署」已关闭）
+[14:32:02] <span class="log-err">部署结束：对方未授权</span>`;
+  }else{
+    log=`<span class="log-ok">[摘要] 安装成功，退出码 0</span>
+[14:32:01] 开始分发 ${pkg.name} (${pkg.size}) → ${r.name}
+[14:32:04] 分发完成，校验 SHA256 通过
+[14:32:05] 以 SYSTEM 身份启动静默安装，参数：${esc(state.p.params||"(默认)")}
+[14:32:26] MSI:INSTALLSUCCESSFUL
+[14:32:27] <span class="log-ok">部署结束：成功（退出码 0）</span>`;
+  }
+  $("#drawerBody").innerHTML=log;
+  $("#drawerBody").scrollTop=$("#drawerBody").scrollHeight;
+  $("#logDrawer").classList.add("open");
+}
+function closeDrawer(){$("#logDrawer").classList.remove("open")}
+
+/* ============================================================
+   6. 文件站
+   ============================================================ */
+$$("#fsTabs button").forEach(b=>b.addEventListener("click",()=>{
+  state.fsTab=b.dataset.ftab;
+  $$("#fsTabs button").forEach(x=>x.classList.toggle("active",x===b));
+  renderFileStation();
+}));
+function renderFileStation(){
+  const mine=$("#fsMine"),others=$("#fsOthers");
+  if(state.fsTab==="mine"){
+    mine.style.display="";others.style.display="none";
+    mine.innerHTML=`
+      <div class="addr-card">
+        <div style="flex:1"><div class="addr">http://192.168.1.23:8899</div>
+        <div class="addr-sub">同网段任何人可在浏览器打开 · FTP 已关闭</div></div>
+        <button class="btn btn-secondary btn-sm" onclick="showToast('已复制到剪贴板')">复制</button>
+      </div>
+      <div style="font-size:13px;font-weight:600;margin-bottom:8px">共享目录管理</div>
+      <table class="table"><thead><tr><th>路径</th><th>别名</th><th class="num">浏览量</th><th>状态</th><th style="text-align:right">操作</th></tr></thead><tbody>
+        <tr class="hoverable"><td class="mono">D:\Shared\工具软件</td><td>工具软件</td><td class="num">1,208</td><td><span class="dot on" style="display:inline-block;vertical-align:-1px"></span> 共享中</td>
+          <td style="text-align:right"><button class="btn btn-text btn-sm" onclick="showToast('原型演示：已停止共享')">停止共享</button><button class="btn btn-danger btn-sm" onclick="showToast('原型演示：已移除共享目录')">移除</button></td></tr>
+        <tr class="hoverable"><td class="mono">D:\Shared\驱动库</td><td>驱动库</td><td class="num">356</td><td><span class="dot on" style="display:inline-block;vertical-align:-1px"></span> 共享中</td>
+          <td style="text-align:right"><button class="btn btn-text btn-sm" onclick="showToast('原型演示：已停止共享')">停止共享</button><button class="btn btn-danger btn-sm" onclick="showToast('原型演示：已移除共享目录')">移除</button></td></tr>
+      </tbody></table>
+      <div style="margin-top:12px"><button class="btn btn-secondary btn-sm" onclick="showToast('原型演示：添加共享目录')">＋ 添加目录</button></div>`;
+  }else{
+    mine.style.display="none";others.style.display="flex";
+    renderSharerList();renderFsBrowser();
+  }
+}
+function renderSharerList(){
+  $("#sharerList").innerHTML='<div style="font-size:12px;color:var(--text-tertiary);padding:4px 8px">在线共享者（3）</div>'
+    +SHARERS.map((s,i)=>{const m=M(s.mid);return `<div class="sharer-item ${state.activeSharer===i?"active":""}" onclick="state.activeSharer=${i};state.fsPath='/';renderSharerList();renderFsBrowser()">
+      <div class="avatar" style="background:${avColor(m.name)}">${esc(m.name.charAt(0))}</div>
+      <div style="min-width:0"><div style="font-size:13px;font-weight:600">${esc(m.name)}</div><div class="mono">${m.ip}</div></div></div>`}).join("");
+}
+function renderFsBrowser(){
+  const sh=SHARERS[state.activeSharer];if(!sh)return;
+  const m=M(sh.mid);
+  const items=sh.tree[state.fsPath]||[];
+  const parent=state.fsPath.replace(/[^/]+\/$/,"")||"/";
+  const crumb=state.fsPath==="/"?"根目录":state.fsPath.replace(/\/$/,"").split("/").slice(1).join(" / ");
+  $("#fsBrowser").innerHTML=`
+    <div class="fs-bar">
+      <span class="crumb"><b>${esc(m.name)}</b> 的文件站 / ${esc(crumb)}</span>
+      <input class="fs-path-input" value="${esc(state.fsPath)}" title="路径直跳（原型：回车只支持已存在目录）" onkeydown="if(event.key==='Enter'){fsJump(this.value)}">
+      <button class="btn btn-secondary btn-sm" onclick="showToast('已刷新目录')">刷新</button>
+    </div>
+    <div class="scroll-area">
+      ${state.fsPath!=="/"?`<div class="sharer-item" style="height:44px" onclick="state.fsPath='${esc(parent)}';renderFsBrowser()">↩ 返回上一级（..）</div>`:""}
+      <table class="table"><thead><tr><th>名称</th><th class="num">大小</th><th>修改时间</th><th style="text-align:right">操作</th></tr></thead><tbody>
+      ${items.map((it,i)=>`<tr class="hoverable">
+        <td>${it.d?`<span class="fs-ico dir" onclick="fsEnter(${i})">📁</span><span class="dir-name" onclick="fsEnter(${i})">${esc(it.n)}</span>`
+          :`<span class="fs-ico">${fileIco(it.n)[0]}</span>${esc(it.n)}`}</td>
+        <td class="num">${it.s||"—"}</td><td class="mono">${it.t||"—"}</td>
+        <td style="text-align:right">${it.d?"":`<button class="btn btn-text btn-sm" onclick='fsDownload("${esc(it.n)}","${it.s||""}","${esc(m.name)}")'>下载</button>`}</td></tr>`).join("")}
+      </tbody></table>
+      ${!items.length?'<div class="empty-state">此目录为空</div>':""}
+    </div>`;
+}
+function fsEnter(i){const sh=SHARERS[state.activeSharer];const it=sh.tree[state.fsPath][i];
+  if(it&&it.d){state.fsPath=state.fsPath+it.n+"/";renderFsBrowser()}else showToast("原型演示：仅目录可进入")}
+function fsJump(p){const sh=SHARERS[state.activeSharer];if(sh.tree[p]){state.fsPath=p;renderFsBrowser()}else showToast("目录不存在（原型仅支持已有路径）")}
+function fsDownload(name,size,who){
+  showBanner("已创建下载任务",`${name}（${size||"—"}）← ${who}`,"brand",()=>showPage("transfers"));
+  TRANSFERS.active.push({id:"t"+Date.now(),dir:"in",name,peer:who,size:size||"—",pct:2,rate:"连接中…",eta:"…"});
+  updateStatusbar();showPage("transfers");
+}
+function openSharer(mid){
+  const idx=SHARERS.findIndex(s=>s.mid===mid);
+  state.fsTab="others";
+  $$("#fsTabs button").forEach(x=>x.classList.toggle("active",x.dataset.ftab==="others"));
+  if(idx>-1){state.activeSharer=idx;state.fsPath="/";showPage("files");renderFileStation()}
+  else{showPage("files");showToast("该机器未开启文件站")}
+}
+
+/* ============================================================
+   7. 资产概览
+   ============================================================ */
+$("#assetRefresh").addEventListener("click",()=>{
+  const d=new Date();
+  $("#assetTime").textContent=`数据获取于 ${String(d.getHours()).padStart(2,"0")}:${String(d.getMinutes()).padStart(2,"0")}`;
+  showToast("已刷新本机资产数据");
+});
+
+/* ============================================================
+   设置模态：锚点联动
+   ============================================================ */
+function toggleDeploySwitch(btn){
+  btn.classList.toggle("on");
+  $("#deploySwitchWarn").style.display=btn.classList.contains("on")?"none":"block";
+}
+$$("#settingsNav button").forEach(b=>b.addEventListener("click",()=>{
+  const content=$("#settingsContent");
+  const target=document.getElementById(b.dataset.anchor);
+  const top=target.getBoundingClientRect().top-content.getBoundingClientRect().top+content.scrollTop-8;
+  /* 180ms ease-out 补间滚动（规范动效时长），setTimeout 驱动保证各环境一致 */
+  const from=content.scrollTop,delta=top-from,t0=Date.now();
+  const timer=setInterval(()=>{
+    const p=Math.min(1,(Date.now()-t0)/180),e=1-Math.pow(1-p,3);
+    content.scrollTop=from+delta*e;
+    updateSettingsActive();
+    if(p>=1)clearInterval(timer);
+  },16);
+}));
+function updateSettingsActive(){
+  const content=$("#settingsContent");
+  const tops=$$("#settingsNav button").map(b=>({b,top:document.getElementById(b.dataset.anchor).offsetTop}));
+  let cur=tops[0].b;
+  tops.forEach(t=>{if(content.scrollTop>=t.top-40)cur=t.b});
+  $$("#settingsNav button").forEach(b=>b.classList.toggle("active",b===cur));
+}
+$("#settingsContent").addEventListener("scroll",updateSettingsActive);
+
+/* ============================================================
+   初始化
+   ============================================================ */
+renderMachines();
+renderChat();
+renderTransfers();
+renderWizard("d");
+renderWizard("p");
+renderFileStation();
+updateStatusbar();
+
+/* 开场演示：2.5 秒后弹出「收到文件请求」横幅 → 点击打开确认弹窗 */
+setTimeout(()=>{
+  showBanner("运维-老周 请求发送 4 个文件","点击查看并确认是否接收","brand",
+    ()=>{openModal("confirmModal");startConfirmCountdown()});
+},2500);
+/* 12 秒后演示「机器上线」横幅（仅提示，不重复插入数据） */
+setTimeout(()=>{
+  showBanner("新机器上线：测试-悟空","UDP 广播发现，已更新机器列表","success",()=>{showPage("machines");state.selectedMachine="m10";renderMachines()});
+},15000);
+</script>
+</body>
+</html>

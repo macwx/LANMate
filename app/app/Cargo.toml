@@ -1,0 +1,17 @@
+[package]
+name = "lanmate-app"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "蓝莓特 LANMate 桌面客户端（Tauri 2）"
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+tauri-plugin-dialog = "2"
+serde = { workspace = true }
+serde_json = { workspace = true }
+base64 = { workspace = true }
+lanmate-core = { path = "../crates/lanmate-core" }

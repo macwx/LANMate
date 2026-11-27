@@ -1,0 +1,491 @@
+/* ================= 蓝莓特 LANMate · Tauri 桥接层（v0.2） =================
+   有 window.__TAURI__ 时以真实核心数据驱动 UI；无则保留演示数据（浏览器预览） */
+(async function(){
+  const T=window.__TAURI__;if(!T)return;
+  const invoke=T.core.invoke,listen=T.event.listen,dlg=T.dialog;
+
+  /* 清空演示数据 */
+  MACHINES.length=0;SESSIONS.length=0;SHARERS.length=0;
+  TRANSFERS.active.length=0;TRANSFERS.done.length=0;TRANSFERS.failed.length=0;
+  state.selectedMachine=null;state.activeSession=null;state.activeSharer=0;
+  state.foundNew.length=0;state.checked.clear();
+  GROUPS.length=0;GROUPS.push("局域网");
+
+  const fmtSize=b=>b>=1073741824?(b/1073741824).toFixed(1)+" GB":b>=1048576?(b/1048576).toFixed(1)+" MB":b>=1024?(b/1024).toFixed(1)+" KB":b+" B";
+  const fmtEta=s=>s>=3600?"剩余 "+Math.round(s/3600)+"h":s>=60?"剩余 "+Math.round(s/60)+"m":"剩余 "+Math.max(1,Math.round(s))+"s";
+
+  let selfInfo=null,recvDir="";
+  try{selfInfo=await invoke("get_self_info")}catch(e){}
+  try{recvDir=await invoke("recv_dir")}catch(e){}
+
+  /* ---- 0. 自绘标题栏：窗口按钮 ---- */
+  try{
+    const win=T.window.getCurrentWindow();
+    const on=(id,fn)=>{const b=document.getElementById(id);if(b)b.addEventListener("click",fn)};
+    on("btnWinMin",()=>win.minimize());
+    on("btnWinMax",()=>win.toggleMaximize());
+    on("btnWinClose",()=>win.close());
+  }catch(e){console.error("window controls",e)}
+
+  /* ---- 1. 在线对端（2s 轮询） ---- */
+  async function refreshPeers(){
+    try{
+      const peers=await invoke("get_peers");
+      MACHINES.length=0;
+      peers.forEach(p=>MACHINES.push({id:p.id,name:p.user,host:p.device,ip:p.addr,
+        group:"局域网",online:true,
+        os:p.os?p.os.charAt(0).toUpperCase()+p.os.slice(1):"Windows",
+        version:p.version||"—",mem:"—",disk:"—",
+        allowDeploy:false,share:true,unread:0}));
+      for(let i=SESSIONS.length-1;i>=0;i--){
+        const s=SESSIONS[i];
+        if(!s.mass&&!MACHINES.some(m=>m.id===s.peer))SESSIONS.splice(i,1);
+      }
+      if(state.activeSession&&!SESSIONS.some(s=>s.id===state.activeSession))
+        state.activeSession=SESSIONS[0]?SESSIONS[0].id:null;
+      renderMachines();renderChat();updateStatusbar();
+      if(state.page==="files")renderFileStation();
+    }catch(e){console.error("refreshPeers",e)}
+  }
+  await refreshPeers();
+  setInterval(refreshPeers,2000);
+
+  /* ---- 2. 聊天 ---- */
+  function ensureSession(pid){
+    let s=SESSIONS.find(x=>x.peer===pid);
+    if(!s){s={id:"p"+pid,peer:pid,unread:0,pinned:false,messages:[]};SESSIONS.push(s)}
+    return s;
+  }
+  /* 文件站直链（预览/下载共用）：本机用 127.0.0.1，对端用其广播地址 */
+  function stationURL(peerId,fid){
+    const ip=peerId?((M(peerId)||{}).ip||""):"127.0.0.1";
+    return "http://"+ip+":43112/file/"+encodeURIComponent(fid);
+  }
+  /* 共享通知文本 → 消息数据。新协议 FILE|fid|name|sizeBytes 与 IMG|...；兼容旧版「我共享了文件…」 */
+  function parseNotify(t){
+    let m=t.match(/^(FILE|IMG)\|([^|]+)\|([^|]+)\|(\d+)$/);
+    if(m)return{img:m[1]==="IMG",fid:m[2],name:m[3],size:fmtSize(+m[4])};
+    m=t.match(/^我共享了文件「(.+?)」\((.+?)\)，/);
+    return m?{img:false,name:m[1],size:m[2]}:null;
+  }
+  window.sendChatMessage=function(){
+    const input=$("#chatInput");const text=input.value.trim();
+    if(!text)return;
+    if(state.chatTab==="mass"){
+      const ids=[...state.massSelected];
+      if(!ids.length){showToast("请先在左侧勾选收件人");return}
+      input.value="";
+      let mass=SESSIONS.find(s=>s.mass);
+      if(!mass){mass={id:"__mass__",peer:"__mass__",unread:0,pinned:false,mass:true,messages:[]};SESSIONS.push(mass)}
+      mass.messages.push({from:"me",type:"mass",text,time:nowTime(),massCount:ids.length});
+      renderChatRight();
+      showBanner("群发已提交","正在发送给 "+ids.length+" 台在线机器","success",()=>showPage("chat"));
+      ids.forEach(id=>{
+        invoke("send_chat",{peerId:id,text}).then(r=>{
+          if(!r.ok)showToast("发往 "+((M(id)||{name:id}).name)+" 失败："+r.error);
+        }).catch(e=>showToast("发往 "+((M(id)||{name:id}).name)+" 失败："+e));
+      });
+      return;
+    }
+    const s=activeSessionObj();if(!s)return;
+    input.value="";
+    s.messages.push({from:"me",type:"text",text,time:nowTime()});
+    renderChatRight();
+    invoke("send_chat",{peerId:s.peer,text}).then(r=>{
+      if(!r.ok){
+        s.messages.push({from:"sys",type:"sys",text:"发送失败："+(r.error||"未知原因"),time:nowTime()});
+        if(state.activeSession===s.id&&state.page==="chat")renderChatRight();
+      }
+    }).catch(e=>{
+      s.messages.push({from:"sys",type:"sys",text:"发送失败："+e,time:nowTime()});
+      if(state.page==="chat")renderChatRight();
+    });
+  };
+  listen("chat-inbound",ev=>{
+    const c=ev.payload;
+    const s=ensureSession(c.from);
+    const share=parseNotify(c.text);
+    if(share){
+      s.messages.push({from:"peer",type:share.img?"image":"file",time:nowTime(),
+        file:Object.assign(share,{dir:"in",state:"shared",peerId:c.from})});
+    }else{
+      s.messages.push({from:"peer",type:"text",text:c.text,time:nowTime()});
+    }
+    if(state.activeSession===s.id&&state.page==="chat"&&state.chatTab==="msg"){
+      renderChatRight();
+    }else{
+      s.unread=(s.unread||0)+1;updateStatusbar();
+      showBanner(c.from_name+" 发来一条消息",share?(share.img?"发来一张图片":"共享了文件「"+share.name+"」"):c.text,"success",()=>openChatWith(c.from));
+      if(state.page==="chat")renderChat();
+    }
+  });
+
+  /* ---- 3. 表情面板 ---- */
+  const EMOJIS="😀 😁 😂 🤣 😊 😍 😘 😜 🤔 😎 😭 😡 👍 👏 🙏 💪 🎉 🔥 ❤️ 💔 🌹 ⭐ ✨ 🌈 ☀️ 🍕 🍰 ☕ 🍺 ⚽ 🚗 ✈️ 🐱 🐶 🌸 🍀 🎁 🎵 😄 😅 🙂 🙃 😉 😝 🥳 😴 🥺 😱 🤯 🥱 😇 🤝 ✌️ 🤙 👀 💯 ❗ ❓ 🕐 📌 📎 🎈 🎊 🍀".split(" ");
+  window.toggleEmojiPanel=function(){
+    const p=document.getElementById("emojiPanel");
+    if(!p)return;
+    if(p.classList.contains("open")){p.classList.remove("open");return}
+    if(!p.dataset.built){
+      p.innerHTML=EMOJIS.map(e=>'<button type="button" data-e="'+e+'">'+e+'</button>').join("");
+      p.addEventListener("click",ev=>{
+        const b=ev.target.closest("button[data-e]");
+        if(!b)return;
+        const input=$("#chatInput");
+        const pos=input.selectionStart||input.value.length;
+        input.setRangeText(b.dataset.e,pos,pos,"end");
+        input.focus();
+      });
+      p.dataset.built="1";
+    }
+    p.classList.add("open");
+  };
+  document.addEventListener("click",ev=>{
+    const p=document.getElementById("emojiPanel");
+    if(p&&p.classList.contains("open")&&!ev.target.closest("#emojiPanel")&&!ev.target.closest('[onclick*="toggleEmojiPanel"]'))
+      p.classList.remove("open");
+  });
+
+  /* ---- 4. 剪贴板图片粘贴发送 ---- */
+  async function pasteImageSend(file){
+    const s=(state.chatTab==="msg")?activeSessionObj():null;
+    if(!s){showToast("请先选择一个会话再粘贴图片");return}
+    const m=M(s.peer);
+    if(!m||!m.online){showToast("对方已离线，无法发送图片");return}
+    showToast("正在发送图片…");
+    try{
+      const ts=new Date();
+      const pad=n=>String(n).padStart(2,"0");
+      const name="截图 "+ts.getFullYear()+"-"+pad(ts.getMonth()+1)+"-"+pad(ts.getDate())+" "+pad(ts.getHours())+pad(ts.getMinutes())+pad(ts.getSeconds())+".png";
+      const sid=await invoke("img_begin",{name});
+      const buf=new Uint8Array(await file.arrayBuffer());
+      const CHUNK=300*1024;
+      for(let off=0;off<buf.length;off+=CHUNK){
+        let bin="";
+        const end=Math.min(off+CHUNK,buf.length);
+        for(let i=off;i<end;i+=0x8000)
+          bin+=String.fromCharCode.apply(null,buf.subarray(i,Math.min(i+0x8000,end)));
+        await invoke("img_chunk",{sid,b64:btoa(bin)});
+      }
+      const offer=await invoke("img_finish",{sid});
+      s.messages.push({from:"me",type:"image",time:nowTime(),
+        file:{img:true,name:offer.name,size:fmtSize(offer.size),fid:offer.id,dir:"out",state:"shared",peerId:s.peer}});
+      renderChatRight();
+      invoke("send_chat",{peerId:s.peer,text:"IMG|"+offer.id+"|"+offer.name+"|"+offer.size}).then(r=>{
+        if(!r.ok){
+          s.messages.push({from:"sys",type:"sys",text:"图片发送失败："+(r.error||"未知原因"),time:nowTime()});
+          if(state.page==="chat")renderChatRight();
+        }
+      }).catch(()=>{});
+    }catch(e){showToast("图片发送失败："+e)}
+  }
+  document.addEventListener("paste",ev=>{
+    const items=ev.clipboardData&&ev.clipboardData.items;
+    if(!items)return;
+    for(const it of items){
+      if(it.kind==="file"&&it.type.startsWith("image/")){
+        const f=it.getAsFile();
+        if(f){ev.preventDefault();pasteImageSend(f);return}
+      }
+    }
+  });
+
+  /* ---- 5. 文件站：我的共享 ---- */
+  window.renderFileStation=async function(){
+    const mine=$("#fsMine"),others=$("#fsOthers");
+    if(state.fsTab==="mine"){
+      mine.style.display="";others.style.display="none";
+      const offers=await invoke("offer_list").catch(()=>[]);
+      const ip=selfInfo?selfInfo.addr:"本机";
+      mine.innerHTML=`
+        <div class="addr-card">
+          <div style="flex:1"><div class="addr">http://${ip}:43112</div>
+          <div class="addr-sub">同网段任何人可在浏览器打开 · 接收目录：${esc(recvDir)}</div></div>
+          <button class="btn btn-secondary btn-sm" onclick="copyShareAddr()">复制</button>
+        </div>
+        <div style="font-size:13px;font-weight:600;margin:12px 0 8px">我的共享文件（${offers.length}）</div>
+        <table class="table"><thead><tr><th>文件名</th><th class="num">大小</th><th>状态</th><th style="text-align:right">操作</th></tr></thead><tbody>
+        ${offers.length?offers.map(o=>`<tr class="hoverable">
+          <td><span class="fs-ico">${fileIco(o.name)[0]}</span>${esc(o.name)}</td>
+          <td class="num">${fmtSize(o.size)}</td>
+          <td><span class="dot on" style="display:inline-block;vertical-align:-1px"></span> 共享中</td>
+          <td style="text-align:right"><button class="btn btn-danger btn-sm" onclick="stopShare('${o.id}')">停止共享</button></td></tr>`).join("")
+        :'<tr><td colspan="4"><div class="empty-state">暂无共享文件</div></td></tr>'}
+        </tbody></table>
+        <div style="margin-top:12px"><button class="btn btn-secondary btn-sm" onclick="pickShareFiles()">＋ 添加文件</button></div>`;
+    }else{
+      mine.style.display="none";others.style.display="flex";
+      renderSharerList();renderFsBrowser();
+    }
+  };
+  window.copyShareAddr=function(){
+    const url="http://"+(selfInfo?selfInfo.addr:"")+":43112";
+    if(navigator.clipboard)navigator.clipboard.writeText(url);
+    showToast("已复制到剪贴板");
+  };
+  window.pickShareFiles=async function(){
+    try{
+      const paths=await dlg.open({multiple:true,title:"选择要共享的文件"});
+      if(!paths)return;
+      const list=Array.isArray(paths)?paths:[paths];
+      for(const p of list){
+        const r=await invoke("offer_add",{path:p}).catch(e=>{showToast("添加失败："+e);return null});
+        if(r)showToast("已共享："+r.name);
+      }
+      renderFileStation();
+    }catch(e){showToast("选择文件失败："+e)}
+  };
+  window.stopShare=async function(id){
+    await invoke("offer_remove",{id}).catch(()=>{});
+    showToast("已停止共享");renderFileStation();
+  };
+
+  /* ---- 6. 文件站：浏览对端共享 ---- */
+  let sharerPeers=[];
+  window.renderSharerList=async function(){
+    const peers=await invoke("get_peers").catch(()=>[]);
+    sharerPeers=peers;
+    if(state.activeSharer>=sharerPeers.length)state.activeSharer=0;
+    $("#sharerList").innerHTML='<div style="font-size:12px;color:var(--text-tertiary);padding:4px 8px">在线共享者（'+sharerPeers.length+'）</div>'
+      +sharerPeers.map((p,i)=>`<div class="sharer-item ${state.activeSharer===i?"active":""}" onclick="state.activeSharer=${i};state.fsPath='/';renderSharerList();renderFsBrowser()">
+        <div class="avatar" style="background:${avColor(p.user)}">${esc(p.user.charAt(0))}</div>
+        <div style="min-width:0"><div style="font-size:13px;font-weight:600">${esc(p.user)}</div><div class="mono">${p.addr}</div></div></div>`).join("");
+  };
+  window.renderFsBrowser=async function(){
+    const p=sharerPeers[state.activeSharer];
+    const box=$("#fsBrowser");
+    if(!p){box.innerHTML='<div class="empty-state">当前没有其他在线机器</div>';return}
+    box.innerHTML='<div class="fs-bar"><span class="crumb"><b>'+esc(p.user)+'</b> 的文件站 / 根目录</span><button class="btn btn-secondary btn-sm" onclick="renderFsBrowser()">刷新</button></div><div class="scroll-area"><div class="empty-state">加载中…</div></div>';
+    let files=[];
+    try{files=await invoke("fetch_peer_files",{peerId:p.id})}
+    catch(e){
+      box.innerHTML='<div class="fs-bar"><span class="crumb"><b>'+esc(p.user)+'</b> 的文件站</span></div><div class="scroll-area"><div class="empty-state">读取失败：'+esc(String(e))+'</div></div>';
+      return;
+    }
+    box.innerHTML=`
+      <div class="fs-bar"><span class="crumb"><b>${esc(p.user)}</b> 的文件站 / 根目录</span>
+        <button class="btn btn-secondary btn-sm" onclick="renderFsBrowser()">刷新</button></div>
+      <div class="scroll-area">
+      ${files.length?`<table class="table"><thead><tr><th>名称</th><th class="num">大小</th><th style="text-align:right">操作</th></tr></thead><tbody>
+        ${files.map(f=>`<tr class="hoverable">
+          <td><span class="fs-ico">${fileIco(f.name)[0]}</span>${esc(f.name)}</td>
+          <td class="num">${fmtSize(f.size)}</td>
+          <td style="text-align:right"><button class="btn btn-text btn-sm" onclick="startDownload('${p.id}','${f.id}','${esc(f.name).replace(/'/g,"\\'")}')">下载</button></td></tr>`).join("")}
+        </tbody></table>`:'<div class="empty-state">对方暂无共享文件</div>'}
+      </div>`;
+  };
+  /* 下载（带去重：同一文件同时只允许一个任务） */
+  const activeDl=new Set();
+  window.startDownload=function(peerId,fileId,name){
+    if(activeDl.has(fileId)){
+      showToast("该文件已在下载中，可在传输管理查看进度");
+      showPage("transfers");return;
+    }
+    activeDl.add(fileId);
+    const peer=sharerPeers.find(x=>x.id===peerId)||M(peerId)||{name:"对端"};
+    const t={id:fileId,dir:"in",name,peer:peer.name||peer.user||"对端",size:"—",pct:0,rate:"连接中…",eta:"…",fid:fileId,peerId};
+    TRANSFERS.active.push(t);updateStatusbar();
+    showBanner("已创建下载任务",name+" ← "+(peer.name||peer.user||"对端"),"brand",()=>showPage("transfers"));
+    showPage("transfers");renderTransfers();
+    invoke("download_file",{peerId,fileId}).catch(e=>{
+      activeDl.delete(fileId);
+      const i=TRANSFERS.active.findIndex(x=>x.id===fileId);
+      if(i>-1){
+        TRANSFERS.failed.unshift({id:"f"+Date.now(),dir:"in",name,peer:t.peer,reason:String(e)});
+        TRANSFERS.active.splice(i,1);
+      }
+      renderTransfers();updateStatusbar();
+    });
+  };
+  window.openSharer=function(pid){
+    const i=sharerPeers.findIndex(x=>x.id===pid);
+    state.fsTab="others";
+    $$("#fsTabs button").forEach(x=>x.classList.toggle("active",x.dataset.ftab==="others"));
+    showPage("files");
+    if(i>-1)state.activeSharer=i;
+    renderSharerList();renderFsBrowser();
+  };
+
+  /* ---- 7. 下载进度 / 完成 ---- */
+  let lastTrRender=0;
+  listen("download-progress",ev=>{
+    const d=ev.payload;
+    const t=TRANSFERS.active.find(x=>x.id===d.id);
+    if(!t)return;
+    const now=Date.now();
+    if(t._lt&&d.received>t._lr){
+      const sp=(d.received-t._lr)/Math.max(1,now-t._lt)*1000;
+      t._speed=t._speed?t._speed*0.6+sp*0.4:sp;
+    }
+    t._lr=d.received;t._lt=now;
+    t.pct=d.total?Math.min(100,d.received/d.total*100):0;
+    t.size=fmtSize(d.total);
+    t.rate=t._speed>0?(fmtSize(t._speed)+"/s"):"计算中…";
+    t.eta=t._speed>0?fmtEta((d.total-d.received)/t._speed):"…";
+    const ts=Date.now();
+    if(ts-lastTrRender>250){lastTrRender=ts;if(state.transferTab==="active")renderTransfers()}
+    updateStatusbar();
+  });
+  listen("download-done",ev=>{
+    const d=ev.payload;
+    activeDl.delete(d.id);
+    const i=TRANSFERS.active.findIndex(x=>x.id===d.id);
+    if(i<0)return;
+    const t=TRANSFERS.active[i];
+    if(!d.ok&&d.error==="已取消"){
+      /* 暂停（可续传）：保留在“进行中”，继续按钮会从断点续传 */
+      if(!t.paused)t.paused=true;
+      t.rate="已暂停";t.eta="可续传";
+      renderTransfers();updateStatusbar();return;
+    }
+    TRANSFERS.active.splice(i,1);
+    if(d.ok){
+      TRANSFERS.done.unshift({id:"d"+Date.now(),dir:"in",name:t.name,peer:t.peer,size:t.size,path:d.path||"",day:"今天",time:nowTime()});
+      showBanner("传输完成",t.name+" 已保存到接收目录","success",()=>showPage("transfers"));
+    }else{
+      TRANSFERS.failed.unshift({id:"f"+Date.now(),dir:"in",name:t.name,peer:t.peer,reason:d.error||"未知错误"});
+      showBanner("传输失败",t.name+"："+(d.error||"未知错误"),"error");
+    }
+    renderTransfers();updateStatusbar();
+  });
+  /* 暂停 / 继续：真实取消 + 断点续传 */
+  window.togglePause=function(id,p){
+    const t=TRANSFERS.active.find(x=>x.id===id);
+    if(!t)return;
+    if(p){
+      t.paused=true;t.rate="已暂停";t.eta="可续传";
+      invoke("cancel_download",{fileId:id}).catch(()=>{});
+      renderTransfers();updateStatusbar();showToast("已暂停（保留断点，可继续）");
+    }else{
+      t.paused=false;t.rate="重连中…";t.eta="…";
+      invoke("download_file",{peerId:t.peerId,fileId:t.fid}).catch(()=>{});
+      renderTransfers();updateStatusbar();
+    }
+  };
+  window.cancelTransfer=function(id){
+    invoke("cancel_download",{fileId:id}).catch(()=>{});
+    activeDl.delete(id);
+    TRANSFERS.active=TRANSFERS.active.filter(t=>t.id!==id);
+    renderTransfers();updateStatusbar();showToast("已取消任务（已下载部分保留断点）");
+  };
+
+  /* ---- 8. 传文件 / 文件卡片 / 图片消息 ---- */
+  /* 传文件 → 本机共享 + FILE| 协议通知对方（聊天框直接出现下载卡片） */
+  window.sendFileTo=async function(m){
+    if(!m)return;
+    if(!m.online){showToast(m.name+" 离线，无法发送");return}
+    try{
+      const paths=await dlg.open({multiple:true,title:"选择要发给 "+m.name+" 的文件"});
+      if(!paths)return;
+      const list=Array.isArray(paths)?paths:[paths];
+      const s=ensureSession(m.id);
+      for(const p of list){
+        const r=await invoke("offer_add",{path:p}).catch(e=>{showToast("共享失败："+e);return null});
+        if(!r)continue;
+        s.messages.push({from:"me",type:"file",time:nowTime(),
+          file:{name:r.name,size:fmtSize(r.size),fid:r.id,dir:"out",state:"shared",peerId:m.id}});
+        invoke("send_chat",{peerId:m.id,text:"FILE|"+r.id+"|"+r.name+"|"+r.size}).then(res=>{
+          if(!res.ok){
+            s.messages.push({from:"sys",type:"sys",text:"通知发送失败："+(res.error||"未知原因"),time:nowTime()});
+            if(state.page==="chat")renderChatRight();
+          }
+        }).catch(()=>{});
+      }
+      if(state.page==="chat"&&state.activeSession===s.id)renderChatRight();
+      showBanner("文件已共享","已通知 "+m.name+" 接收","success",()=>showPage("files"));
+    }catch(e){showToast("发送失败："+e)}
+  };
+  /* 聊天 📎 文件：有活动会话直接发给对端，否则进文件站共享 */
+  window.chatShareFile=function(){
+    const s=activeSessionObj();
+    if(s&&state.chatTab==="msg"){
+      const m=M(s.peer);
+      if(m){sendFileTo(m);return}
+    }
+    pickShareFiles();
+  };
+  /* 文件卡片 / 图片下载：优先按 fid 直取，兼容旧消息按文件名匹配 */
+  window.downloadShared=async function(peerId,ref,name){
+    try{
+      if(ref&&ref.startsWith("f-")){startDownload(peerId,ref,name);return}
+      const files=await invoke("fetch_peer_files",{peerId});
+      const f=files.find(x=>x.name===name);
+      if(!f){showToast("对方文件站上未找到「"+name+"」（可能已停止共享）");return}
+      startDownload(peerId,f.id,name);
+    }catch(e){showToast("获取对方文件列表失败："+e)}
+  };
+  /* 覆盖气泡渲染：文件卡片（带 fid）+ 图片消息（可预览可下载） */
+  const _bubbleHTML=window.bubbleHTML;
+  window.bubbleHTML=function(msg,s,idx){
+    if((msg.type==="file"||msg.type==="image")&&msg.file&&msg.file.state==="shared"){
+      const me=msg.from==="me";
+      const f=msg.file;
+      const dlBtn=f.fid?'<button class="btn btn-primary btn-sm" onclick="downloadShared(\''+f.peerId+'\',\''+f.fid+'\',\''+String(f.name).replace(/'/g,"\\'")+'\')">下载</button>':"";
+      if(msg.type==="image"){
+        const url=stationURL(me?null:s.peer,f.fid);
+        return `<div class="msg-row ${me?"me":""}" style="max-width:70%"><div class="msg-col">${me?"":`<div class="msg-name">${esc((M(s.peer)||{}).name||"")}</div>`}
+          <div class="bubble"><img class="img-msg" src="${url}" alt="${esc(f.name)}" title="点击下载"
+            onerror="this.outerHTML='<div class=&quot;img-fallback&quot;>🖼 ${esc(f.name)}（${esc(f.size)}）· 预览不可用，<a href=&quot;javascript:void(0)&quot; onclick=&quot;downloadShared(&apos;${f.peerId}&apos;,&apos;${f.fid||""}&apos;,&apos;${String(f.name).replace(/'/g,"\\\\&apos;")}&apos;)&quot; style=&quot;color:var(--brand-600)&quot;>点此下载</a></div>'"
+            onclick="downloadShared('${f.peerId}','${f.fid||""}','${String(f.name).replace(/'/g,"\\'")}')"/>
+          <div class="msg-badge-row"><span class="m-time">${msg.time}</span></div></div></div></div>`;
+      }
+      const[ico,cls]=fileIco(f.name);
+      const acts=me?"":dlBtn;
+      const sub=me?"<span style='color:var(--success)'>✓ 已共享 · 对方可下载</span>":"";
+      return `<div class="msg-row ${me?"me":""}" style="max-width:70%"><div class="msg-col">${me?"":`<div class="msg-name">${esc((M(s.peer)||{}).name||"")}</div>`}
+        <div class="bubble"><div class="file-card">
+          <div class="file-ico ${cls}">${ico}</div>
+          <div style="min-width:0"><div class="f-name">${esc(f.name)}</div><div class="f-sub"><span class="mono">${esc(f.size)}</span>${sub}</div></div>
+          <div class="f-actions">${acts}</div>
+        </div><div class="msg-badge-row"><span class="m-time">${msg.time}</span></div></div></div></div>`;
+    }
+    return _bubbleHTML(msg,s,idx);
+  };
+  /* 批量传文件 → 共享后提示 */
+  const _massFromSelect=window.massFromSelect;
+  window.massFromSelect=function(kind){
+    if(kind==="file"){pickShareFiles();return}
+    _massFromSelect(kind);
+  };
+  /* 刷新设备（真实重查在线表） */
+  document.getElementById("scanBtn").addEventListener("click",async function(){
+    this.disabled=true;this.textContent="刷新中…";
+    await refreshPeers();
+    this.disabled=false;this.textContent="刷新设备";
+    showToast("已刷新：当前在线 "+MACHINES.length+" 台");
+  });
+  /* 传输记录：清空已完成 / 打开接收目录 */
+  window.clearDoneTransfers=function(){
+    TRANSFERS.done.length=0;renderTransfers();updateStatusbar();showToast("已清空已完成记录");
+  };
+  window.openRecvDir=function(){
+    invoke("open_path",{path:recvDir}).catch(e=>showToast("打开失败："+e));
+  };
+  /* 设置：更改接收目录（本次运行内生效） */
+  window.changeRecvDir=async function(){
+    try{
+      const p=await dlg.open({directory:true,title:"选择接收文件保存目录"});
+      if(!p)return;
+      recvDir=await invoke("set_recv_dir",{path:p});
+      const inp=document.getElementById("setRecvDirInput");
+      if(inp)inp.value=recvDir;
+      showToast("接收目录已更改为："+recvDir);
+    }catch(e){showToast("更改失败："+e)}
+  };
+  /* 设置：本机昵称回填 + 保存（持久化，重启应用后广播完全生效） */
+  const nick=document.getElementById("setNickname");
+  if(nick&&selfInfo)nick.value=selfInfo.user;
+  window.saveNickname=async function(){
+    const inp=document.getElementById("setNickname");
+    const v=(inp.value||"").trim();
+    if(!v){showToast("昵称不能为空");return}
+    try{
+      await invoke("set_nickname",{nickname:v});
+      if(selfInfo)selfInfo.user=v;
+      showToast("昵称已保存为「"+v+"」（重启应用后其他人可见）");
+    }catch(e){showToast("保存失败："+e)}
+  };
+
+  /* 初始渲染 */
+  renderMachines();renderChat();renderTransfers();renderFileStation();updateStatusbar();
+})();
