@@ -142,8 +142,8 @@ html = html.replace(
 html = html.replace("""          <button class="btn btn-secondary" onclick="massFromSelect('dispatch')">分发</button>
           <button class="btn btn-secondary" onclick="massFromSelect('deploy')">部署</button>""", "")
 
-# 11. 导航即将上线标记
-for pid, label in [("dispatch", "批量分发"), ("deploy", "软件部署"), ("assets", "资产概览")]:
+# 11. 导航即将上线标记（批量分发 v0.2 已是真功能，不再标 soon）
+for pid, label in [("deploy", "软件部署"), ("assets", "资产概览")]:
     html = html.replace(
         '<button class="nav-item" data-page="%s" title="%s">' % (pid, label),
         '<button class="nav-item soon" data-page="%s" title="%s（后续版本上线）">' % (pid, label))
@@ -169,6 +169,28 @@ html = re.sub(r'\$\("#btnFloat"\)\.addEventListener\("click",function\(\)\{.*?\n
 html = re.sub(r'function hideFloatWidget\(\)\{[^}]*\}\s*', "", html)
 html = re.sub(r'\$\("#btnConfirm"\)\.addEventListener\([^\n]*\n', "", html)
 html = re.sub(r'\$\("#scanBtn"\)\.addEventListener\("click",function\(\)\{.*?\},90\);\s*\}\);\s*', "", html, flags=re.S)
+
+# 13b. 资产概览/软件部署占位化后的死引用清理（否则内联脚本在此 TypeError 中断，
+#      后续初始化（含 renderWizard("d") 向导渲染）全部不执行 → 批量分发页空白）
+html = re.sub(r'\$\("#assetRefresh"\)\.addEventListener\("click",\(\)=>\{.*?\}\);\s*', "", html, flags=re.S)
+html = html.replace('renderWizard("p");\n', "")   # deploy 页已占位，deployBody 不存在，renderWizard("p") 会抛错
+# 悬浮窗演示元素已删，传输定时器里的悬浮窗分支必然空引用，整段中和
+html = re.sub(r'else\{const el=\$\("#fwBar"\),pct=\$\("#fwPct"\);const t=TRANSFERS\.active\[0\];\s*\n\s*if\(t&&!t\.queued&&\$\("#floatWidget"\)\.classList\.contains\("show"\)\)\{el\.style\.width=t\.pct\+"%";pct\.textContent=Math\.round\(t\.pct\)\+"%"\}\}', 'else{}', html)
+
+# 13c. 软件部署向导 JS 移除（页面已占位化）：renderWizard 只服务 dispatch，
+#      renderDeployStep 整段删除（其函数体引用已删除的 deployBody/deploySwitchWarn）
+html = re.sub(
+    r'function renderWizard\(prefix\)\{\s*const st=prefix==="d"\?state\.d:state\.p;\s*document\.getElementById\(prefix==="d"\?"dispatchSteps":"deploySteps"\)\.innerHTML=stepsHTML\(prefix,st\);\s*const body=document\.getElementById\(prefix==="d"\?"dispatchBody":"deployBody"\);\s*if\(prefix==="d"\)renderDispatchStep\(st\.step,body\);else renderDeployStep\(st\.step,body\);\s*\}',
+    '''function renderWizard(prefix){
+  if(prefix!=="d")return;   // deploy 向导已移除（页面占位化）
+  const st=state.d;
+  document.getElementById("dispatchSteps").innerHTML=stepsHTML(prefix,st);
+  const body=document.getElementById("dispatchBody");
+  renderDispatchStep(st.step,body);
+}''', html)
+html = re.sub(r'function renderDeployStep\(step,body\)\{.*?\n\}\n(?=function )', "", html, flags=re.S)
+html = re.sub(r'function toggleDeploySwitch\(btn\)\{.*?\n\}\n', "", html, flags=re.S)
+html = re.sub(r'function runDeployTimer\(\)\{.*?\n\}\n', "", html, flags=re.S)
 
 # 14. 设置模态精简
 html = html.replace('<button data-anchor="set-receive"><svg class="ic ic-s"><use href="#ic-shield"/></svg>接收策略</button>', "")
@@ -304,7 +326,13 @@ else:
 
 io.open(DST, "w", encoding="utf-8").write(html)
 
+# 静态死引用检查：所有 $("#id") 必须对应存在的 id，否则内联脚本会中途 TypeError 中断初始化
+_js = "\n".join(s for s in re.findall(r'<script[^>]*>(.*?)</script>', html, re.S) if "bridge.js" not in s[:50])
+_ids = set(re.findall(r'id="([^"]+)"', html))
+_dead = sorted({m.group(1) for m in re.finditer(r'\$\("#([A-Za-z0-9_-]+)"\)', _js) if m.group(1) not in _ids})
+
 checks = {
+    "无死元素引用": not _dead,
     "说明横幅已删": "静态原型说明" not in html,
     "原型字样已清": "· 原型" not in html,
     "演示按钮已删": "demo-btn id" not in html and 'class="demo-btn"' not in html,
@@ -314,7 +342,7 @@ checks = {
     "分组管理已删": "groupMenuWrap" not in html,
     "资产详情已删": "openAssetModal('${m.id}')" not in html,
     "内存磁盘卡片已删": "m.mem" not in html and "m.disk" not in html,
-    "导航 soon 已标": html.count("nav-item soon") == 3,
+    "导航 soon 已标": html.count("nav-item soon") == 2,
     "假窗口按钮已删": "最小化到任务栏" not in html,
     "铃铛监听已删": "bellBtn" not in html,
     "窄窗悬浮监听已删": "btnNarrow" not in html and "btnFloat" not in html and "hideFloatWidget" not in html,

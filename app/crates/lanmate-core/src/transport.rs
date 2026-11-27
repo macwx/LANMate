@@ -101,7 +101,12 @@ impl Drop for TransportHandle {
 
 /// 启动消息接收服务（监听 43111）：收到 Chat 自动回 Ack，并把入站消息推给 channel。
 pub fn start(tx: mpsc::Sender<(SocketAddr, Inbound)>) -> Result<TransportHandle> {
-    let listener = TcpListener::bind(("0.0.0.0", TCP_PORT))?;
+    start_on(tx, TCP_PORT)
+}
+
+/// 指定端口启动接收服务（同机多实例/探针联测时用非常见端口，端口随 announce 广播告知对端）。
+pub fn start_on(tx: mpsc::Sender<(SocketAddr, Inbound)>, port: u16) -> Result<TransportHandle> {
+    let listener = TcpListener::bind(("0.0.0.0", port))?;
     listener.set_nonblocking(true)?;
     let stop = Arc::new(AtomicBool::new(false));
 

@@ -1,0 +1,17 @@
+﻿===== VISUAL E2E RESULT =====
+PASS F1 machine discovery
+PASS F2a probe msg in session list
+PASS F2b msg delivered to probe
+PASS F2c message bubble renders
+PASS F2d session preview not undefined
+PASS F3 emoji panel opens
+PASS F4 paste attaches to input (not sent)
+PASS F5 browse others shared tree
+PASS F6 download lands on disk
+PASS F7a dispatch wizard renders
+PASS F8 settings modal (nickname/about)
+PASS F9 transfers manager (done records)
+PASS F7b probe auto-receives (AUTOPULL)
+PASS F7c file verified on probe side
+PASS F7d progress page shows delivered
+TOTAL: 15 pass, 0 fail

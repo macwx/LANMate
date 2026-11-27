@@ -115,20 +115,64 @@
     }
     else if(pg==="transfers"){showPage("transfers")}
     else if(pg==="settings"){const nb=document.getElementById("navSettings");if(nb)nb.click()}
-    // 诊断信息写入标题（截图流程读取，排查布局用）
-    setTimeout(()=>{
-      try{
-        const ci=document.querySelector(".chat-input");
-        const r=ci?ci.getBoundingClientRect():null;
-        document.title="DIAG vw="+innerWidth+"x"+innerHeight+
-          " win="+document.getElementById("appWindow").offsetWidth+"x"+document.getElementById("appWindow").offsetHeight+
-          " ci="+(r?("top"+Math.round(r.top)+" bottom"+Math.round(r.bottom)+" h"+Math.round(r.height)+" "+getComputedStyle(ci).display):"null");
-      }catch(e){document.title="DIAG err "+e.message}
-    },1500);
     return;
   }
   const T=window.__TAURI__;if(!T)return;
   const invoke=T.core.invoke,listen=T.event.listen,dlg=T.dialog;
+
+  /* E2E 自动执行器：--e2e-steps + --e2e-autodispatch=<file> 注入（自动化集成测试用）。
+     按时间线调用与用户点击完全相同的产品函数：自动分发→聊天→文件站→下载→传输页→分发进度→设置 */
+  if(window.__E2E_STEPS__){
+    setTimeout(async()=>{
+      try{
+        let t=null;
+        for(let i=0;i<25;i++){
+          await refreshPeers();
+          t=MACHINES.find(m=>m.name==="测试-悟空");
+          if(t)break;
+          await new Promise(r=>setTimeout(r,1000));
+        }
+        if(!t)return;
+        renderMachines();
+        /* 自动分发（若提供了文件）：共享 → 选目标 → AUTOPULL 逐台推送 */
+        if(window.__E2E_DISPATCH__){
+          await addDispatchPaths(window.__E2E_DISPATCH__.split("|").filter(Boolean));
+          state.d.targets.add(t.id);
+          renderWizard("d");
+          startDispatch();
+          for(let i=0;i<40;i++){
+            const rows=state.d.dispatchRows||[];
+            if(rows.length&&rows.every(r=>r.state==="ok"||r.state==="fail"||r.state==="queue"))break;
+            await new Promise(r=>setTimeout(r,1000));
+          }
+        }
+        /* chat：打开会话、填输入框、发送（与用户操作同路径） */
+        openChatWith(t.id);
+        await new Promise(r=>setTimeout(r,600));
+        const input=$("#chatInput");if(input)input.value="hello-lanmate-e2e";
+        sendChatMessage();
+        await new Promise(r=>setTimeout(r,3000));
+        /* file station：浏览他人共享树 */
+        state.fsTab="others";
+        showPage("files");
+        await renderSharerList();
+        const idx=sharerPeers.findIndex(x=>x.id===t.id);
+        if(idx>=0){state.activeSharer=idx;renderSharerList();await renderFsBrowser();}
+        await new Promise(r=>setTimeout(r,3000));
+        /* download：点下载卡片同路径 */
+        startDownload(t.id,"probe-1.png","1.png");
+        await new Promise(r=>setTimeout(r,3500));
+        showPage("transfers");
+        await new Promise(r=>setTimeout(r,3000));
+        showPage("dispatch");
+        await new Promise(r=>setTimeout(r,3000));
+        openModal("settingsModal");
+        await new Promise(r=>setTimeout(r,3500));
+        closeModal("settingsModal");
+        window.__E2E_DONE__=true;
+      }catch(e){}
+    },3000);
+  }
 
   /* 清空演示数据 */
   MACHINES.length=0;SESSIONS.length=0;SHARERS.length=0;
@@ -236,6 +280,21 @@
   listen("chat-inbound",ev=>{
     const c=ev.payload;
     const s=ensureSession(c.from);
+    /* 批量分发协议 AUTOPULL|fid|name|sizeBytes：消息卡片 + 自动下载到接收目录 */
+    const pull=c.text.match(/^AUTOPULL\|([^|]+)\|([^|]+)\|(\d+)$/);
+    if(pull){
+      s.messages.push({from:"peer",type:"file",time:nowTime(),
+        file:{name:pull[2],size:fmtSize(+pull[3]),fid:pull[1],dir:"in",state:"shared",peerId:c.from,auto:true}});
+      if(state.activeSession===s.id&&state.page==="chat"&&state.chatTab==="msg"){
+        renderChatRight();
+      }else{
+        s.unread=(s.unread||0)+1;updateStatusbar();
+        showBanner("批量分发","正在自动接收 "+(c.from_name||"对方")+" 的「"+pull[2]+"」","success",()=>openChatWith(c.from));
+        if(state.page==="chat")renderChat();
+      }
+      setTimeout(()=>startDownload(c.from,pull[1],pull[2],true),300);
+      return;
+    }
     const share=parseNotify(c.text);
     if(share){
       s.messages.push({from:"peer",type:share.img?"image":"file",time:nowTime(),
@@ -320,6 +379,93 @@
       }
     }
   });
+
+  /* ---- 4b. 批量分发：真实实现（选文件→选目标→逐台 AUTOPULL 推送，对方自动接收） ---- */
+  async function addDispatchPaths(paths){
+    let added=0;
+    for(const p of paths){
+      const r=await invoke("offer_add",{path:p}).catch(e=>{showToast((p.split(/[\\/]/).pop()||p)+"："+e);return null});
+      if(r){
+        if(!state.d.files.find(f=>f.fid===r.id))
+          state.d.files.push({name:r.name,size:fmtSize(r.size),fid:r.id,bytes:r.size});
+        added++;
+      }
+    }
+    renderWizard("d");
+    if(added)showToast("已添加 "+added+" 个文件（分发时自动共享）");
+  }
+  window.addDispatchFile=async function(){
+    try{
+      const paths=await dlg.open({multiple:true,title:"选择要分发的文件"});
+      if(!paths)return;
+      await addDispatchPaths(Array.isArray(paths)?paths:[paths]);
+    }catch(e){
+      showToast("选择文件失败："+e);
+    }
+  };
+  try{
+    listen("tauri://drag-drop",ev=>{
+      const paths=ev.payload&&ev.payload.paths;
+      if(!paths||!paths.length)return;
+      if(state.page==="dispatch")addDispatchPaths(Array.isArray(paths)?paths:[paths]);
+    });
+  }catch(e){}
+  async function sendDispatchRow(r,cb){
+    r.state="run";r.pct=0;renderWizard("d");
+    let okCount=0,failMsg="";
+    for(const f of state.d.files){
+      try{
+        const res=await invoke("send_chat",{peerId:r.id,text:"AUTOPULL|"+f.fid+"|"+f.name+"|"+(f.bytes||0)});
+        if(res&&res.ok)okCount++;else failMsg=(res&&res.error)||"发送失败";
+      }catch(e){failMsg=String(e)}
+      r.pct=Math.round(okCount/Math.max(1,state.d.files.length)*100);renderWizard("d");
+    }
+    if(okCount===state.d.files.length&&state.d.files.length){r.state="ok";r.pct=100}
+    else{r.state="fail";r.pct=100;r.reason=failMsg||"部分文件未送达"}
+    renderWizard("d");
+    if(cb)cb();
+  }
+  window.startDispatch=async function(){
+    if(!state.d.targets.size||!state.d.files.length)return;
+    const targets=[...state.d.targets];
+    state.d.dispatchRows=targets.map(id=>{const m=M(id);if(!m)return null;
+      return {id,name:m.name,online:m.online,state:m.online?"wait":"queue",pct:0,reason:""}}).filter(Boolean);
+    state.d.step=3;state.d.running=true;renderWizard("d");
+    const rows=state.d.dispatchRows;
+    for(const r of rows){
+      if(r.state==="queue")continue;   // 离线机器排队，可稍后手动重试
+      await new Promise(res=>sendDispatchRow(r,res));
+    }
+    const ok=rows.filter(r=>r.state==="ok").length,q=rows.filter(r=>r.state==="queue").length,fail=rows.filter(r=>r.state==="fail").length;
+    state.d.running=false;
+    showBanner("分发完成","已送达 "+ok+" / 离线排队 "+q+(fail?" / 失败 "+fail:"")+" · 对方机器将自动接收文件","success",()=>{showPage("dispatch");renderWizard("d")});
+  };
+  window.retryDispatchFailed=async function(){
+    const rows=(state.d.dispatchRows||[]).filter(r=>r.state==="fail");
+    if(!rows.length){showToast("没有失败项");return}
+    state.d.running=true;
+    for(const r of rows)await new Promise(res=>sendDispatchRow(r,res));
+    state.d.running=false;renderWizard("d");showToast("重试完成");
+  };
+  window.retryOne=function(kind,id){
+    if(kind!=="d")return;   // 软件部署向导未开发
+    const r=(state.d.dispatchRows||[]).find(x=>x.id===id);
+    if(!r)return;
+    state.d.running=true;
+    sendDispatchRow(r,()=>{state.d.running=false;renderWizard("d")});
+  };
+  /* 行渲染覆写：去掉原型假速率，真实语义为"发送中" */
+  window.dispatchRowHTML=function(r){
+    const tag=r.state==="wait"?'<span class="tag gray">等待</span>'
+      :r.state==="run"?'<span class="tag brand">发送中</span>'
+      :r.state==="ok"?'<span class="tag ok">已送达</span>'
+      :r.state==="queue"?'<span class="tag warn">离线排队</span>'
+      :`<span class="tag err">失败</span><span style="font-size:12px;color:var(--danger)">${esc(r.reason||"")}</span>`;
+    const prog=r.state==="queue"?'<span style="font-size:12px;color:var(--text-tertiary)">—</span>'
+      :`<div class="progress ${r.state==="ok"?"done":r.state==="fail"?"fail":""}"><i style="width:${r.pct}%"></i></div><span class="mono" style="margin-left:8px">${Math.round(r.pct)}%</span>`;
+    const act=r.state==="fail"?`<button class="btn btn-text btn-sm" onclick="retryOne('d','${r.id}')">重试</button>`:"";
+    return `<tr><td><b>${esc(r.name)}</b></td><td>${tag}</td><td><div style="display:flex;align-items:center">${prog}</div></td><td class="mono">${r.state==="run"?"发送中…":"—"}</td><td style="text-align:right">${act}</td></tr>`;
+  };
 
   /* ---- 5. 文件站：我的共享 ---- */
   window.renderFileStation=async function(){
@@ -407,17 +553,19 @@
   };
   /* 下载（带去重：同一文件同时只允许一个任务） */
   const activeDl=new Set();
-  window.startDownload=function(peerId,fileId,name){
+  window.startDownload=function(peerId,fileId,name,auto){
     if(activeDl.has(fileId)){
-      showToast("该文件已在下载中，可在传输管理查看进度");
+      if(!auto)showToast("该文件已在下载中，可在传输管理查看进度");
       showPage("transfers");return;
     }
     activeDl.add(fileId);
     const peer=sharerPeers.find(x=>x.id===peerId)||M(peerId)||{name:"对端"};
     const t={id:fileId,dir:"in",name,peer:peer.name||peer.user||"对端",size:"—",pct:0,rate:"连接中…",eta:"…",fid:fileId,peerId};
     TRANSFERS.active.push(t);updateStatusbar();
-    showBanner("已创建下载任务",name+" ← "+(peer.name||peer.user||"对端"),"brand",()=>showPage("transfers"));
-    showPage("transfers");renderTransfers();
+    if(!auto){
+      showBanner("已创建下载任务",name+" ← "+(peer.name||peer.user||"对端"),"brand",()=>showPage("transfers"));
+      showPage("transfers");renderTransfers();
+    }else renderTransfers();
     invoke("download_file",{peerId,fileId}).catch(e=>{
       activeDl.delete(fileId);
       const i=TRANSFERS.active.findIndex(x=>x.id===fileId);

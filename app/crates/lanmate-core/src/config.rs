@@ -35,7 +35,14 @@ fn dirs_home() -> PathBuf {
 }
 
 /// 读取或创建持久化的节点 ID（跨重启稳定，用于区分自己与对端）。
+/// LANMATE_NODE_ID 环境变量可覆盖（探针/多实例联测时避免与真实 app 互认为同一节点）。
 pub fn load_or_create_node_id() -> String {
+    if let Ok(id) = std::env::var("LANMATE_NODE_ID") {
+        let id = id.trim().to_string();
+        if !id.is_empty() {
+            return id;
+        }
+    }
     let path = app_config_dir().join("node_id");
     if let Ok(s) = fs::read_to_string(&path) {
         let s = s.trim().to_string();

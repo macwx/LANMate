@@ -424,6 +424,7 @@ fn main() {
             img_finish
         ])
         // 演示模式：--demo [--page=xxx] 启动参数 → 页面加载后注入（README 截图用）
+        // E2E：--e2e-autodispatch=path1|path2 → 注入自动分发任务（无需对话框，供自动化测试）
         .on_page_load(|webview, _payload| {
             let args: Vec<String> = std::env::args().collect();
             if args.iter().any(|a| a == "--demo") {
@@ -436,6 +437,16 @@ fn main() {
                     "window.__DEMO_MODE__=true;window.__DEMO_PAGE__='{}'",
                     page
                 ));
+            }
+            if let Some(a) = args.iter().find(|a| a.starts_with("--e2e-autodispatch=")) {
+                let paths = a[19..].replace('\\', "\\\\").replace('\'', "\\'");
+                let _ = webview.eval(&format!(
+                    "window.__E2E_DISPATCH__='{}'",
+                    paths
+                ));
+            }
+            if args.iter().any(|a| a == "--e2e-steps") {
+                let _ = webview.eval("window.__E2E_STEPS__=true");
             }
         })
         .setup(|app| {

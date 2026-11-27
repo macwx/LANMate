@@ -57,6 +57,7 @@ fn main() {
         }
     }
     const PROBE_HTTP_PORT: u16 = 43113;
+    const PROBE_TCP_PORT: u16 = 43115;
     let station = files::start_station(PROBE_HTTP_PORT, offers.clone())
         .expect("probe 文件站启动失败");
     log(&format!("[0] probe 文件站已启动（端口 {PROBE_HTTP_PORT}），共享 {shared} 个文件"));
@@ -65,17 +66,22 @@ fn main() {
     let mut probe_peer = discovery::self_info(Some("测试-悟空".into()));
     probe_peer.device = "WK-QA-PROBE".into();
     probe_peer.http_port = PROBE_HTTP_PORT;
+    probe_peer.tcp_port = PROBE_TCP_PORT;   // 43111 可能被同机的 app 占用，改用独立端口并随 announce 声明
     let mut disc: DiscoveryHandle = discovery::start(probe_peer.clone())
         .expect("probe 启动发现失败");
     log(&format!("[1] probe 节点已上线：{}（{}）", probe_peer.user, probe_peer.device));
 
-    // 2. 等 app 出现在在线表（app 也在广播，probe 的表里会出现非 probe 的节点）
+    // 2. 等 app 出现在在线表（可用 PROBE_WAIT_USER 指定等待的昵称，避免局域网内其他节点抢先命中）
+    let want_user = std::env::var("PROBE_WAIT_USER").ok().filter(|s| !s.is_empty());
     let mut app_peer: Option<PeerInfo> = None;
-    for i in 0..50 {
+    for i in 0..60 {
         let others: Vec<PeerInfo> = disc
             .snapshot()
             .into_iter()
-            .filter(|p| p.id != probe_peer.id)
+            .filter(|p| {
+                p.id != probe_peer.id
+                    && want_user.as_deref().map(|w| p.user == w).unwrap_or(true)
+            })
             .collect();
         if let Some(p) = others.into_iter().next() {
             app_peer = Some(p);
@@ -86,7 +92,8 @@ fn main() {
         }
         std::thread::sleep(Duration::from_millis(200));
     }
-    let app = app_peer.expect("未在 10 秒内发现 app 节点——UDP 发现链路失败");
+    let app = app_peer
+        .unwrap_or_else(|| panic!("未在 12 秒内发现 app 节点——UDP 发现链路失败"));
     log(&format!(
         "[2] 发现 app 节点：{}（{} @ {}） tcp:{}/http:{} ✓",
         app.user, app.device, app.addr, app.tcp_port, app.http_port
@@ -113,24 +120,67 @@ fn main() {
         Err(e) => panic!("文件站读取失败：{e}"),
     }
 
-    // 5. 反向：消息由 app 发往 probe（通过 stdin 交互不可行，改为监听 probe 的入站）
-    //    此项需要 app UI 侧发送，作为人工验收项；探针保持监听 25 秒并打印任何入站消息。
-    log("[5] probe 保持在线 25 秒（供截图与人工验收）…");
+    // 5. 监听入站消息 120 秒：普通消息记录；AUTOPULL（批量分发协议）自动下载到 probe_recv
+    let keep_secs: u64 = std::env::var("PROBE_KEEP_SECS")
+        .ok()
+        .and_then(|s| s.parse().ok())
+        .unwrap_or(120);
+    log(&format!("[5] probe 保持在线 {keep_secs} 秒（监听消息 / AUTOPULL 自动接收）…"));
     let (tx, rx) = std::sync::mpsc::channel();
     // 43111 可能已被 app 占用（同机联测场景），监听失败不致命
-    let tp = transport::start(tx).ok();
-    if let Ok((_addr, lanmate_core::transport::Inbound::Chat(c))) =
-        rx.recv_timeout(Duration::from_secs(25))
-    {
-        log(&format!("[5] 收到 app 发来的消息：{}", c.text));
-        let _ = c.msg_id;
+    let tp = transport::start_on(tx, PROBE_TCP_PORT).ok();
+    if tp.is_none() {
+        log(&format!("[5] 端口 {PROBE_TCP_PORT} 监听失败，probe 无法收消息"));
+    }
+    let recv_dir = std::path::PathBuf::from("C:\\Users\\46712\\WorkBuddy\\lanMate\\tools\\probe_recv");
+    let _ = std::fs::create_dir_all(&recv_dir);
+    if let Some(mut t) = tp {
+        let deadline = std::time::Instant::now() + Duration::from_secs(keep_secs);
+        while std::time::Instant::now() < deadline {
+            match rx.recv_timeout(deadline - std::time::Instant::now()) {
+                Ok((_addr, lanmate_core::transport::Inbound::Chat(c))) => {
+                    log(&format!("[in] 收到消息：{}", c.text));
+                    if let Some(m) = c.text.strip_prefix("AUTOPULL|") {
+                        let parts: Vec<&str> = m.splitn(3, '|').collect();
+                        if parts.len() == 3 {
+                            let (fid, name, _size) = (parts[0], parts[1], parts[2]);
+                            log(&format!("[pull] 收到分发请求：{name}（fid={fid}），开始自动接收…"));
+                            let app_addr =
+                                std::net::SocketAddr::new(app.addr, app.http_port);
+                            let no_cancel = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+                            match files::download(
+                                app_addr,
+                                fid,
+                                &recv_dir,
+                                &|rec, tot| {
+                                    if tot > 0 && rec % (1024 * 1024) < 64 * 1024 {
+                                        log(&format!("[pull] {name} 进度 {}/{} 字节", rec, tot));
+                                    }
+                                },
+                                Some(&no_cancel),
+                            ) {
+                                Ok(path) => log(&format!(
+                                    "[pull] 自动接收完成：{} → {} ✓",
+                                    name,
+                                    path.display()
+                                )),
+                                Err(e) => log(&format!("[pull] 自动接收失败：{name}：{e}")),
+                            }
+                        }
+                    }
+                    let _ = c.msg_id;
+                }
+                Ok(_) => {}
+                Err(std::sync::mpsc::RecvTimeoutError::Timeout) => break,
+                Err(_) => break,
+            }
+        }
+        t.stop();
+        log("[5] 监听结束");
     } else {
-        log("[5] 25 秒内无入站消息（正常，此项为人工验收）");
+        log("[5] 43111 被占用，probe 无法监听入站消息");
     }
 
     disc.stop();
-    if let Some(mut t) = tp {
-        t.stop();
-    }
     log("=== 探针自测完成 ===");
 }

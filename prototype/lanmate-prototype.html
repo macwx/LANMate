@@ -429,7 +429,7 @@ svg.ic-s{width:16px;height:16px}
 <!-- 原型说明条 -->
 <div class="proto-note">
   <svg class="ic ic-s"><use href="#ic-info"/></svg>
-  <div><b>静态原型说明</b>：这是大橘 LANMate 的可点击原型（无真实网络功能）。可以玩：左侧导航切换 7 个页面；机器列表可搜索/多选/折叠分组/「开始扫描网段」；聊天可发消息（3 秒假回复）和群发；传输页进度条会自己跑、可暂停/重试；「批量分发」「软件部署」两个三步向导可完整走通（部署页有日志抽屉）；顶栏右侧 3 个虚线小按钮是演示开关：窄窗口布局 / 传输悬浮窗 / 收到文件确认弹窗（走「接收」或「拒收」看不同结果）；右上角齿轮打开设置模态。约 5 秒后会自动弹出「收到文件请求」横幅，点它试试。</div>
+  <div><b>静态原型说明</b>：这是蓝莓特 LANMate 的可点击原型（无真实网络功能）。可以玩：左侧导航切换页面；机器列表可搜索/多选/折叠分组/「开始扫描网段」；聊天可发消息（3 秒假回复）和群发；批量分发向导为原型演示流程（客户端中为真功能）；传输页进度条会自己跑；右上角齿轮打开设置模态。</div>
 </div>
 
 <!-- ================= 主窗口 ================= -->
@@ -569,10 +569,12 @@ svg.ic-s{width:16px;height:16px}
       <section class="page" id="page-deploy">
         <div class="page-head">
           <h2>软件部署</h2>
-          <div class="head-actions"><button class="btn btn-secondary btn-sm" onclick="showToast('原型演示：选择本地安装包')">＋ 添加安装包</button></div>
         </div>
-        <div class="wizard-steps" id="deploySteps"></div>
-        <div class="wizard-body" id="deployBody"></div>
+        <div class="empty-state" style="padding:80px 20px">
+          <span class="cat">🚧</span>软件部署功能开发中<br>
+          <span style="font-size:13px">远程静默安装需要在目标机器上运行部署代理，将在后续版本提供。<br>
+          当前版本可使用「批量分发」将安装包发送到目标机器，对方自动接收后手动安装。</span>
+        </div>
       </section>
 
       <!-- 6. 文件站 -->
@@ -598,60 +600,10 @@ svg.ic-s{width:16px;height:16px}
       <section class="page" id="page-assets">
         <div class="page-head">
           <h2>资产概览</h2>
-          <div class="head-actions">
-            <span class="tag gray" style="background:var(--bg-app);border:1px solid var(--border-default)" id="assetTime">数据获取于 14:32</span>
-            <button class="btn btn-secondary btn-sm" id="assetRefresh">刷新</button>
-          </div>
         </div>
-        <div class="scroll-area">
-          <div class="asset-grid">
-            <div class="asset-card wide">
-              <h4><svg class="ic ic-s"><use href="#ic-monitor"/></svg>本机信息</h4>
-              <div style="display:flex;gap:24px;flex-wrap:wrap">
-                <div><div style="font-size:11px;color:var(--text-tertiary)">计算机名</div><div style="font-size:15px;font-weight:600">LMX-ORANGE-23</div></div>
-                <div><div style="font-size:11px;color:var(--text-tertiary)">昵称</div><div style="font-size:15px;font-weight:600">大橘</div></div>
-                <div><div style="font-size:11px;color:var(--text-tertiary)">IP 地址</div><div class="mono" style="font-size:13px;color:var(--text-primary)">192.168.1.23</div></div>
-                <div><div style="font-size:11px;color:var(--text-tertiary)">操作系统</div><div style="font-size:15px;font-weight:600">Windows 10 专业版 22H2</div></div>
-                <div><div style="font-size:11px;color:var(--text-tertiary)">处理器</div><div style="font-size:15px;font-weight:600">Intel Core i7-10700</div></div>
-              </div>
-            </div>
-            <div class="asset-card">
-              <h4><svg class="ic ic-s"><use href="#ic-hdd"/></svg>磁盘 · C: 512GB</h4>
-              <div class="disk-row">
-                <div class="lbl"><span>已用 317GB</span><span class="mono">62%</span></div>
-                <div class="progress"><i style="width:62%"></i></div>
-              </div>
-              <div class="kv"><span class="k">总量</span><span class="v">512 GB</span></div>
-              <div class="kv"><span class="k">已用</span><span class="v">317 GB</span></div>
-              <div class="kv"><span class="k">空闲</span><span class="v">195 GB</span></div>
-              <div class="kv"><span class="k">文件系统</span><span class="v">NTFS</span></div>
-            </div>
-            <div class="asset-card">
-              <h4><svg class="ic ic-s"><use href="#ic-cpu"/></svg>内存</h4>
-              <div class="disk-row">
-                <div class="lbl"><span>已用 9.2GB / 16GB</span><span class="mono">58%</span></div>
-                <div class="progress"><i style="width:58%"></i></div>
-              </div>
-              <div class="kv"><span class="k">占用 TOP1 · chrome.exe</span><span class="v">2.4 GB</span></div>
-              <div class="kv"><span class="k">占用 TOP2 · wps.exe</span><span class="v">1.1 GB</span></div>
-              <div class="kv"><span class="k">占用 TOP3 · lanmate.exe</span><span class="v">86 MB</span></div>
-            </div>
-            <div class="asset-card">
-              <h4><svg class="ic ic-s"><use href="#ic-wifi"/></svg>网络</h4>
-              <div class="kv"><span class="k">IP 地址</span><span class="v">192.168.1.23</span></div>
-              <div class="kv"><span class="k">子网掩码</span><span class="v">255.255.255.0</span></div>
-              <div class="kv"><span class="k">默认网关</span><span class="v">192.168.1.1</span></div>
-              <div class="kv"><span class="k">MAC 地址</span><span class="v">5C-80-B6-2A-11-3F</span></div>
-              <div class="kv"><span class="k">网卡</span><span class="v">Realtek PCIe GbE</span></div>
-            </div>
-            <div class="asset-card">
-              <h4><svg class="ic ic-s"><use href="#ic-clock"/></svg>运行时长</h4>
-              <div class="kv"><span class="k">本次开机时间</span><span class="v">2025-06-16 08:41</span></div>
-              <div class="kv"><span class="k">已运行</span><span class="v">3 天 14 小时</span></div>
-              <div class="kv"><span class="k">LANMate 在线时长</span><span class="v">3 天 14 小时</span></div>
-              <div class="kv"><span class="k">累计接收文件</span><span class="v">28 个 · 12.6 GB</span></div>
-            </div>
-          </div>
+        <div class="empty-state" style="padding:80px 20px">
+          <span class="cat">🚧</span>资产概览功能开发中<br>
+          <span style="font-size:13px">将汇总局域网内各机器的系统、硬件与软件信息，将在后续版本提供。</span>
         </div>
       </section>
     </div>
@@ -1209,9 +1161,9 @@ function detailCardHTML(m){
       <button class="btn btn-primary" onclick="openChatWith('${m.id}')">发消息</button>
       <button class="btn btn-secondary" onclick='sendFileTo(M("${m.id}")||state.foundNew.find(x=>x.id==="${m.id}"))'>传文件</button>
       <button class="btn btn-secondary" onclick="prefillWizard('dispatch','${m.id}')">批量分发</button>
-      <button class="btn btn-secondary" onclick="prefillWizard('deploy','${m.id}')">部署软件</button>
+      <button class="btn btn-secondary" onclick="showToast('软件部署开发中：请先用批量分发发送安装包')">部署软件</button>
       <button class="btn btn-secondary" onclick="openSharer('${m.id}')">查看文件站</button>
-      <button class="btn btn-secondary" onclick="openAssetModal('${m.id}')">资产详情</button>
+      <button class="btn btn-secondary" onclick="showToast('资产概览开发中，后续版本提供')">资产详情</button>
     </div>
     <div style="font-size:11px;color:var(--text-tertiary);margin-top:10px">${m.allowDeploy?"✓ 已允许远程部署":"✕ 未允许远程部署"} · ${m.share?"✓ 已开启文件站":"✕ 未开启文件站"} · 右键菜单（原型静态）含复制 IP / 改分组</div>
   </div>`;
