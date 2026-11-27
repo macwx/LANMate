@@ -6,6 +6,8 @@
 
 纯 P2P · 无服务器 · 无账号 · 开箱即用
 
+[English](README_EN.md) | 简体中文
+
 [![License](https://img.shields.io/badge/License-MIT-orange.svg)](LICENSE)
 [![Platform](https://img.shields.io/badge/Platform-Windows%2010%2B-blue)](https://github.com/macwx/LANMate/releases)
 [![Rust](https://img.shields.io/badge/Core-Rust-DEA584?logo=rust)](https://www.rust-lang.org/)
