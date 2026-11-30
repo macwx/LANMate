@@ -215,6 +215,7 @@
         state.activeSession=SESSIONS[0]?SESSIONS[0].id:null;
       renderMachines();renderChat();updateStatusbar();
       if(state.page==="files")renderFileStation();
+      if(state.page==="assets")renderAssets();
     }catch(e){console.error("refreshPeers",e)}
   }
   await refreshPeers();
@@ -585,6 +586,83 @@
     renderSharerList();renderFsBrowser();
   };
 
+  /* ---- 6b. 资产概览：本机直读 + 对端按需拉取（AssetQuery/AssetReport） ---- */
+  const ASSET={local:null,localLoading:false,peers:{}};   // peers[id] = report | {loading} | {error:msg}
+  function fmtUptime(s){
+    const d=Math.floor(s/86400),h=Math.floor(s%86400/3600),m=Math.floor(s%3600/60);
+    return d?d+" 天 "+h+" 小时":(h?h+" 小时 "+m+" 分":m+" 分钟");
+  }
+  function assetCardHTML(report){
+    const memPct=report.mem_total_mb?Math.round((report.mem_total_mb-report.mem_avail_mb)/report.mem_total_mb*100):0;
+    const disks=(report.disks||[]).map(d=>{
+      const usedPct=d.total_gb>0?Math.min(100,Math.round((d.total_gb-d.free_gb)/d.total_gb*100)):0;
+      return `<div class="disk-row"><div class="lbl"><span>${esc(d.mount)} ${esc(d.name||"")}</span><span>${d.free_gb} GB 可用 / 共 ${d.total_gb} GB</span></div>
+        <div style="height:6px;background:var(--bg-hover);border-radius:3px;overflow:hidden"><div style="width:${usedPct}%;height:100%;background:var(--brand-600)"></div></div></div>`;
+    }).join("");
+    return `<div class="kv"><span class="k">操作系统</span><span class="v">${esc(report.os)} (${esc(report.arch)})</span></div>
+      <div class="kv"><span class="k">CPU</span><span class="v">${esc(report.cpu)} · ${report.cpu_cores} 核</span></div>
+      <div class="kv"><span class="k">内存</span><span class="v">${fmtSize(report.mem_avail_mb*1024*1024)} 可用 / 共 ${fmtSize(report.mem_total_mb*1024*1024)}（已用 ${memPct}%）</span></div>
+      <div class="kv"><span class="k">开机时长</span><span class="v">${fmtUptime(report.uptime_secs)}</span></div>
+      <div class="kv"><span class="k">网络接口</span><span class="v">${esc((report.nets||[]).join(" · ")||"—")}</span></div>
+      <div class="kv"><span class="k">蓝莓特版本</span><span class="v">v${esc(report.lanmate_version)}</span></div>
+      ${disks?`<div style="margin-top:8px"><div style="font-size:12px;color:var(--text-secondary);margin-bottom:4px">磁盘</div>${disks}</div>`:""}`;
+  }
+  function renderAssets(){
+    const body=document.getElementById("assetBody");if(!body)return;
+    let html="";
+    html+=ASSET.local
+      ?`<div class="asset-card wide"><h4>🖥️ 本机 · ${esc(ASSET.local.hostname)}<span class="sub">直读 · 无网络</span></h4>${assetCardHTML(ASSET.local)}</div>`
+      :`<div class="asset-card wide"><h4>🖥️ 本机<span class="sub">${ASSET.localLoading?"读取中…":"未加载"}</span></h4><div style="font-size:12px;color:var(--text-tertiary)">正在读取本机信息…</div></div>`;
+    const on=MACHINES.filter(m=>m.online);
+    if(on.length){
+      html+=`<h4 style="margin:16px 0 0;font-size:13px">局域网机器（${on.length} 台在线）</h4><div class="asset-grid" style="margin-top:12px">`;
+      for(const m of on){
+        const st=ASSET.peers[m.id];
+        let inner;
+        if(!st) inner=`<div style="font-size:12px;color:var(--text-tertiary);margin-bottom:12px">尚未获取对方硬件信息</div><button class="btn btn-secondary btn-sm" onclick="openAssetModal('${m.id}')">查看资产</button>`;
+        else if(st.loading) inner=`<div style="font-size:12px;color:var(--text-tertiary)">获取中…（对方需确认在线）</div>`;
+        else if(st.error) inner=`<div style="font-size:12px;color:#c0392b;margin-bottom:12px">${esc(st.error)}</div><button class="btn btn-secondary btn-sm" onclick="openAssetModal('${m.id}')">重试</button>`;
+        else inner=assetCardHTML(st);
+        html+=`<div class="asset-card"><h4>${esc(m.name)}<span class="sub">${esc(m.ip||"")}</span></h4>${inner}</div>`;
+      }
+      html+=`</div>`;
+    }else{
+      html+=`<div style="font-size:12px;color:var(--text-tertiary);margin-top:16px">局域网内暂无其他在线机器</div>`;
+    }
+    body.innerHTML=html;
+  }
+  window.renderAssets=renderAssets;
+  async function loadLocalAsset(){
+    if(ASSET.local||ASSET.localLoading)return;
+    ASSET.localLoading=true;renderAssets();
+    try{ASSET.local=await invoke("get_local_asset")}catch(e){console.error("get_local_asset",e)}
+    ASSET.localLoading=false;
+    if(state.page==="assets")renderAssets();
+  }
+  window.openAssetModal=async function(peerId){
+    const m=M(peerId);if(!m){showToast("设备不在线");return}
+    openModal("assetModal");
+    document.getElementById("assetModalTitle").textContent="资产详情 · "+m.name;
+    document.getElementById("assetModalBody").innerHTML='<div style="font-size:13px;color:var(--text-tertiary)">正在拉取对方硬件信息…</div>';
+    ASSET.peers[peerId]={loading:true};
+    if(state.page==="assets")renderAssets();
+    try{
+      const r=await invoke("query_peer_asset",{peerId});
+      ASSET.peers[peerId]=r;
+      document.getElementById("assetModalBody").innerHTML=`<div class="asset-card wide" style="border:none;padding:0">${assetCardHTML(r)}</div>`;
+      if(state.page==="assets")renderAssets();
+    }catch(e){
+      ASSET.peers[peerId]={error:String(e)};
+      document.getElementById("assetModalBody").innerHTML=`<div style="font-size:13px;color:#c0392b">拉取失败：${esc(String(e))}</div>`;
+      if(state.page==="assets")renderAssets();
+    }
+  };
+  listen("asset-query-inbound",ev=>{
+    const d=ev.payload||{};
+    showToast((d.from_name||"对方")+" 查看了你的设备资产信息");
+  });
+  loadLocalAsset();
+
   /* ---- 7. 下载进度 / 完成 ---- */
   let lastTrRender=0;
   listen("download-progress",ev=>{
@@ -766,5 +844,5 @@
   };
 
   /* 初始渲染 */
-  renderMachines();renderChat();renderTransfers();renderFileStation();updateStatusbar();
+  renderMachines();renderChat();renderTransfers();renderFileStation();renderAssets();updateStatusbar();
 })();

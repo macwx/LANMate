@@ -490,7 +490,7 @@ svg.ic-s{width:16px;height:16px}
       <button class="nav-item" data-page="dispatch" title="批量分发"><svg class="ic"><use href="#ic-dispatch"/></svg><span class="lbl">批量分发</span></button>
       <button class="nav-item soon" data-page="deploy" title="软件部署（后续版本上线）"><svg class="ic"><use href="#ic-deploy"/></svg><span class="lbl">软件部署</span></button>
       <button class="nav-item" data-page="files" title="文件站"><svg class="ic"><use href="#ic-folder"/></svg><span class="lbl">文件站</span></button>
-      <button class="nav-item soon" data-page="assets" title="资产概览（后续版本上线）"><svg class="ic"><use href="#ic-gauge"/></svg><span class="lbl">资产概览</span></button>
+      <button class="nav-item" data-page="assets" title="资产概览"><svg class="ic"><use href="#ic-gauge"/></svg><span class="lbl">资产概览</span></button>
       <div class="side-bottom">
         <button class="nav-item" id="navSettings" title="设置"><svg class="ic"><use href="#ic-gear"/></svg><span class="lbl">设置</span></button>
         <div class="tray-hint" title="托盘常驻示意"><svg class="ic" style="width:12px;height:12px"><use href="#ic-monitor"/></svg>托盘</div>
@@ -612,11 +612,9 @@ svg.ic-s{width:16px;height:16px}
       <section class="page" id="page-assets">
         <div class="page-head">
           <h2>资产概览</h2>
+          <span class="crumb" style="margin-left:auto">本机信息直读；点击在线机器的「查看资产」实时拉取对方硬件信息</span>
         </div>
-        <div class="empty-state" style="padding:80px 20px">
-          <span class="cat">🚧</span>资产概览功能开发中<br>
-          <span style="font-size:13px">将汇总局域网内各机器的系统、硬件与软件信息，将在后续版本提供。</span>
-        </div>
+        <div class="scroll-area" id="assetBody"></div>
       </section>
     </div>
   </div>
@@ -737,7 +735,12 @@ svg.ic-s{width:16px;height:16px}
   </div>
 
   <!-- 他人资产详情模态 -->
-  
+  <div class="modal-mask" id="assetModal">
+    <div class="modal">
+      <div class="modal-head"><span id="assetModalTitle">资产详情</span><button class="icon-btn" style="margin-left:auto" onclick="closeModal('assetModal')"><svg class="ic ic-s"><use href="#ic-x"/></svg></button></div>
+      <div style="padding:16px 20px;overflow:auto" id="assetModalBody"></div>
+    </div>
+  </div>
 
   <!-- 传输悬浮小窗（演示） -->
   
@@ -999,9 +1002,8 @@ function detailCardHTML(m){
       <button class="btn btn-primary" onclick="openChatWith('${m.id}')">发消息</button>
       <button class="btn btn-secondary" onclick='sendFileTo(M("${m.id}")||state.foundNew.find(x=>x.id==="${m.id}"))'>传文件</button>
       <button class="btn btn-secondary" onclick="prefillWizard('dispatch','${m.id}')">批量分发</button>
-      <button class="btn btn-secondary" onclick="showToast('软件部署开发中：请先用批量分发发送安装包')">部署软件</button>
       <button class="btn btn-secondary" onclick="openSharer('${m.id}')">查看文件站</button>
-      <button class="btn btn-secondary" onclick="showToast('资产概览开发中，后续版本提供')">资产详情</button>
+      <button class="btn btn-secondary" onclick="openAssetModal('${m.id}')">资产详情</button>
     </div>
     <div style="font-size:11px;color:var(--text-tertiary);margin-top:10px">${m.share?"✓ 已开启文件站 · 对方可浏览并下载":"✕ 未开启文件站"}</div>
   </div>`;

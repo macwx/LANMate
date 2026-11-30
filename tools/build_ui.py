@@ -71,10 +71,8 @@ html = re.sub(r'\s*<button class="icon-btn" id="bellBtn".*?</button>', "", html,
 gi = html.find('<div class="float-widget" id="floatWidget"')
 if gi > 0:
     html = remove_div_block(html, gi)
-# 删除他人资产详情模态（触发按钮已删）与其打开函数
-gi = html.find('<div class="modal-mask" id="assetModal">')
-if gi > 0:
-    html = remove_div_block(html, gi)
+# 资产模态（空壳，内容由 bridge.js 实时拉取填充）保留；
+# 仅删除原型里写死演示数据的 openAssetModal 假函数（真函数由 bridge.js 提供）
 html = re.sub(r'function openAssetModal\(id\)\{.*?\n\}\n\s*', "", html, count=1, flags=re.S)
 
 # 3. 主窗口铺满应用窗口
@@ -126,11 +124,8 @@ html = html.replace(
       <div class="mini-card"><div class="k">系统版本</div><div class="v">${esc(m.os)}</div></div>
       <div class="mini-card"><div class="k">蓝莓特版本</div><div class="v">${esc(m.version||"—")}</div></div>
     </div>''')
-html = html.replace("""      <button class="btn btn-secondary" onclick="prefillWizard('dispatch','${m.id}')">批量分发</button>
-      <button class="btn btn-secondary" onclick="prefillWizard('deploy','${m.id}')">部署软件</button>
-      <button class="btn btn-secondary" onclick="openSharer('${m.id}')">查看文件站</button>
-      <button class="btn btn-secondary" onclick="openAssetModal('${m.id}')">资产详情</button>""",
-    """      <button class="btn btn-secondary" onclick="openSharer('${m.id}')">查看文件站</button>""")
+# 9b. 机器详情卡片：删除"部署软件"占位按钮（批量分发/查看文件站/资产详情均已是真功能）
+html = html.replace("""      <button class="btn btn-secondary" onclick="showToast('软件部署开发中：请先用批量分发发送安装包')">部署软件</button>\n""", "")
 html = html.replace(
     '<div style="font-size:11px;color:var(--text-tertiary);margin-top:10px">'
     '${m.allowDeploy?"✓ 已允许远程部署":"✕ 未允许远程部署"} · '
@@ -142,8 +137,8 @@ html = html.replace(
 html = html.replace("""          <button class="btn btn-secondary" onclick="massFromSelect('dispatch')">分发</button>
           <button class="btn btn-secondary" onclick="massFromSelect('deploy')">部署</button>""", "")
 
-# 11. 导航即将上线标记（批量分发 v0.2 已是真功能，不再标 soon）
-for pid, label in [("deploy", "软件部署"), ("assets", "资产概览")]:
+# 11. 导航即将上线标记（批量分发/资产概览 v0.2 均已真实现，仅剩软件部署）
+for pid, label in [("deploy", "软件部署")]:
     html = html.replace(
         '<button class="nav-item" data-page="%s" title="%s">' % (pid, label),
         '<button class="nav-item soon" data-page="%s" title="%s（后续版本上线）">' % (pid, label))
@@ -340,9 +335,11 @@ checks = {
     "开场演示已删": "开场演示" not in html,
     "发送按钮已加": "onclick=\"sendChatMessage()\">发送" in html,
     "分组管理已删": "groupMenuWrap" not in html,
-    "资产详情已删": "openAssetModal('${m.id}')" not in html,
-    "内存磁盘卡片已删": "m.mem" not in html and "m.disk" not in html,
-    "导航 soon 已标": html.count("nav-item soon") == 2,
+    "资产详情已接真实现": "openAssetModal('${m.id}')" in html,
+    "资产模态已保留": 'id="assetModal"' in html and "assetModalBody" in html,
+    "资产页已实现": 'id="assetBody"' in html and "资产概览功能开发中" not in html,
+    "内存磁盘假数据已删": "m.mem" not in html and "m.disk" not in html,
+    "导航 soon 已标": html.count("nav-item soon") == 1,
     "假窗口按钮已删": "最小化到任务栏" not in html,
     "铃铛监听已删": "bellBtn" not in html,
     "窄窗悬浮监听已删": "btnNarrow" not in html and "btnFloat" not in html and "hideFloatWidget" not in html,

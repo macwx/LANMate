@@ -37,6 +37,16 @@ pub struct ChatMsg {
 pub enum Inbound {
     Chat(ChatMsg),
     Ack { msg_id: String },
+    /// 对端请求本机资产信息；接收端在**同一条连接**上回 AssetReport（替代 Ack）。
+    AssetQuery {
+        query_id: String,
+        /// 发起方节点 ID
+        from: String,
+        /// 发起方显示名（UI 提示用）
+        from_name: String,
+    },
+    /// 资产信息回传（对 AssetQuery 的请求-响应）。
+    AssetReport(crate::assets::AssetReport),
 }
 
 pub fn now_ms() -> u64 {
@@ -136,6 +146,20 @@ pub fn start_on(tx: mpsc::Sender<(SocketAddr, Inbound)>, port: u16) -> Result<Tr
                                             }
                                             let _ = tx.send((addr, msg));
                                         }
+                                        Inbound::AssetQuery { query_id: ref q, .. } => {
+                                            // 同连接回资产报告（采集在响应线程内完成，查询低频可接受）
+                                            let report =
+                                                crate::assets::collect(q.clone());
+                                            if let Ok(rep) =
+                                                serde_json::to_vec(&Inbound::AssetReport(report))
+                                            {
+                                                let _ =
+                                                    stream.write_all(&encode_frame(&rep));
+                                                let _ = stream.flush();
+                                            }
+                                            // 通知 UI：有人查看了本机资产
+                                            let _ = tx.send((addr, msg));
+                                        }
                                         other => {
                                             let _ = tx.send((addr, other));
                                         }
@@ -188,6 +212,30 @@ pub fn send_chat(peer: &PeerInfo, text: &str, from: &str, from_name: &str) -> Re
             _ => Err(LanError::PeerUnreachable("回执不匹配".into())),
         },
         None => Err(LanError::PeerUnreachable("连接被对端关闭，未收到回执".into())),
+    }
+}
+
+/// 请求对端资产信息（请求-响应：对端同连接回 AssetReport）。
+/// 采集需要时间，读超时放宽到 8 秒。
+pub fn query_asset(peer: &PeerInfo, from: &str, from_name: &str) -> Result<crate::assets::AssetReport> {
+    let query_id = format!("aq-{}-{}", now_ms(), std::process::id());
+    let addr = SocketAddr::new(peer.addr, peer.tcp_port);
+    let mut stream = TcpStream::connect_timeout(&addr, Duration::from_secs(3))
+        .map_err(|e| LanError::PeerUnreachable(format!("{addr}: {e}")))?;
+    stream.set_read_timeout(Some(Duration::from_secs(8)))?;
+
+    let payload = serde_json::to_vec(&Inbound::AssetQuery {
+        query_id: query_id.clone(),
+        from: from.into(),
+        from_name: from_name.into(),
+    })?;
+    stream.write_all(&encode_frame(&payload))?;
+    match read_frame(&mut stream)? {
+        Some(buf) => match serde_json::from_slice::<Inbound>(&buf)? {
+            Inbound::AssetReport(r) if r.query_id == query_id => Ok(r),
+            _ => Err(LanError::PeerUnreachable("资产回传不匹配".into())),
+        },
+        None => Err(LanError::PeerUnreachable("连接被对端关闭，未收到资产信息".into())),
     }
 }
 

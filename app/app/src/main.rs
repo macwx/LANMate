@@ -402,6 +402,33 @@ fn set_nickname(state: State<AppState>, nickname: String) -> Result<String, Stri
     Ok(nick.to_string())
 }
 
+// ---------- 资产概览 ----------
+
+/// 本机资产（直读，无网络）。
+#[tauri::command]
+fn get_local_asset() -> lanmate_core::AssetReport {
+    lanmate_core::assets::collect("local".into())
+}
+
+/// 拉取对端资产（TCP 请求-响应；阻塞网络操作放线程池）。
+#[tauri::command]
+async fn query_peer_asset(
+    state: State<'_, AppState>,
+    peer_id: String,
+) -> Result<lanmate_core::AssetReport, String> {
+    let peer = state.discovery.peers.get(&peer_id);
+    let self_peer = state.self_peer.lock().unwrap().clone();
+    drop(state);
+    let res = tauri::async_runtime::spawn_blocking(move || match peer {
+        Some(p) => {
+            transport::query_asset(&p, &self_peer.id, &self_peer.user).map_err(|e| e.to_string())
+        }
+        None => Err("对方已离线".into()),
+    })
+    .await;
+    res.map_err(|e| format!("内部错误：{e}"))?
+}
+
 fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
@@ -421,7 +448,9 @@ fn main() {
             cancel_download,
             img_begin,
             img_chunk,
-            img_finish
+            img_finish,
+            get_local_asset,
+            query_peer_asset
         ])
         // 演示模式：--demo [--page=xxx] 启动参数 → 页面加载后注入（README 截图用）
         // E2E：--e2e-autodispatch=path1|path2 → 注入自动分发任务（无需对话框，供自动化测试）
@@ -466,8 +495,17 @@ fn main() {
                 .name("lanmate-inbox-pump".into())
                 .spawn(move || {
                     for (_addr, inbound) in rx {
-                        if let Inbound::Chat(chat) = inbound {
-                            let _ = handle.emit("chat-inbound", &chat);
+                        match inbound {
+                            Inbound::Chat(chat) => {
+                                let _ = handle.emit("chat-inbound", &chat);
+                            }
+                            Inbound::AssetQuery { from_name, .. } => {
+                                let _ = handle.emit(
+                                    "asset-query-inbound",
+                                    &serde_json::json!({ "from_name": from_name }),
+                                );
+                            }
+                            _ => {}
                         }
                     }
                 })
