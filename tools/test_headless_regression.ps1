@@ -1,0 +1,182 @@
+﻿# LANMate headless full regression (no mouse/keyboard needed - works on locked sessions).
+# Sync strategy: executor writes "E2E:at-xxx" milestone traces; the script waits for each
+# trace then immediately asserts the live window text (no timing races).
+$ErrorActionPreference = "Continue"
+$ROOT  = "C:\Users\46712\WorkBuddy\lanMate"
+$EXE   = "$ROOT\app\target\release\lanmate-app.exe"
+$PROBE = "$ROOT\app\target\release\examples\probe_node.exe"
+$LOG   = "$ROOT\tools\probe.log"
+$CFG   = "$env:APPDATA\lanmate\config.json"
+$script:PASS = @(); $script:FAIL = @()
+function Check($name,$cond){ if($cond){$script:PASS+=$name;Write-Output "[PASS] $name"}else{$script:FAIL+=$name;Write-Output "[FAIL] $name"} }
+function ReadProbeLog { if(Test-Path $LOG){ [System.IO.File]::ReadAllText($LOG, [System.Text.Encoding]::UTF8) } else { "" } }
+function PollLog($pattern,$tries){ for($i=0;$i -lt $tries;$i++){ if((ReadProbeLog) -match $pattern){ return $true }; Start-Sleep -Seconds 2 } return $false }
+
+Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, System.Windows.Forms
+Add-Type @"
+using System;
+using System.Runtime.InteropServices;
+public class HR {
+    [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
+    [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h);
+}
+"@
+[HR]::SetProcessDPIAware() | Out-Null
+$rootEl = [System.Windows.Automation.AutomationElement]::RootElement
+function Get-AppProc { Get-Process lanmate-app -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle -ne 0 } | Select-Object -First 1 }
+function Get-AppWin($hwnd){
+    $cond = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::NativeWindowHandleProperty, [int]$hwnd)
+    $rootEl.FindFirst([System.Windows.Automation.TreeScope]::Children, $cond)
+}
+function WindowText($hwnd){
+    $win = Get-AppWin $hwnd
+    if(-not $win){ return "" }
+    ($win.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition) |
+        ForEach-Object { $_.Current.Name }) -join "`n"
+}
+function Wait-Trace($hwnd,$trace,$secs=90){
+    for($i=0;$i -lt $secs;$i++){
+        if((WindowText $hwnd) -match ("E2E:"+$trace)){ return $true }
+        Start-Sleep -Milliseconds 1000
+    }
+    return $false
+}
+function Assert-At($hwnd,$trace,$pattern,$name){
+    if(Wait-Trace $hwnd $trace){
+        $ok=$false
+        for($i=0;$i -lt 5;$i++){ if((WindowText $hwnd) -match $pattern){$ok=$true;break}; Start-Sleep -Milliseconds 600 }
+        if(-not $ok){ Write-Output ("  window text at {0}: {1}" -f $trace, (((WindowText $hwnd) -split "`n" | Select-Object -First 40) -join " | ")) }
+        Check $name $ok
+    }else{
+        Write-Output "trace MISS: $trace (executor never reached it)"
+        Check $name $false
+    }
+}
+$SHOTS="$ROOT\tools\e2e_shots"
+New-Item -ItemType Directory -Force -Path $SHOTS | Out-Null
+function Shot($name){ powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$ROOT\tools\snap.ps1" -ProcName lanmate-app -OutPath "$SHOTS\$name" 2>&1 | Out-Null }
+
+Get-Process lanmate-app,probe_node -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+Start-Sleep -Seconds 2
+Remove-Item $LOG -ErrorAction SilentlyContinue
+[System.IO.File]::WriteAllText($CFG, '{ "nickname": "E2E-Tester" }', (New-Object System.Text.UTF8Encoding($false)))
+# clear ONLY probe test rows from chat history
+python -c "import sqlite3,os; p=os.path.expandvars(r'%APPDATA%\lanmate\chat_history.db'); con=sqlite3.connect(p) if os.path.exists(p) else None; print('deleted', con.execute('DELETE FROM messages WHERE peer=?',('probe-e2e-node',)).rowcount if con else 0, 'probe rows'); con and con.commit(); con and con.close()"
+
+$dropFile = "$ROOT\tools\e2e_drop_file.txt"
+[System.IO.File]::WriteAllText($dropFile, ("lanmate-e2e-drop-payload-" + ("y"*200) + "`n") * 4000)
+$dispatchFile = "$ROOT\tools\e2e_dispatch_test.txt"
+[System.IO.File]::WriteAllText($dispatchFile, ("lanmate-autopull-payload-" + ("z"*100) + "`n") * 7000)
+$exportDest = "$ROOT\tools\e2e_export_reg.txt"
+Remove-Item $exportDest -Force -ErrorAction SilentlyContinue
+Get-ChildItem "$ROOT\tools\probe_recv" -ErrorAction SilentlyContinue | Remove-Item -Force -ErrorAction SilentlyContinue
+
+Remove-Item Env:LANMATE_NODE_ID -ErrorAction SilentlyContinue
+Start-Process -FilePath $EXE -ArgumentList "--e2e-steps","--e2e-autodispatch=$dispatchFile","--e2e-drop=$dropFile","--e2e-export=$exportDest"
+Start-Sleep -Milliseconds 2500
+$env:PROBE_KEEP_SECS = "900"; $env:PROBE_WAIT_USER = "E2E-Tester"; $env:LANMATE_NODE_ID = "probe-e2e-node"
+Start-Process -FilePath $PROBE
+Remove-Item Env:PROBE_KEEP_SECS -ErrorAction SilentlyContinue
+Remove-Item Env:PROBE_WAIT_USER -ErrorAction SilentlyContinue
+Remove-Item Env:LANMATE_NODE_ID -ErrorAction SilentlyContinue
+
+$h = [IntPtr]::Zero
+for($i=0;$i -lt 30;$i++){
+    Start-Sleep -Seconds 1
+    $proc = Get-AppProc
+    if($proc){ $h = $proc.MainWindowHandle; if($h -ne [IntPtr]::Zero -and $h -ne 0){ break } }
+}
+if($h -eq [IntPtr]::Zero -or $h -eq 0){ Write-Output "FATAL: no app window"; Get-Process probe_node -ErrorAction SilentlyContinue | Stop-Process -Force; exit 1 }
+
+# bind-order self-heal (locked desktops cannot click; probe restart alone re-binds)
+$seen=$false
+for($i=0;$i -lt 8;$i++){ if((WindowText $h) -match "测试-悟空"){$seen=$true;break}; Start-Sleep -Seconds 2 }
+if(-not $seen){
+    Write-Output "probe not seen -> restarting probe (bind-order self-heal)"
+    Get-Process probe_node -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+    Start-Sleep -Seconds 1
+    $env:PROBE_KEEP_SECS = "900"; $env:PROBE_WAIT_USER = "E2E-Tester"; $env:LANMATE_NODE_ID = "probe-e2e-node"
+    Start-Process -FilePath $PROBE
+    Remove-Item Env:PROBE_KEEP_SECS -ErrorAction SilentlyContinue
+    Remove-Item Env:PROBE_WAIT_USER -ErrorAction SilentlyContinue
+    Remove-Item Env:LANMATE_NODE_ID -ErrorAction SilentlyContinue
+    for($i=0;$i -lt 10;$i++){ if((WindowText $h) -match "测试-悟空"){$seen=$true;break}; Start-Sleep -Seconds 2 }
+}
+Check "R1 peer discovery (probe in machine list)" $seen
+
+# ---- dispatch AUTOPULL chain (executor runs it first) ----
+Check "R7b probe auto-receives AUTOPULL" (PollLog "\[pull\] 自动接收完成" 60)
+Check "R7c dispatch file on probe disk" (Test-Path "$ROOT\tools\probe_recv\e2e_dispatch_test.txt")
+Check "R2a probe->app message loopback verified (ACK)" (PollLog "\[3\] TCP 消息已送达并收到回执" 30)
+
+# ---- chat + paste (trace-synced window assertions) ----
+Check "R2b chat msg delivered to probe" (PollLog "hello-lanmate-e2e" 60)
+Assert-At $h "at-paste" "hello-lanmate-e2e" "R2c message bubble renders"
+Assert-At $h "at-paste" "将随消息一起发送" "R4 paste attach bar renders (Ctrl+V path)"
+
+# ---- emoji panel ----
+Assert-At $h "at-emoji" "QQ 经典" "R3 emoji panel opens with QQ pack"
+
+# ---- drag-drop file ----
+Check "R4b drag-drop file delivered (probe got FILE)" (PollLog "FILE\|f-[^|]+\|e2e_drop_file\.txt" 60)
+
+# ---- file station / download / transfers / dispatch / settings ----
+Assert-At $h "at-fs" "1\.png" "R5 file station shows probe shares"
+Assert-At $h "at-download" "传输完成|1\.png" "R6 download completes"
+Assert-At $h "at-transfers" "1\.png" "R9 transfers done list contains 1.png"
+Assert-At $h "at-dispatch" "已送达" "R7d dispatch page shows delivered"
+Assert-At $h "at-settings" "关于" "R8 settings modal renders (about)"
+Shot "v23-headless-final.png"
+
+# ---- v0.4 additions ride the same run ----
+Check "R10 notice broadcast reaches probe" (PollLog "\[notice\] 收到公告（E2E-Tester）" 60)
+Check "R11 quick phrase via real send path" (PollLog "E2E测试短语" 60)
+Check "R12 mass image send reaches probe" (PollLog "IMG\|f-[^|]+\|[^|]+\.png\|\d+" 60)
+$okExp=$false
+for($i=0;$i -lt 40;$i++){
+    if(Test-Path $exportDest){
+        $c=[System.IO.File]::ReadAllText($exportDest, [System.Text.Encoding]::UTF8)
+        if(($c -match "LANMate 聊天记录") -and ($c -match "hello-lanmate-e2e")){ $okExp=$true; break }
+    }
+    Start-Sleep -Seconds 2
+}
+Check "R13 chat export content correct" $okExp
+
+# ---- session preview sanity + executor full run ----
+$text = WindowText $h
+Check "R2d session preview not undefined" (($text -match "E2E测试短语") -and ($text -notmatch "(?m)^undefined\s*$"))
+$okDone=$false
+for($i=0;$i -lt 45;$i++){ if((WindowText $h) -match "E2E:done"){$okDone=$true;break}; Start-Sleep -Seconds 2 }
+$t2 = WindowText $h
+if($t2 -match "E2E:.*ERR"){ Write-Output ("executor trace error: " + (($t2 -split "`n" | Where-Object { $_ -match "E2E:.*ERR" }) -join "; ")) }
+Check "R15 executor full run (trace done, no ERR)" ($okDone -and ($t2 -notmatch "E2E:.*ERR"))
+
+# ---- B1 close-to-tray (PostMessage works on locked desktops) ----
+Get-Process probe_node -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+Start-Sleep -Seconds 1
+if((Get-Process lanmate-app -ErrorAction SilentlyContinue) -ne $null){
+    $sig = @"
+using System;
+using System.Runtime.InteropServices;
+public class PMH { [DllImport("user32.dll")] public static extern bool PostMessageW(IntPtr h, uint m, UIntPtr w, IntPtr l); }
+"@
+    Add-Type -TypeDefinition $sig -ErrorAction SilentlyContinue
+    [PMH]::PostMessageW($h,0x0010,[UIntPtr]::Zero,[IntPtr]::Zero) | Out-Null
+    Start-Sleep -Seconds 2
+    $hidden = -not [HR]::IsWindowVisible($h)
+    $alive = (Get-Process lanmate-app -ErrorAction SilentlyContinue) -ne $null
+    Check "B1 close hides to tray (process alive)" ($hidden -and $alive)
+}else{
+    Check "B1 close hides to tray (process alive)" $false
+}
+
+# teardown
+Get-Process lanmate-app -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+Remove-Item $CFG -ErrorAction SilentlyContinue
+
+$lines = @("===== HEADLESS REGRESSION RESULT =====")
+$lines += $script:PASS | ForEach-Object { "PASS $_" }
+$lines += $script:FAIL | ForEach-Object { "FAIL $_" }
+$lines += ("TOTAL: {0} pass, {1} fail" -f $script:PASS.Count, $script:FAIL.Count)
+$lines | Set-Content "$ROOT\tools\headless_report.txt" -Encoding utf8
+Write-Output ("TOTAL: {0} pass, {1} fail" -f $script:PASS.Count, $script:FAIL.Count)

@@ -28,6 +28,12 @@ pub struct PeerInfo {
     pub tcp_port: u16,
     /// HTTP 文件站端口
     pub http_port: u16,
+    /// 在线状态：online / busy(忙碌) / away(离开)；旧版本广播无此字段 → None
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub status: Option<String>,
+    /// 个性签名（一句短语）；旧版本广播无此字段 → None
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub signature: Option<String>,
 }
 
 impl PeerInfo {
@@ -101,7 +107,21 @@ mod tests {
             addr: IpAddr::V4(Ipv4Addr::new(192, 168, 1, 10)),
             tcp_port: crate::TCP_PORT,
             http_port: crate::HTTP_PORT,
+            status: None,
+            signature: None,
         }
+    }
+
+    /// 旧版本（无 status/signature 字段）的广播报文必须能被新版解析（向后兼容）。
+    #[test]
+    fn legacy_announce_without_status_parses() {
+        let p = peer("legacy");
+        let mut v = serde_json::to_value(&p).unwrap();
+        v.as_object_mut().unwrap().remove("status");
+        v.as_object_mut().unwrap().remove("signature");
+        let back: PeerInfo = serde_json::from_value(v).expect("旧版报文应可解析");
+        assert_eq!(back.status, None);
+        assert_eq!(back.signature, None);
     }
 
     #[test]

@@ -88,6 +88,8 @@ pub fn self_info(user: Option<String>) -> PeerInfo {
         addr: "0.0.0.0".parse().unwrap(),
         tcp_port: crate::TCP_PORT,
         http_port: crate::HTTP_PORT,
+        status: Some("online".into()),
+        signature: None,
     }
 }
 

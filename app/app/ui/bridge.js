@@ -160,6 +160,10 @@
             await new Promise(r=>setTimeout(r,1000));
           }
         }
+        /* 测试画布（paste/lightbox/群发图片共用） */
+        const cv=document.createElement("canvas");cv.width=cv.height=160;
+        const g=cv.getContext("2d");g.fillStyle="#4f7cff";g.fillRect(0,0,160,160);
+        g.fillStyle="#fff";g.font="bold 24px sans-serif";g.fillText("E2E",58,88);
         /* chat：打开会话、填输入框、发送（与用户操作同路径） */
         openChatWith(t.id);
         await new Promise(r=>setTimeout(r,600));
@@ -167,16 +171,30 @@
         sendChatMessage();
         __e2eTrace("chat-sent");
         await new Promise(r=>setTimeout(r,3000));
+        /* paste-attach：msg 模式挂附件条（与 Ctrl+V 粘贴同一处理函数 attachPendingImg） */
+        try{
+          const blobP=await new Promise(r=>cv.toBlob(r,"image/png"));
+          attachPendingImg(new File([blobP],"e2e-paste.png",{type:"image/png"}));
+          __e2eTrace("at-paste");
+        }catch(e){__e2eTrace("paste-ERR:"+String(e&&e.message||e).slice(0,60))}
+        await new Promise(r=>setTimeout(r,2500));
+        removePendingImg();
         /* drag-drop：与资源管理器拖放完全相同的处理函数（会话已选中） */
         if(window.__E2E_DROP__){
           await window.__handleDroppedFiles([window.__E2E_DROP__]);
           __e2eTrace("drop-handled");
           await new Promise(r=>setTimeout(r,3000));
         }
-        /* lightbox：图片放大模态（真实产品函数，数据 URL 独立于网络） */
-        const cv=document.createElement("canvas");cv.width=cv.height=160;
-        const g=cv.getContext("2d");g.fillStyle="#4f7cff";g.fillRect(0,0,160,160);
-        g.fillStyle="#fff";g.font="bold 24px sans-serif";g.fillText("E2E",58,88);
+        /* emoji 面板：真函数直调（切到 QQ 经典包；epTab/epPack 为闭包变量） */
+        try{
+          epTab="pack";epPack=Object.keys(PACKS).includes("qq")?"qq":(Object.keys(PACKS)[0]||null);
+          toggleEmojiPanel();
+          __e2eTrace("at-emoji");
+        }catch(e){__e2eTrace("emoji-ERR:"+String(e&&e.message||e).slice(0,60))}
+        await new Promise(r=>setTimeout(r,6000));
+        toggleEmojiPanel();
+        await new Promise(r=>setTimeout(r,500));
+        /* lightbox：图片放大模态（真实产品函数，画布已在上方创建） */
         openLightbox(cv.toDataURL(),"lightbox-e2e.png",null,null);
         await new Promise(r=>setTimeout(r,6000));
         closeLightbox();
@@ -187,17 +205,66 @@
         await renderSharerList();
         const idx=sharerPeers.findIndex(x=>x.id===t.id);
         if(idx>=0){state.activeSharer=idx;renderSharerList();await renderFsBrowser();}
-        await new Promise(r=>setTimeout(r,3000));
+        __e2eTrace("at-fs");
+        await new Promise(r=>setTimeout(r,4000));
         /* download：点下载卡片同路径 */
         startDownload(t.id,"probe-1.png","1.png");
-        await new Promise(r=>setTimeout(r,3500));
+        __e2eTrace("at-download");
+        await new Promise(r=>setTimeout(r,4000));
         showPage("transfers");
-        await new Promise(r=>setTimeout(r,3000));
+        state.transferTab="done";renderTransfers();   /* 无头回归：直接渲染已完成页签 */
+        __e2eTrace("at-transfers");
+        await new Promise(r=>setTimeout(r,4000));
         showPage("dispatch");
-        await new Promise(r=>setTimeout(r,3000));
+        __e2eTrace("at-dispatch");
+        await new Promise(r=>setTimeout(r,4000));
         openModal("settingsModal");
-        await new Promise(r=>setTimeout(r,3500));
+        __e2eTrace("at-settings");
+        await new Promise(r=>setTimeout(r,4000));
         closeModal("settingsModal");
+        /* ---- v0.4：状态签名持久化 ---- */
+        try{
+          await invoke("set_status",{status:"busy",signature:"E2E签名测试"});
+          const si=await invoke("get_self_info");
+          __e2eTrace(si&&si.signature==="E2E签名测试"?"v4-status-ok":"v4-status-FAIL");
+        }catch(e){__e2eTrace("v4-status-ERR:"+String(e&&e.message||e).slice(0,60))}
+        await new Promise(r=>setTimeout(r,800));
+        /* ---- v0.4：快捷短语（保存 + 按真实发送路径发出一条） ---- */
+        try{
+          await invoke("set_quick_phrases",{list:["收到","E2E测试短语"]});
+          openChatWith(t.id);
+          await new Promise(r=>setTimeout(r,600));
+          const inp2=$("#chatInput");if(inp2)inp2.value="E2E测试短语";
+          sendChatMessage();
+          __e2eTrace("v4-phrase-sent");
+        }catch(e){__e2eTrace("v4-phrase-ERR:"+String(e&&e.message||e).slice(0,60))}
+        await new Promise(r=>setTimeout(r,2500));
+        /* ---- v0.4：公告广播（模态文本框 + 真实 sendNotice 路径，发给全部在线） ---- */
+        try{
+          const ta=document.getElementById("noticeText");if(ta)ta.value="E2E 公告广播测试";
+          await window.sendNotice();
+          __e2eTrace("v4-notice-sent");
+        }catch(e){__e2eTrace("v4-notice-ERR:"+String(e&&e.message||e).slice(0,60))}
+        await new Promise(r=>setTimeout(r,2000));
+        /* ---- v0.4：群发图片（勾选 probe，复用 IMG 分片管线） ---- */
+        try{
+          state.chatTab="mass";
+          state.massSelected.add(t.id);
+          const blob2=await new Promise(r=>cv.toBlob(r,"image/png"));
+          attachPendingImg(new File([blob2],"e2e-mass.png",{type:"image/png"}));
+          sendChatMessage();
+          __e2eTrace("v4-massimg-sent");
+        }catch(e){__e2eTrace("v4-massimg-ERR:"+String(e&&e.message||e).slice(0,60))}
+        await new Promise(r=>setTimeout(r,3500));
+        state.chatTab="msg";state.massSelected.clear();removePendingImg();renderChat();
+        /* ---- v0.4：聊天导出（仅显式注入路径时执行，避免无对话框环境挂起） ---- */
+        if(window.__E2E_EXPORT__){
+          try{
+            await window.exportChat(window.__E2E_EXPORT__);
+            __e2eTrace("v4-export-done");
+          }catch(e){__e2eTrace("v4-export-ERR:"+String(e&&e.message||e).slice(0,60))}
+          await new Promise(r=>setTimeout(r,800));
+        }
         window.__E2E_DONE__=true;
         __e2eTrace("done");
       }catch(e){__e2eTrace("ERR:"+(e&&e.message||e).slice(0,80))}
@@ -236,6 +303,7 @@
         group:"局域网",online:true,
         os:p.os?p.os.charAt(0).toUpperCase()+p.os.slice(1):"Windows",
         version:p.version||"—",mem:"—",disk:"—",
+        status:p.status||"online",sig:p.signature||"",
         allowDeploy:false,share:true,unread:0}));
       for(let i=SESSIONS.length-1;i>=0;i--){
         const s=SESSIONS[i];
@@ -307,9 +375,13 @@
     const img=pendingImg;
     if(!text&&!img)return;
     if(state.chatTab==="mass"){
-      if(img){showToast("群发暂不支持图片，请切回消息页签单独发送");return}
       const ids=[...state.massSelected];
       if(!ids.length){showToast("请先在左侧勾选收件人");return}
+      if(img){
+        input.value="";pendingImg=null;renderImgAttach();
+        massImageSend(img.file,img.name,ids);
+        return;
+      }
       input.value="";
       let mass=SESSIONS.find(s=>s.mass);
       if(!mass){mass={id:"__mass__",peer:"__mass__",unread:0,pinned:false,mass:true,messages:[]};SESSIONS.push(mass)}
@@ -375,6 +447,119 @@
     }
   });
 
+  /* ---- 2.6 公告广播：收（置顶横幅）与发（全在线机器） ---- */
+  const NOTICES=[];
+  window.renderNoticeBar=function(){
+    const bar=document.getElementById("noticeBar");if(!bar)return;
+    const n=NOTICES[0];
+    if(!n){bar.style.display="none";bar.innerHTML="";return}
+    bar.style.display="";
+    bar.innerHTML='<div style="margin-bottom:12px;padding:8px 14px;background:var(--brand-100);border:1px solid var(--brand-500);border-radius:10px;font-size:13px;display:flex;align-items:center;gap:8px">'
+      +'📢 <b>'+esc(n.from_name)+'</b> 发布公告：'+esc(n.text)
+      +' <span style="opacity:.55;font-size:12px">'+esc(n.time||"")+'</span>'
+      +'<button class="btn btn-text btn-sm" style="margin-left:auto" onclick="dismissNotice()">关闭</button></div>';
+  };
+  window.dismissNotice=function(){NOTICES.shift();renderNoticeBar()};
+  listen("notice-inbound",ev=>{
+    const n=ev.payload||{};
+    NOTICES.unshift({from_name:n.from_name||"对方",text:n.text||"",time:nowTime()});
+    if(NOTICES.length>5)NOTICES.length=5;
+    renderNoticeBar();
+    showBanner((n.from_name||"对方")+" 发布了公告",(n.text||"").slice(0,60),"brand");
+  });
+  window.openNoticeModal=function(){
+    openModal("noticeModal");
+    const ta=document.getElementById("noticeText");if(ta)ta.value="";
+  };
+  window.sendNotice=async function(){
+    const ta=document.getElementById("noticeText");
+    const text=((ta&&ta.value)||"").trim();
+    if(!text){showToast("公告内容不能为空");return}
+    const ids=MACHINES.filter(m=>m.online).map(m=>m.id);
+    if(!ids.length){showToast("当前没有在线机器，公告未发送");return}
+    closeModal("noticeModal");
+    if(ta)ta.value="";
+    let ok=0;
+    for(const id of ids){await new Promise(r=>setTimeout(r,80));
+      const r=await invoke("send_notice",{peerId:id,text}).catch(()=>null);
+      if(r&&r.ok)ok++;
+    }
+    showToast("公告已发送给 "+ok+" / "+ids.length+" 台在线机器");
+  };
+
+  /* ---- 2.7 快捷短语（配置持久化，输入区下拉插入） ---- */
+  window.__QUICK_PHRASES__=[];
+  try{window.__QUICK_PHRASES__=await invoke("get_quick_phrases")}catch(e){}
+  function renderQuickMenu(){
+    const menu=$("#quickMenu");if(!menu)return;
+    menu.innerHTML=window.__QUICK_PHRASES__.map(p=>
+      '<button style="text-align:left;padding:6px 10px;font-size:13px" onclick="insertQuickPhrase(this.dataset.p)" data-p="'+esc(p)+'">'+esc(p)+'</button>'
+    ).join("")
+    +'<div style="height:1px;background:var(--border-default);margin:4px 0"></div>'
+    +'<button style="text-align:left;padding:6px 10px;font-size:12px;color:var(--text-secondary)" onclick="openQuickModal()">⚙ 管理短语…</button>';
+  }
+  window.toggleQuickMenu=function(ev){renderQuickMenu();toggleDropdown(ev,'quickMenuWrap')};
+  window.insertQuickPhrase=function(t){
+    const input=$("#chatInput");
+    if(input){const pos=input.selectionStart||input.value.length;input.setRangeText(t,pos,pos,"end");input.focus()}
+    closeDropdowns();
+  };
+  window.openQuickModal=function(){closeDropdowns();renderQuickModal();openModal("quickModal")};
+  window.renderQuickModal=function(){
+    const box=document.getElementById("qmList");if(!box)return;
+    box.innerHTML=window.__QUICK_PHRASES__.length?window.__QUICK_PHRASES__.map(p=>
+      '<div style="display:flex;align-items:center;gap:8px;border:1px solid var(--border-default);border-radius:8px;padding:5px 10px">'
+      +'<span style="flex:1">'+esc(p)+'</span>'
+      +'<button class="btn btn-text btn-sm" data-v="'+esc(p)+'" onclick="qmRemove(this)">删除</button></div>'
+    ).join(""):'<div style="font-size:12px;color:var(--text-tertiary)">暂无短语，在下方添加</div>';
+  };
+  async function savePhrases(list){
+    try{
+      await invoke("set_quick_phrases",{list});
+      window.__QUICK_PHRASES__=list;
+      renderQuickModal();
+    }catch(e){showToast("保存短语失败："+e)}
+  }
+  window.qmAdd=async function(){
+    const inp=document.getElementById("qmInput");
+    const v=((inp&&inp.value)||"").trim();
+    if(!v){showToast("短语不能为空");return}
+    if(window.__QUICK_PHRASES__.includes(v)){showToast("短语已存在");return}
+    if(inp)inp.value="";
+    await savePhrases(window.__QUICK_PHRASES__.concat([v]));
+  };
+  window.qmRemove=async function(btn){await savePhrases(window.__QUICK_PHRASES__.filter(x=>x!==btn.dataset.v))};
+
+  /* ---- 2.8 聊天记录导出（e2e 显式 dest 直写；UI 走保存对话框） ---- */
+  window.exportChat=async function(destOverride){
+    const s=activeSessionObj();
+    if(!s||s.mass){showToast("请先选择一个要导出的会话");return}
+    const m=M(s.peer)||{};
+    const lines=["LANMate 聊天记录 · "+(m.name||s.peer),
+      "导出时间："+new Date().toLocaleString(),
+      "".padEnd(40,"-")];
+    s.messages.forEach(msg=>{
+      const who=msg.from==="me"?"我":(msg.from==="sys"?"系统":(m.name||"对方"));
+      let t=msg.text||"";
+      if(msg.type==="file")t="[文件] "+((msg.file&&msg.file.name)||"");
+      if(msg.type==="image")t="[图片] "+((msg.file&&msg.file.name)||"");
+      lines.push("["+msg.time+"] "+who+": "+t);
+    });
+    const content=lines.join("\r\n");
+    let dest=destOverride;
+    if(!dest){
+      try{
+        dest=await dlg.save({defaultPath:"LANMate-"+(m.name||s.peer)+"-"+Date.now()+".txt",
+          filters:[{name:"文本文件",extensions:["txt"]}]});
+      }catch(e){showToast("调起保存对话框失败："+e);return}
+      if(!dest)return;
+    }
+    try{
+      const p=await invoke("export_chat_text",{dest,content});
+      showToast("聊天记录已导出："+p);
+    }catch(e){showToast("导出失败："+e)}
+  };
+
   /* ---- 2.5 拖拽文件到聊天窗直接发送（Rust DragDrop 事件 → 同 FILE| 协议） ---- */
   listen("drag-drop-file",ev=>{
     const paths=(ev.payload&&ev.payload.paths)||[];
@@ -385,9 +570,18 @@
     if(!s){showToast("请先在左侧选择一个会话，再拖入文件发送");return}
     const m=M(s.peer);
     if(!m||!m.online){showToast("对方已离线，无法发送文件");return}
-    let sent=0;
+    let sent=0,zipped=0;
     for(const p of paths){
-      const r=await invoke("offer_add",{path:p}).catch(e=>{showToast("共享失败："+e);return null});
+      /* 文件夹拖入：先打包为 zip，再走既有文件协议（接收端拿到 zip 自行解压） */
+      let realPath=p,note="";
+      const kind=await invoke("path_kind",{path:p}).catch(()=>"file");
+      if(kind==="dir"){
+        const z=await invoke("zip_folder",{path:p}).catch(e=>{showToast("压缩文件夹失败："+e);return null});
+        if(!z)continue;
+        realPath=z.path;zipped++;
+        note="（已打包为 "+z.name+"）";
+      }
+      const r=await invoke("offer_add",{path:realPath}).catch(e=>{showToast("共享失败："+e);return null});
       if(!r)continue;
       sent++;
       s.messages.push({from:"me",type:"file",time:nowTime(),
@@ -401,7 +595,7 @@
     }
     if(sent){
       renderChatRight();
-      showToast("已发送 "+sent+" 个文件（对方聊天窗可直接下载）");
+      showToast("已发送 "+sent+" 个文件"+(zipped?"（含 "+zipped+" 个文件夹打包）":"")+"（对方聊天窗可直接下载）");
     }
   };
 
@@ -422,14 +616,33 @@
     pendingImg=null;renderImgAttach();
   };
   function attachPendingImg(f){
-    const s=(state.chatTab==="msg")?activeSessionObj():null;
-    if(!s){showToast("请先选择一个会话再粘贴图片");return}
+    if(state.chatTab!=="mass"){
+      const s=activeSessionObj();
+      if(!s){showToast("请先选择一个会话再粘贴图片");return}
+    }
     if(pendingImg&&pendingImg.url)URL.revokeObjectURL(pendingImg.url);
     const ts=new Date();const pad=n=>String(n).padStart(2,"0");
     pendingImg={file:f,url:URL.createObjectURL(f),
       name:"截图 "+ts.getFullYear()+"-"+pad(ts.getMonth()+1)+"-"+pad(ts.getDate())+" "+pad(ts.getHours())+pad(ts.getMinutes())+pad(ts.getSeconds())+".png"};
     renderImgAttach();
     const input=$("#chatInput");if(input)input.focus();
+  }
+  /* 图片分片上传 → 本机共享（fid 供任意对端经文件站拉取）；单发/群发共用 */
+  async function buildImageOffer(file, displayName){
+    const ts=new Date();
+    const pad=n=>String(n).padStart(2,"0");
+    const name=displayName||("截图 "+ts.getFullYear()+"-"+pad(ts.getMonth()+1)+"-"+pad(ts.getDate())+" "+pad(ts.getHours())+pad(ts.getMinutes())+pad(ts.getSeconds())+".png");
+    const sid=await invoke("img_begin",{name});
+    const buf=new Uint8Array(await file.arrayBuffer());
+    const CHUNK=300*1024;
+    for(let off=0;off<buf.length;off+=CHUNK){
+      let bin="";
+      const end=Math.min(off+CHUNK,buf.length);
+      for(let i=off;i<end;i+=0x8000)
+        bin+=String.fromCharCode.apply(null,buf.subarray(i,Math.min(i+0x8000,end)));
+      await invoke("img_chunk",{sid,b64:btoa(bin)});
+    }
+    return invoke("img_finish",{sid});
   }
   async function pasteImageSend(file, displayName){
     const s=(state.chatTab==="msg")?activeSessionObj():null;
@@ -438,20 +651,7 @@
     if(!m||!m.online){showToast("对方已离线，无法发送图片");return}
     showToast("正在发送图片…");
     try{
-      const ts=new Date();
-      const pad=n=>String(n).padStart(2,"0");
-      const name=displayName||("截图 "+ts.getFullYear()+"-"+pad(ts.getMonth()+1)+"-"+pad(ts.getDate())+" "+pad(ts.getHours())+pad(ts.getMinutes())+pad(ts.getSeconds())+".png");
-      const sid=await invoke("img_begin",{name});
-      const buf=new Uint8Array(await file.arrayBuffer());
-      const CHUNK=300*1024;
-      for(let off=0;off<buf.length;off+=CHUNK){
-        let bin="";
-        const end=Math.min(off+CHUNK,buf.length);
-        for(let i=off;i<end;i+=0x8000)
-          bin+=String.fromCharCode.apply(null,buf.subarray(i,Math.min(i+0x8000,end)));
-        await invoke("img_chunk",{sid,b64:btoa(bin)});
-      }
-      const offer=await invoke("img_finish",{sid});
+      const offer=await buildImageOffer(file,displayName);
       s.messages.push({from:"me",type:"image",time:nowTime(),
         file:{img:true,name:offer.name,size:fmtSize(offer.size),fid:offer.id,dir:"out",state:"shared",peerId:s.peer}});
       renderChatRight();
@@ -462,6 +662,33 @@
         }
       }).catch(()=>{});
     }catch(e){showToast("图片发送失败："+e)}
+  }
+  /* 群发图片：共享一次，逐台发 IMG| 通知（对端各自经文件站拉取预览/下载） */
+  async function massImageSend(file, displayName, ids){
+    if(window.__e2eTrace)__e2eTrace("massimg-enter");
+    showToast("正在群发图片（"+ids.length+" 台）…");
+    try{
+      const offer=await buildImageOffer(file,displayName);
+      if(window.__e2eTrace)__e2eTrace("massimg-offer:"+String(offer.id).slice(0,12)+"/n"+ids.length);
+      let mass=SESSIONS.find(s=>s.mass);
+      if(!mass){mass={id:"__mass__",peer:"__mass__",unread:0,pinned:false,mass:true,messages:[]};SESSIONS.push(mass)}
+      mass.messages.push({from:"me",type:"mass",text:"[图片] "+offer.name,time:nowTime(),massCount:ids.length});
+      renderChatRight();
+      let ok=0;
+      for(const id of ids){
+        const r=await invoke("send_chat",{peerId:id,text:"IMG|"+offer.id+"|"+offer.name+"|"+offer.size}).catch(()=>null);
+        if(r&&r.ok)ok++;
+        else{
+          if(window.__e2eTrace)__e2eTrace("massimg-sendfail:"+((r&&r.error)||"null-invoke").slice(0,40)+"->"+id.slice(0,12));
+          showToast("发往 "+((M(id)||{name:id}).name)+" 失败："+((r&&r.error)||"发送失败"));
+        }
+      }
+      if(window.__e2eTrace)__e2eTrace("massimg-done:"+ok);
+      showToast("图片已群发："+ok+" / "+ids.length+" 台成功");
+    }catch(e){
+      if(window.__e2eTrace)__e2eTrace("massimg-EX:"+String(e&&e.message||e).slice(0,60));
+      showToast("群发图片失败："+e);
+    }
   }
   document.addEventListener("paste",ev=>{
     const items=ev.clipboardData&&ev.clipboardData.items;
@@ -992,6 +1219,24 @@
       await invoke("set_nickname",{nickname:v});
       if(selfInfo)selfInfo.user=v;
       showToast("昵称已保存为「"+v+"」（重启应用后其他人可见）");
+    }catch(e){showToast("保存失败："+e)}
+  };
+  /* 设置：在线状态 / 个性签名（广播载荷重启后对其他人生效） */
+  try{
+    const st=document.getElementById("setStatus");
+    const sg=document.getElementById("setSignature");
+    if(st&&selfInfo&&selfInfo.status)st.value=selfInfo.status;
+    if(sg&&selfInfo&&selfInfo.signature)sg.value=selfInfo.signature;
+  }catch(e){}
+  window.saveProfile=async function(){
+    const st=document.getElementById("setStatus");
+    const sg=document.getElementById("setSignature");
+    const status=(st&&st.value)||"online";
+    const signature=((sg&&sg.value)||"").trim();
+    try{
+      await invoke("set_status",{status,signature});
+      if(selfInfo){selfInfo.status=status;selfInfo.signature=signature||null}
+      showToast("身份信息已保存（重启应用后对其他人生效）");
     }catch(e){showToast("保存失败："+e)}
   };
 

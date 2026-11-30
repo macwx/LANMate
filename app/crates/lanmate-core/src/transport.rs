@@ -47,6 +47,13 @@ pub enum Inbound {
     },
     /// 资产信息回传（对 AssetQuery 的请求-响应）。
     AssetReport(crate::assets::AssetReport),
+    /// 全网公告（fire-and-forget，无需回执；旧版本客户端解析不了此变体时会静默忽略）。
+    Notice {
+        from: String,
+        from_name: String,
+        text: String,
+        ts: u64,
+    },
 }
 
 pub fn now_ms() -> u64 {
@@ -215,6 +222,24 @@ pub fn send_chat(peer: &PeerInfo, text: &str, from: &str, from_name: &str) -> Re
     }
 }
 
+/// 发送全网公告（fire-and-forget：写入帧即成功，不等待回执；对端离线返回错误）。
+pub fn send_notice(peer: &PeerInfo, text: &str, from: &str, from_name: &str) -> Result<()> {
+    let msg = Inbound::Notice {
+        from: from.into(),
+        from_name: from_name.into(),
+        text: text.into(),
+        ts: now_ms(),
+    };
+    let addr = SocketAddr::new(peer.addr, peer.tcp_port);
+    let mut stream = TcpStream::connect_timeout(&addr, Duration::from_secs(3))
+        .map_err(|e| LanError::PeerUnreachable(format!("{addr}: {e}")))?;
+    let payload = serde_json::to_vec(&msg)?;
+    stream.write_all(&encode_frame(&payload))?;
+    let _ = stream.flush();
+    let _ = stream.shutdown(std::net::Shutdown::Both);
+    Ok(())
+}
+
 /// 请求对端资产信息（请求-响应：对端同连接回 AssetReport）。
 /// 采集需要时间，读超时放宽到 8 秒。
 pub fn query_asset(peer: &PeerInfo, from: &str, from_name: &str) -> Result<crate::assets::AssetReport> {
@@ -278,6 +303,8 @@ mod tests {
             addr: "127.0.0.1".parse().unwrap(),
             tcp_port: TCP_PORT,
             http_port: HTTP_PORT,
+            status: None,
+            signature: None,
         };
 
         let receiver = std::thread::spawn(move || {

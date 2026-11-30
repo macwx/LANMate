@@ -483,12 +483,14 @@ svg.ic-s{width:16px;height:16px}
     <!-- 内容区 -->
     <div class="content">
       <div class="banner-slot" id="bannerSlot"></div>
+      <div id="noticeBar" style="display:none"></div>
 
       <!-- 1. 机器列表 -->
       <section class="page active" id="page-machines">
         <div class="page-head">
           <h2>机器列表</h2>
           <div class="head-actions">
+            <button class="btn btn-secondary" onclick="openNoticeModal()">📢 发公告</button>
             <button class="btn btn-secondary" id="scanBtn">开始扫描网段</button>
             <div class="dropdown" id="groupMenuWrap">
               <button class="btn btn-secondary" onclick="toggleDropdown(event,'groupMenuWrap')">分组管理 ▾</button>
@@ -534,6 +536,10 @@ svg.ic-s{width:16px;height:16px}
               <div class="chat-tools">
                 <button class="emoji-btn" onclick="showToast('原型演示：选择文件（拖拽到输入区也可发送）')">📎 文件</button>
                 <button class="emoji-btn" onclick="showToast('原型演示：表情选择面板')">😀 表情</button>
+                <div class="dropdown" id="quickMenuWrap" style="margin-left:2px">
+                  <button class="emoji-btn" onclick="toggleDropdown(event,'quickMenuWrap')">⚡ 短语 ▾</button>
+                  <div class="dropdown-menu" id="quickMenu" style="left:0;right:auto;min-width:200px"></div>
+                </div>
               </div>
               <textarea id="chatInput" rows="2" placeholder="输入消息，Enter 发送，Shift+Enter 换行"></textarea>
             </div>
@@ -628,6 +634,36 @@ svg.ic-s{width:16px;height:16px}
   </div>
 
   <!-- 设置模态 -->
+  <!-- 公告广播模态（内容发送逻辑由 bridge.js 提供） -->
+  <div class="modal-mask" id="noticeModal">
+    <div class="modal" style="width:520px;height:auto;max-height:70%">
+      <div class="modal-head">📢 发布全网公告<button class="icon-btn" style="margin-left:auto" onclick="closeModal('noticeModal')"><svg class="ic ic-s"><use href="#ic-x"/></svg></button></div>
+      <div style="padding:16px 20px;display:flex;flex-direction:column;gap:10px">
+        <textarea id="noticeText" rows="4" style="width:100%;border:1px solid var(--border-default);border-radius:8px;padding:8px 10px;font-size:13px;font-family:var(--font);resize:none;outline:none" placeholder="输入公告内容，将发送给当前全部在线机器（上线后不补发）"></textarea>
+        <div style="display:flex;align-items:center;gap:8px">
+          <span style="font-size:12px;color:var(--text-tertiary)">公告以置顶横幅展示在对方窗口顶部</span>
+          <span style="flex:1"></span>
+          <button class="btn btn-secondary btn-sm" onclick="closeModal('noticeModal')">取消</button>
+          <button class="btn btn-primary btn-sm" onclick="sendNotice()">发送公告</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 快捷短语管理模态（列表由 bridge.js 渲染） -->
+  <div class="modal-mask" id="quickModal">
+    <div class="modal" style="width:460px;height:auto;max-height:70%">
+      <div class="modal-head">⚡ 管理快捷短语<button class="icon-btn" style="margin-left:auto" onclick="closeModal('quickModal')"><svg class="ic ic-s"><use href="#ic-x"/></svg></button></div>
+      <div style="padding:16px 20px;display:flex;flex-direction:column;gap:10px">
+        <div id="qmList" style="display:flex;flex-direction:column;gap:6px;max-height:260px;overflow:auto"></div>
+        <div style="display:flex;gap:8px">
+          <input class="select" id="qmInput" style="flex:1" maxlength="30" placeholder="输入新短语（回车添加）" onkeydown="if(event.key==='Enter')qmAdd()">
+          <button class="btn btn-secondary btn-sm" onclick="qmAdd()">添加</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <div class="modal-mask" id="settingsModal">
     <div class="modal">
       <div class="modal-head">设置<button class="icon-btn" style="margin-left:auto" onclick="closeModal('settingsModal')"><svg class="ic ic-s"><use href="#ic-x"/></svg></button></div>
@@ -646,6 +682,16 @@ svg.ic-s{width:16px;height:16px}
               <div class="s-ico"><svg class="ic ic-s"><use href="#ic-user"/></svg></div>
               <div class="s-main"><div class="s-name">昵称</div><div class="s-desc">其他人看到的名称，必填</div></div>
               <div class="s-ctrl"><input class="select" style="width:180px" value="大橘"></div>
+            </div>
+            <div class="set-row">
+              <div class="s-ico"><svg class="ic ic-s"><use href="#ic-minus"/></svg></div>
+              <div class="s-main"><div class="s-name">在线状态</div><div class="s-desc">显示给其他人的状态（重启应用后生效）</div></div>
+              <div class="s-ctrl"><select class="select" id="setStatus" style="width:180px"><option value="online">在线</option><option value="busy">忙碌</option><option value="away">离开</option></select></div>
+            </div>
+            <div class="set-row">
+              <div class="s-ico"><svg class="ic ic-s"><use href="#ic-user"/></svg></div>
+              <div class="s-main"><div class="s-name">个性签名</div><div class="s-desc">显示在机器列表与聊天窗口（重启应用后生效）</div></div>
+              <div class="s-ctrl" style="display:flex;gap:6px"><input class="select" id="setSignature" style="width:180px" maxlength="30" placeholder="如：外出吃饭，12:00 回来"><button class="btn btn-secondary btn-sm" onclick="showToast('原型演示：保存状态与签名')">保存</button></div>
             </div>
             <div class="set-row">
               <div class="s-ico"><svg class="ic ic-s"><use href="#ic-folder"/></svg></div>
@@ -1069,10 +1115,12 @@ function machineItemEl(m,groupKey){
   el.className="machine-item"+(m.online?"":" offline")+(state.selectedMachine===m.id?" selected":"")+(state.checked.has(m.id)?" checking":"");
   el.dataset.id=m.id;
   const sub=m.online?`${m.ip} · ${m.host}`:`离线 · 最近活跃 ${m.host}`;
+  const stTxt={busy:"忙碌",away:"离开"}[m.status]||"";
+  const sigTxt=m.sig?` · <span title="${esc(m.sig)}">${esc(m.sig)}</span>`:"";
   el.innerHTML=`
     <input type="checkbox" class="m-check" ${state.checked.has(m.id)?"checked":""}>
     <div class="avatar ${m.online?"":"off"}" style="background:${avColor(m.name)}">${esc(m.name.replace(/^[^-]*-/,"").charAt(0))}</div>
-    <div style="min-width:0"><div class="m-name">${esc(m.name)}</div><div class="m-sub"><span class="mono">${m.online?m.ip:"—"}</span> · ${esc(m.host)}</div></div>
+    <div style="min-width:0"><div class="m-name">${esc(m.name)}${stTxt?` <span class="tag warn" style="height:16px;padding:0 4px;font-size:10px;line-height:16px">${stTxt}</span>`:""}</div><div class="m-sub"><span class="mono">${m.online?m.ip:"—"}</span> · ${esc(m.host)}${sigTxt}</div></div>
     <div class="m-right">
       <div class="m-ops">
         <button class="icon-btn" title="发消息" data-op="chat">💬</button>
@@ -1288,7 +1336,7 @@ function renderChatRight(){
     head.innerHTML=`<div class="avatar" style="background:var(--brand-500)">📢</div>
       <div><div class="ch-name">群发</div><div class="ch-sub">已选 <b>${state.massSelected.size}</b> 台 · <button class="btn btn-text" style="height:20px;font-size:12px" onclick="showToast('原型演示：展开收件人列表')">展开收件人列表 ▾</button></div></div>`;
     const mass=SESSIONS.find(s=>s.mass);
-    stream.innerHTML=mass.messages.map(m=>massBubbleHTML(m)).join("")||'<div class="empty-state">还没有群发记录</div>';
+    stream.innerHTML=(mass?mass.messages:[]).map(m=>massBubbleHTML(m)).join("")||'<div class="empty-state">还没有群发记录</div>';
   }else{
     const s=activeSessionObj();
     if(!s){stream.innerHTML="";return}
@@ -1300,9 +1348,11 @@ function renderChatRight(){
       return;
     }
     const m=M(s.peer);
+    const sig=m.sig?` · <span title="${esc(m.sig)}">${esc(m.sig)}</span>`:"";
     head.innerHTML=`<div class="avatar" style="background:${avColor(m.name)}">${esc(m.name.charAt(0))}</div>
-      <div><div class="ch-name">${esc(m.name)}</div><div class="ch-sub"><span class="dot ${m.online?"on":"off"}"></span>${m.online?"在线":"离线"} · <span class="mono">${m.ip}</span></div></div>
-      <button class="btn btn-secondary btn-sm" style="margin-left:auto" onclick='sendFileTo(M("${m.id}"))'>📎 传文件</button>`;
+      <div><div class="ch-name">${esc(m.name)}${{busy:" <span class='tag warn' style='height:16px;padding:0 4px;font-size:10px;line-height:16px'>忙碌</span>",away:" <span class='tag warn' style='height:16px;padding:0 4px;font-size:10px;line-height:16px'>离开</span>"}[m.status]||""}</div><div class="ch-sub"><span class="dot ${m.online?"on":"off"}"></span>${m.online?"在线":"离线"}${sig} · <span class="mono">${m.ip}</span></div></div>
+      <button class="btn btn-secondary btn-sm" style="margin-left:auto" onclick='exportChat()'>📤 导出</button>
+      <button class="btn btn-secondary btn-sm" onclick='sendFileTo(M("${m.id}"))'>📎 传文件</button>`;
     stream.innerHTML=s.messages.map((msg,i)=>bubbleHTML(msg,s,i)).join("");
   }
   stream.scrollTop=stream.scrollHeight;

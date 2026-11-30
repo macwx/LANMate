@@ -18,3 +18,4 @@ serde_json = { workspace = true }
 base64 = { workspace = true }
 lanmate-core = { path = "../crates/lanmate-core" }
 windows-sys = { workspace = true }
+zip = { workspace = true }

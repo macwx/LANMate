@@ -104,6 +104,12 @@ fn main() {
         .expect("TCP 消息发送失败");
     log(&format!("[3] TCP 消息已送达并收到回执，msg_id={msg_id} ✓"));
 
+    // 3b. 公告广播：probe → app（fire-and-forget，验证 app 的公告接收/横幅渲染链路）
+    match transport::send_notice(&app, "探针公告：这是一条联测公告", &probe_peer.id, &probe_peer.user) {
+        Ok(()) => log("[3b] 公告已发出（fire-and-forget）✓"),
+        Err(e) => log(&format!("[3b] 公告发送失败：{e}")),
+    }
+
     // 4. 文件站：读 app 的 /list
     let addr = std::net::SocketAddr::new(app.addr, app.http_port);
     match files::fetch_list(addr) {
@@ -169,6 +175,9 @@ fn main() {
                         }
                     }
                     let _ = c.msg_id;
+                }
+                Ok((_addr, lanmate_core::transport::Inbound::Notice { from_name, text, .. })) => {
+                    log(&format!("[notice] 收到公告（{from_name}）：{text}"));
                 }
                 Ok(_) => {}
                 Err(std::sync::mpsc::RecvTimeoutError::Timeout) => break,

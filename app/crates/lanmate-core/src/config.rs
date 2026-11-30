@@ -69,6 +69,25 @@ pub fn hostname() -> String {
         .unwrap_or_else(|_| "pc".into())
 }
 
+/// 读取 config.json（不存在或损坏时返回空对象）。
+pub fn load_config() -> serde_json::Value {
+    std::fs::read_to_string(config_path())
+        .ok()
+        .and_then(|s| serde_json::from_str(&s).ok())
+        .unwrap_or_else(|| serde_json::json!({}))
+}
+
+/// 写入一个顶层键（保留其余键）。失败返回 IO 错误。
+pub fn save_config_key(key: &str, value: serde_json::Value) -> std::io::Result<()> {
+    let mut cfg = load_config();
+    cfg[key] = value;
+    std::fs::write(config_path(), serde_json::to_string_pretty(&cfg).unwrap())
+}
+
+fn config_path() -> PathBuf {
+    app_config_dir().join("config.json")
+}
+
 fn hostname_fallback() -> String {
     hostname()
         .chars()

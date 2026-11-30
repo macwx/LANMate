@@ -67,25 +67,31 @@ fn make_id(path: &std::path::Path, size: u64) -> String {
     format!("f-{:016x}", h.finish())
 }
 
-/// 读取持久化配置（config.json 中的 nickname 字段）。
-fn load_saved_nickname() -> Option<String> {
-    let path = lanmate_core::app_config_dir().join("config.json");
-    std::fs::read_to_string(path)
-        .ok()
-        .and_then(|s| serde_json::from_str::<serde_json::Value>(&s).ok())
-        .and_then(|v| v.get("nickname")?.as_str().map(|s| s.to_string()))
-        .filter(|s| !s.trim().is_empty())
+/// 读取持久化身份配置：(昵称, 状态, 签名)。
+fn load_profile() -> (Option<String>, String, Option<String>) {
+    let cfg = lanmate_core::config::load_config();
+    let nick = cfg
+        .get("nickname")
+        .and_then(|v| v.as_str())
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty());
+    let status = cfg
+        .get("status")
+        .and_then(|v| v.as_str())
+        .filter(|s| matches!(*s, "online" | "busy" | "away"))
+        .unwrap_or("online")
+        .to_string();
+    let sig = cfg
+        .get("signature")
+        .and_then(|v| v.as_str())
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty());
+    (nick, status, sig)
 }
 
 /// 保存昵称到持久化配置。
 fn save_nickname_to_config(nickname: &str) -> std::io::Result<()> {
-    let path = lanmate_core::app_config_dir().join("config.json");
-    let mut cfg: serde_json::Value = std::fs::read_to_string(&path)
-        .ok()
-        .and_then(|s| serde_json::from_str(&s).ok())
-        .unwrap_or_else(|| serde_json::json!({}));
-    cfg["nickname"] = serde_json::json!(nickname);
-    std::fs::write(path, serde_json::to_string_pretty(&cfg).unwrap())
+    lanmate_core::config::save_config_key("nickname", serde_json::json!(nickname))
 }
 
 // ---------- commands ----------
@@ -452,6 +458,205 @@ async fn query_peer_asset(
     res.map_err(|e| format!("内部错误：{e}"))?
 }
 
+// ---------- 公告广播 / 状态签名 / 快捷短语 / 导出 / 目录打包 ----------
+
+/// 发送全网公告（fire-and-forget，不等待回执；对端离线返回该台失败）。
+#[tauri::command]
+async fn send_notice(
+    state: State<'_, AppState>,
+    peer_id: String,
+    text: String,
+) -> Result<SendChatResult, String> {
+    let peer = state.discovery.peers.get(&peer_id);
+    let self_peer = state.self_peer.lock().unwrap().clone();
+    drop(state);
+    let res = tauri::async_runtime::spawn_blocking(move || match peer {
+        Some(p) => transport::send_notice(&p, &text, &self_peer.id, &self_peer.user)
+            .map(|_| SendChatResult { ok: true, msg_id: None, error: None })
+            .unwrap_or_else(|e| SendChatResult {
+                ok: false,
+                msg_id: None,
+                error: Some(e.to_string()),
+            }),
+        None => SendChatResult {
+            ok: false,
+            msg_id: None,
+            error: Some("对方已离线".into()),
+        },
+    })
+    .await;
+    res.map_err(|e| format!("内部错误：{e}"))
+}
+
+/// 设置在线状态与个性签名（持久化；广播载荷重启应用后对其他人生效）。
+#[tauri::command]
+fn set_status(
+    state: State<AppState>,
+    status: String,
+    signature: String,
+) -> Result<(), String> {
+    let st = match status.as_str() {
+        "online" | "busy" | "away" => status.as_str(),
+        _ => "online",
+    };
+    let sig = signature.trim().to_string();
+    if sig.chars().count() > 30 {
+        return Err("签名过长（最多 30 个字符）".into());
+    }
+    lanmate_core::config::save_config_key("status", serde_json::json!(st))
+        .map_err(|e| format!("写入配置失败: {e}"))?;
+    lanmate_core::config::save_config_key("signature", serde_json::json!(sig))
+        .map_err(|e| format!("写入配置失败: {e}"))?;
+    let mut sp = state.self_peer.lock().unwrap();
+    sp.status = Some(st.to_string());
+    sp.signature = if sig.is_empty() { None } else { Some(sig) };
+    Ok(())
+}
+
+/// 快捷回复短语默认集（用户未自定义时使用）。
+const DEFAULT_PHRASES: [&str; 4] = ["收到", "好的", "稍等，正在处理", "谢谢"];
+
+#[tauri::command]
+fn get_quick_phrases() -> Vec<String> {
+    let cfg = lanmate_core::config::load_config();
+    let list: Vec<String> = cfg
+        .get("quick_phrases")
+        .and_then(|v| v.as_array())
+        .map(|a| {
+            a.iter()
+                .filter_map(|x| x.as_str())
+                .map(|s| s.trim().to_string())
+                .filter(|s| !s.is_empty())
+                .collect()
+        })
+        .unwrap_or_default();
+    if list.is_empty() {
+        DEFAULT_PHRASES.iter().map(|s| s.to_string()).collect()
+    } else {
+        list
+    }
+}
+
+#[tauri::command]
+fn set_quick_phrases(list: Vec<String>) -> Result<(), String> {
+    let mut cleaned: Vec<String> = Vec::new();
+    for s in list {
+        let t = s.trim().to_string();
+        if t.is_empty() || cleaned.contains(&t) {
+            continue;
+        }
+        if t.chars().count() > 30 {
+            return Err("短语过长（最多 30 个字符）".into());
+        }
+        cleaned.push(t);
+        if cleaned.len() >= 20 {
+            break;
+        }
+    }
+    lanmate_core::config::save_config_key("quick_phrases", serde_json::json!(cleaned))
+        .map_err(|e| format!("写入配置失败: {e}"))
+}
+
+/// 导出聊天记录文本到指定路径（UI 模式下保存对话框由前端 dialog 插件完成）。
+#[tauri::command]
+fn export_chat_text(dest: String, content: String) -> Result<String, String> {
+    let p = PathBuf::from(&dest);
+    if let Some(parent) = p.parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
+    std::fs::write(&p, content).map_err(|e| format!("写入失败: {e}"))?;
+    Ok(p.to_string_lossy().into_owned())
+}
+
+/// 判断路径类型：dir / file / missing。
+#[tauri::command]
+fn path_kind(path: String) -> String {
+    let p = PathBuf::from(&path);
+    if p.is_dir() {
+        "dir".into()
+    } else if p.is_file() {
+        "file".into()
+    } else {
+        "missing".into()
+    }
+}
+
+#[derive(Serialize)]
+struct ZipResult {
+    path: String,
+    name: String,
+    size: u64,
+}
+
+/// 递归收集目录下全部文件（相对路径用 / 分隔，zip 规范）。
+fn collect_files(
+    root: &std::path::Path,
+    dir: &std::path::Path,
+    out: &mut Vec<(PathBuf, String)>,
+) -> Result<(), String> {
+    let rd = std::fs::read_dir(dir).map_err(|e| format!("读取目录失败 {}: {e}", dir.display()))?;
+    for entry in rd.flatten() {
+        let p = entry.path();
+        let rel = p
+            .strip_prefix(root)
+            .unwrap_or(&p)
+            .to_string_lossy()
+            .replace('\\', "/");
+        if p.is_dir() {
+            collect_files(root, &p, out)?;
+        } else if p.is_file() {
+            out.push((p, rel));
+        }
+    }
+    Ok(())
+}
+
+/// 把文件夹打包为 zip（存到应用配置目录 zip_temp 下），供既有文件协议发送。
+#[tauri::command]
+fn zip_folder(path: String) -> Result<ZipResult, String> {
+    use std::io::Write;
+    let src = PathBuf::from(&path);
+    if !src.is_dir() {
+        return Err("不是文件夹".into());
+    }
+    let name = src
+        .file_name()
+        .map(|s| s.to_string_lossy().into_owned())
+        .ok_or_else(|| "路径无效".to_string())?;
+    let out_dir = lanmate_core::app_config_dir().join("zip_temp");
+    std::fs::create_dir_all(&out_dir).map_err(|e| format!("创建临时目录失败: {e}"))?;
+    let out_path = out_dir.join(format!(
+        "{}-{}.zip",
+        name,
+        transport::now_ms()
+    ));
+    let mut items = Vec::new();
+    collect_files(&src, &src, &mut items)?;
+    let file = std::fs::File::create(&out_path).map_err(|e| format!("创建压缩包失败: {e}"))?;
+    let mut zw = zip::ZipWriter::new(file);
+    let opts = zip::write::SimpleFileOptions::default()
+        .compression_method(zip::CompressionMethod::Deflated);
+    for (p, rel) in &items {
+        zw.start_file(rel.clone(), opts)
+            .map_err(|e| format!("写入 {} 失败: {e}", rel))?;
+        let mut f = std::fs::File::open(p).map_err(|e| format!("打开 {} 失败: {e}", p.display()))?;
+        std::io::copy(&mut f, &mut zw).map_err(|e| format!("压缩 {} 失败: {e}", rel))?;
+    }
+    zw.finish()
+        .map_err(|e| format!("收尾压缩包失败: {e}"))?
+        .flush()
+        .map_err(|e| format!("刷新压缩包失败: {e}"))?;
+    let size = std::fs::metadata(&out_path).map_err(|e| e.to_string())?.len();
+    Ok(ZipResult {
+        path: out_path.to_string_lossy().into_owned(),
+        name: out_path
+            .file_name()
+            .map(|s| s.to_string_lossy().into_owned())
+            .unwrap_or_else(|| format!("{name}.zip")),
+        size,
+    })
+}
+
 // ---------- 托盘 / 通知 / 热键 ----------
 
 /// 显示并聚焦主窗口（托盘点击 / 全局热键 / 托盘菜单共用）。
@@ -534,7 +739,14 @@ fn main() {
             img_chunk,
             img_finish,
             get_local_asset,
-            query_peer_asset
+            query_peer_asset,
+            send_notice,
+            set_status,
+            get_quick_phrases,
+            set_quick_phrases,
+            export_chat_text,
+            path_kind,
+            zip_folder
         ])
         // 演示模式：--demo [--page=xxx] 启动参数 → 页面加载后注入（README 截图用）
         // E2E：--e2e-autodispatch=path1|path2 → 注入自动分发任务（无需对话框，供自动化测试）
@@ -562,6 +774,10 @@ fn main() {
                 let path = a[11..].replace('\\', "\\\\").replace('\'', "\\'");
                 let _ = webview.eval(&format!("window.__E2E_DROP__='{}'", path));
             }
+            if let Some(a) = args.iter().find(|a| a.starts_with("--e2e-export=")) {
+                let path = a[13..].replace('\\', "\\\\").replace('\'', "\\'");
+                let _ = webview.eval(&format!("window.__E2E_EXPORT__='{}'", path));
+            }
             if args.iter().any(|a| a == "--e2e-steps") {
                 let _ = webview.eval("window.__E2E_STEPS__=true");
             }
@@ -588,7 +804,12 @@ fn main() {
             _ => {}
         })
         .setup(|app| {
-            let self_peer = lanmate_core::self_info(load_saved_nickname());
+            // 本机身份：昵称 + 在线状态 + 个性签名（广播载荷随 announce 周期发出，
+            // 与昵称一致：修改后需重启应用才对其他人生效）
+            let (nick, status, sig) = load_profile();
+            let mut self_peer = lanmate_core::self_info(nick);
+            self_peer.status = Some(status);
+            self_peer.signature = sig;
 
             // 0. 聊天历史库
             let store = Arc::new(
@@ -667,6 +888,9 @@ fn main() {
                                     "asset-query-inbound",
                                     &serde_json::json!({ "from_name": from_name }),
                                 );
+                            }
+                            n @ Inbound::Notice { .. } => {
+                                let _ = handle.emit("notice-inbound", &n);
                             }
                             _ => {}
                         }
