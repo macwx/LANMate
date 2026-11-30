@@ -690,7 +690,7 @@ svg.ic-s{width:16px;height:16px}
             <h4>关于</h4>
             <div style="display:flex;align-items:center;gap:12px;padding:8px 0">
               <svg viewBox="0 0 32 26" width="42" height="34"><path d="M9 13 L6.5 4.5 L14.5 8.5 Z" fill="#F2762E"/><path d="M23 13 L25.5 4.5 L17.5 8.5 Z" fill="#F2762E"/><path d="M3.5 24 C3.5 17.5 9 13.5 16 13.5 C23 13.5 28.5 17.5 28.5 24 Z" fill="#F2762E"/><circle cx="13" cy="18.6" r="1.3" fill="#4A2E15"/><circle cx="19" cy="18.6" r="1.3" fill="#4A2E15"/></svg>
-              <div><div style="font-size:15px;font-weight:600">蓝莓特 LANMate</div><div class="mono">版本 0.2.0 · Tauri 2 · Windows 10+</div></div>
+              <div><div style="font-size:15px;font-weight:600">蓝莓特 LANMate</div><div class="mono">版本 0.3.0 · Tauri 2 · Windows 10+</div></div>
             </div>
             
             <div style="font-size:12px;color:var(--text-tertiary);padding-top:10px;line-height:2">
@@ -739,6 +739,21 @@ svg.ic-s{width:16px;height:16px}
     <div class="modal">
       <div class="modal-head"><span id="assetModalTitle">资产详情</span><button class="icon-btn" style="margin-left:auto" onclick="closeModal('assetModal')"><svg class="ic ic-s"><use href="#ic-x"/></svg></button></div>
       <div style="padding:16px 20px;overflow:auto" id="assetModalBody"></div>
+    </div>
+  </div>
+
+  <!-- 图片放大灯箱（点击聊天图片气泡打开，内容由 bridge.js 填充） -->
+  <div class="modal-mask" id="imgLightbox">
+    <div class="modal" style="max-width:min(860px,72vw)">
+      <div class="modal-head"><span id="lightboxName">图片预览</span>
+        <div style="margin-left:auto;display:flex;gap:8px;align-items:center">
+          <button class="btn btn-primary btn-sm" id="lightboxDl">下载</button>
+          <button class="icon-btn" onclick="closeLightbox()"><svg class="ic ic-s"><use href="#ic-x"/></svg></button>
+        </div>
+      </div>
+      <div style="flex:1;overflow:auto;display:flex;align-items:center;justify-content:center;padding:14px">
+        <img id="lightboxImg" style="max-width:100%;max-height:62vh;border-radius:10px" alt=""/>
+      </div>
     </div>
   </div>
 
@@ -1047,12 +1062,12 @@ function renderChat(){
     const list=[...SESSIONS].sort((a,b)=>(b.pinned?1:0)-(a.pinned?1:0));
     left.innerHTML=`<div class="search-box" style="margin-bottom:8px;height:28px"><svg class="ic ic-s"><use href="#ic-search"/></svg><input placeholder="搜索会话" oninput="filterSessions(this.value)"></div>`
       +list.map(s=>{const m=M(s.peer);const last=s.messages[s.messages.length-1];
-        const prev=s.mass?"[群发] "+(last.text||""):(last.type==="file"?"[文件] "+((last.file&&last.file.name)||""):(last.type==="image"?"[图片]":(last.type==="sys"?(last.text||""):last.text||"")));
+        const prev=s.mass?"[群发] "+((last&&last.text)||""):(!last?"":(last.type==="file"?"[文件] "+((last.file&&last.file.name)||""):(last.type==="image"?"[图片]":(last.type==="sys"?(last.text||""):last.text||""))));
         const name=s.mass?"群发记录":m.name;
         return `<div class="session-item ${state.activeSession===s.id?"active":""}" data-sid="${s.id}" onclick="selectSession('${s.id}')">
           <div class="avatar" style="background:${s.mass?"var(--brand-500)":avColor(name)}">${s.mass?"📢":esc(name.charAt(0))}</div>
           <div style="min-width:0"><div class="s-name">${esc(name)}${s.pinned?" 📌":""}</div><div class="s-prev">${esc(prev)}</div></div>
-          <span class="s-time">${esc(last.time)}</span>
+          <span class="s-time">${esc(last?last.time:"")}</span>
           ${s.unread?`<span class="badge">${s.unread}</span>`:""}
         </div>`}).join("");
   }else{

@@ -775,6 +775,21 @@ svg.ic-s{width:16px;height:16px}
     </div>
   </div>
 
+  <!-- 图片放大灯箱（点击聊天图片气泡打开，内容由 bridge.js 填充） -->
+  <div class="modal-mask" id="imgLightbox">
+    <div class="modal" style="max-width:min(860px,72vw)">
+      <div class="modal-head"><span id="lightboxName">图片预览</span>
+        <div style="margin-left:auto;display:flex;gap:8px;align-items:center">
+          <button class="btn btn-primary btn-sm" id="lightboxDl">下载</button>
+          <button class="icon-btn" onclick="closeLightbox()"><svg class="ic ic-s"><use href="#ic-x"/></svg></button>
+        </div>
+      </div>
+      <div style="flex:1;overflow:auto;display:flex;align-items:center;justify-content:center;padding:14px">
+        <img id="lightboxImg" style="max-width:100%;max-height:62vh;border-radius:10px" alt=""/>
+      </div>
+    </div>
+  </div>
+
   <!-- 传输悬浮小窗（演示） -->
   <div class="float-widget" id="floatWidget" onclick="hideFloatWidget();showPage('transfers')">
     <div class="fw-title"><span class="tr-dir in" style="width:18px;height:18px;font-size:11px">↓</span>接收 驱动包.zip</div>
@@ -1220,12 +1235,12 @@ function renderChat(){
     const list=[...SESSIONS].sort((a,b)=>(b.pinned?1:0)-(a.pinned?1:0));
     left.innerHTML=`<div class="search-box" style="margin-bottom:8px;height:28px"><svg class="ic ic-s"><use href="#ic-search"/></svg><input placeholder="搜索会话" oninput="filterSessions(this.value)"></div>`
       +list.map(s=>{const m=M(s.peer);const last=s.messages[s.messages.length-1];
-        const prev=s.mass?"[群发] "+(last.text||""):(last.type==="file"?"[文件] "+((last.file&&last.file.name)||""):(last.type==="image"?"[图片]":(last.type==="sys"?(last.text||""):last.text||"")));
+        const prev=s.mass?"[群发] "+((last&&last.text)||""):(!last?"":(last.type==="file"?"[文件] "+((last.file&&last.file.name)||""):(last.type==="image"?"[图片]":(last.type==="sys"?(last.text||""):last.text||""))));
         const name=s.mass?"群发记录":m.name;
         return `<div class="session-item ${state.activeSession===s.id?"active":""}" data-sid="${s.id}" onclick="selectSession('${s.id}')">
           <div class="avatar" style="background:${s.mass?"var(--brand-500)":avColor(name)}">${s.mass?"📢":esc(name.charAt(0))}</div>
           <div style="min-width:0"><div class="s-name">${esc(name)}${s.pinned?" 📌":""}</div><div class="s-prev">${esc(prev)}</div></div>
-          <span class="s-time">${esc(last.time)}</span>
+          <span class="s-time">${esc(last?last.time:"")}</span>
           ${s.unread?`<span class="badge">${s.unread}</span>`:""}
         </div>`}).join("");
   }else{

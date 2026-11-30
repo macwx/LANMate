@@ -11,6 +11,7 @@ pub mod discovery;
 pub mod error;
 pub mod files;
 pub mod peer;
+pub mod store;
 pub mod transport;
 pub mod util;
 

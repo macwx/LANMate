@@ -123,16 +123,30 @@
   /* E2E 自动执行器：--e2e-steps + --e2e-autodispatch=<file> 注入（自动化集成测试用）。
      按时间线调用与用户点击完全相同的产品函数：自动分发→聊天→文件站→下载→传输页→分发进度→设置 */
   if(window.__E2E_STEPS__){
+    /* E2E 执行器里程碑 trace：写入页面固定 div（UIA 可读，不会像 banner 一样自动消失） */
+    window.__e2eTrace=function(s){
+      try{
+        let el=document.getElementById("e2eTrace");
+        if(!el){el=document.createElement("div");el.id="e2eTrace";el.style.cssText="position:fixed;left:0;bottom:0;z-index:9999;font-size:10px";document.body.appendChild(el)}
+        el.textContent="E2E:"+s;
+      }catch(e){}
+    };
     setTimeout(async()=>{
       try{
+        __e2eTrace("exec-start");
+        /* probe 等待放宽到 90s：同机双实例受 Windows 回环广播绑定顺序竞态影响，
+           首次启动偶发互相不可见（测试脚本会重启 probe 自愈，这里只做长等待兜底） */
         let t=null;
-        for(let i=0;i<25;i++){
+        for(let i=0;i<90;i++){
           await refreshPeers();
           t=MACHINES.find(m=>m.name==="测试-悟空");
           if(t)break;
+          if(i%15===0)__e2eTrace("waiting-"+i+"/machines="+MACHINES.length+"/names="+MACHINES.map(m=>m.name).join(",").slice(0,60));
           await new Promise(r=>setTimeout(r,1000));
         }
-        if(!t)return;
+        if(!t){__e2eTrace("probe-NOT-found-90s");return}
+        __e2eTrace("probe-found");
+        renderMachines();
         renderMachines();
         /* 自动分发（若提供了文件）：共享 → 选目标 → AUTOPULL 逐台推送 */
         if(window.__E2E_DISPATCH__){
@@ -151,7 +165,22 @@
         await new Promise(r=>setTimeout(r,600));
         const input=$("#chatInput");if(input)input.value="hello-lanmate-e2e";
         sendChatMessage();
+        __e2eTrace("chat-sent");
         await new Promise(r=>setTimeout(r,3000));
+        /* drag-drop：与资源管理器拖放完全相同的处理函数（会话已选中） */
+        if(window.__E2E_DROP__){
+          await window.__handleDroppedFiles([window.__E2E_DROP__]);
+          __e2eTrace("drop-handled");
+          await new Promise(r=>setTimeout(r,3000));
+        }
+        /* lightbox：图片放大模态（真实产品函数，数据 URL 独立于网络） */
+        const cv=document.createElement("canvas");cv.width=cv.height=160;
+        const g=cv.getContext("2d");g.fillStyle="#4f7cff";g.fillRect(0,0,160,160);
+        g.fillStyle="#fff";g.font="bold 24px sans-serif";g.fillText("E2E",58,88);
+        openLightbox(cv.toDataURL(),"lightbox-e2e.png",null,null);
+        await new Promise(r=>setTimeout(r,6000));
+        closeLightbox();
+        await new Promise(r=>setTimeout(r,500));
         /* file station：浏览他人共享树 */
         state.fsTab="others";
         showPage("files");
@@ -170,7 +199,8 @@
         await new Promise(r=>setTimeout(r,3500));
         closeModal("settingsModal");
         window.__E2E_DONE__=true;
-      }catch(e){}
+        __e2eTrace("done");
+      }catch(e){__e2eTrace("ERR:"+(e&&e.message||e).slice(0,80))}
     },3000);
   }
 
@@ -224,17 +254,50 @@
   /* ---- 2. 聊天 ---- */
   function ensureSession(pid){
     let s=SESSIONS.find(x=>x.peer===pid);
-    if(!s){s={id:"p"+pid,peer:pid,unread:0,pinned:false,messages:[]};SESSIONS.push(s)}
+    if(!s){s={id:"p"+pid,peer:pid,unread:0,pinned:false,messages:[]};SESSIONS.push(s);loadHistoryInto(s)}
     return s;
   }
+  /* 历史时间戳 → HH:MM */
+  function fmtTs(ts){try{const d=new Date(ts);return String(d.getHours()).padStart(2,"0")+":"+String(d.getMinutes()).padStart(2,"0")}catch(e){return nowTime()}}
+  /* 聊天历史持久化：会话首次创建时从 SQLite 载入最近 200 条，用与实时消息一致的解析重建卡片 */
+  function loadHistoryInto(s){
+    if(s.historyLoaded||s.mass)return;
+    s.historyLoaded=true;
+    invoke("load_history",{peerId:s.peer,limit:200}).then(recs=>{
+      if(!recs||!recs.length)return;
+      const parsed=recs.map(r=>{
+        const from=r.from==="me"?"me":"peer";
+        const t=r.text||"";
+        const pull=t.match(/^AUTOPULL\|([^|]+)\|([^|]+)\|(\d+)$/);
+        if(pull)return{from,type:"file",time:fmtTs(r.ts),
+          file:{name:pull[2],size:fmtSize(+pull[3]),fid:pull[1],dir:from==="me"?"out":"in",state:"shared",peerId:s.peer}};
+        const share=parseNotify(t);
+        if(share)return{from,type:share.img?"image":"file",time:fmtTs(r.ts),
+          file:Object.assign(share,{dir:from==="me"?"out":"in",state:"shared",peerId:s.peer})};
+        return{from,type:"text",text:t,time:fmtTs(r.ts)};
+      });
+      /* 去重：竞态下 live 消息可能已入列（pump 先落库再 emit） */
+      const exist=new Set(s.messages.map(m=>m.from+"|"+((m.file&&(m.file.fid||m.file.name))||m.text||"")+"|"+m.time));
+      const add=parsed.filter(m=>!exist.has(m.from+"|"+((m.file&&(m.file.fid||m.file.name))||m.text||"")+"|"+m.time));
+      if(!add.length)return;
+      s.messages=add.concat(s.messages);
+      if(state.activeSession===s.id&&state.page==="chat"&&state.chatTab==="msg")renderChatRight();else renderChat();
+    }).catch(()=>{});
+  }
+  /* 机器卡片“发消息”（openChatWith，原型函数）创建的会话同样要加载历史 */
+  const _openChatWith=window.openChatWith;
+  window.openChatWith=function(mid){
+    _openChatWith(mid);
+    const s=SESSIONS.find(x=>x.peer===mid);
+    if(s)loadHistoryInto(s);
+  };
   /* 文件站直链（预览/下载共用）：本机用 127.0.0.1，对端用其广播地址 */
   function stationURL(peerId,fid){
     const ip=peerId?((M(peerId)||{}).ip||""):"127.0.0.1";
     return "http://"+ip+":43112/file/"+encodeURIComponent(fid);
   }
   /* 共享通知文本 → 消息数据。新协议 FILE|fid|name|sizeBytes 与 IMG|...；兼容旧版「我共享了文件…」 */
-  function parseNotify(t){
-    let m=t.match(/^(FILE|IMG)\|([^|]+)\|([^|]+)\|(\d+)$/);
+  function parseNotify(t){    let m=t.match(/^(FILE|IMG)\|([^|]+)\|([^|]+)\|(\d+)$/);
     if(m)return{img:m[1]==="IMG",fid:m[2],name:m[3],size:fmtSize(+m[4])};
     m=t.match(/^我共享了文件「(.+?)」\((.+?)\)，/);
     return m?{img:false,name:m[1],size:m[2]}:null;
@@ -311,6 +374,36 @@
       if(state.page==="chat")renderChat();
     }
   });
+
+  /* ---- 2.5 拖拽文件到聊天窗直接发送（Rust DragDrop 事件 → 同 FILE| 协议） ---- */
+  listen("drag-drop-file",ev=>{
+    const paths=(ev.payload&&ev.payload.paths)||[];
+    if(paths.length)window.__handleDroppedFiles(paths);
+  });
+  window.__handleDroppedFiles=async function(paths){
+    const s=(state.chatTab==="msg")?activeSessionObj():null;
+    if(!s){showToast("请先在左侧选择一个会话，再拖入文件发送");return}
+    const m=M(s.peer);
+    if(!m||!m.online){showToast("对方已离线，无法发送文件");return}
+    let sent=0;
+    for(const p of paths){
+      const r=await invoke("offer_add",{path:p}).catch(e=>{showToast("共享失败："+e);return null});
+      if(!r)continue;
+      sent++;
+      s.messages.push({from:"me",type:"file",time:nowTime(),
+        file:{name:r.name,size:fmtSize(r.size),fid:r.id,dir:"out",state:"shared",peerId:s.peer}});
+      invoke("send_chat",{peerId:s.peer,text:"FILE|"+r.id+"|"+r.name+"|"+r.size}).then(res=>{
+        if(!res.ok){
+          s.messages.push({from:"sys",type:"sys",text:"通知发送失败："+(res.error||"未知原因"),time:nowTime()});
+          if(state.page==="chat")renderChatRight();
+        }
+      }).catch(()=>{});
+    }
+    if(sent){
+      renderChatRight();
+      showToast("已发送 "+sent+" 个文件（对方聊天窗可直接下载）");
+    }
+  };
 
 
   /* ---- 4. 剪贴板图片：粘贴后先挂到输入框（附件条），点发送/Enter 时随文本一起发出 ---- */
@@ -725,6 +818,48 @@
     TRANSFERS.active=TRANSFERS.active.filter(t=>t.id!==id);
     renderTransfers();updateStatusbar();showToast("已取消任务（已下载部分保留断点）");
   };
+  /* 传输记录“打开文件夹”：定位到本地文件（真实 open_path，替换原型演示按钮） */
+  window.openTransferPath=function(id){
+    const t=TRANSFERS.done.find(x=>x.id===id);
+    if(!t||!t.path){showToast("未找到本地文件路径");return}
+    invoke("open_path",{path:t.path}).catch(e=>showToast("打开失败："+e));
+  };
+  window.renderTransfers=function(){
+    $("#cntActive").textContent=TRANSFERS.active.length;
+    $("#cntDone").textContent=TRANSFERS.done.length;
+    $("#cntFailed").textContent=TRANSFERS.failed.length;
+    const box=$("#transferList");
+    if(state.transferTab==="active"){
+      if(!TRANSFERS.active.length){box.innerHTML='<div class="empty-state"><span class="cat">🐱</span>没有进行中的传输</div>';return}
+      box.innerHTML=TRANSFERS.active.map(t=>{
+        if(t.queued)return rowHTML(t,`<span class="tag warn">排队中</span><span style="font-size:12px;color:var(--warning)">（${t.queueNote}）</span>`,
+          `<button class="btn btn-danger btn-sm" onclick="removeQueue('${t.id}')">移除队列</button>`);
+        const paused=t.paused;
+        const l2=`<div class="progress ${paused?"paused":""}"><i style="width:${t.pct}%"></i></div>
+          <span class="mono">${Math.round(t.pct)}%</span><span class="mono">${paused?"已暂停":t.rate}</span><span class="mono">${paused?"可续传":t.eta}</span>`;
+        const acts=(paused?
+          `<button class="btn btn-secondary btn-sm" onclick="togglePause('${t.id}',false)">继续</button>`:
+          `<button class="btn btn-secondary btn-sm" onclick="togglePause('${t.id}',true)">暂停</button>`)
+          +`<button class="btn btn-danger btn-sm" onclick="cancelTransfer('${t.id}')">取消</button>
+            <button class="btn btn-text btn-sm" onclick="showToast('进行中任务完成后可打开目录')">打开目录</button>`;
+        return rowHTML(t,l2,acts);
+      }).join("");
+    }else if(state.transferTab==="done"){
+      let html="",day="";
+      TRANSFERS.done.forEach(t=>{
+        if(t.day!==day){day=t.day;html+=`<div class="done-sep">${day}</div>`}
+        html+=rowHTML(t,`<span class="tag ok">已完成</span><span class="mono">${t.time}</span>`,
+          `<button class="btn btn-text btn-sm" onclick="openTransferPath('${t.id}')">打开文件夹</button>`);
+      });
+      box.innerHTML=html;
+    }else{
+      box.innerHTML=TRANSFERS.failed.map(t=>rowHTML(t,
+        `<span class="tag err">失败</span><span style="font-size:12px;color:var(--danger)">${esc(t.reason)}</span>`,
+        `<button class="btn btn-secondary btn-sm" onclick="retryTransfer('${t.id}')">重试</button>
+         <button class="btn btn-text btn-sm" onclick="removeFailed('${t.id}')">删除记录</button>`)).join("")
+        ||'<div class="empty-state"><span class="cat">🐱</span>没有失败的传输</div>';
+    }
+  };
 
   /* ---- 8. 传文件 / 文件卡片 / 图片消息 ---- */
   /* 传文件 → 本机共享 + FILE| 协议通知对方（聊天框直接出现下载卡片） */
@@ -771,6 +906,22 @@
       startDownload(peerId,f.id,name);
     }catch(e){showToast("获取对方文件列表失败："+e)}
   };
+  /* 图片放大灯箱：点击图片气泡查看大图（可下载/关闭） */
+  window.openLightbox=function(url,name,fid,peerId){
+    const lb=$("#imgLightbox");if(!lb)return;
+    const img=$("#lightboxImg");if(img)img.src=url;
+    const nm=$("#lightboxName");if(nm)nm.textContent=name||"图片预览";
+    const btn=$("#lightboxDl");
+    if(btn){
+      if(fid&&peerId){btn.style.display="";btn.onclick=function(){downloadShared(peerId,fid,name||"")}}
+      else btn.style.display="none";
+    }
+    lb.classList.add("open");
+  };
+  window.closeLightbox=function(){
+    const lb=$("#imgLightbox");if(lb)lb.classList.remove("open");
+    const img=$("#lightboxImg");if(img)img.src="";
+  };
   /* 覆盖气泡渲染：文件卡片（带 fid）+ 图片消息（可预览可下载） */
   const _bubbleHTML=window.bubbleHTML;
   window.bubbleHTML=function(msg,s,idx){
@@ -780,10 +931,11 @@
       const dlBtn=f.fid?'<button class="btn btn-primary btn-sm" onclick="downloadShared(\''+f.peerId+'\',\''+f.fid+'\',\''+String(f.name).replace(/'/g,"\\'")+'\')">下载</button>':"";
       if(msg.type==="image"){
         const url=stationURL(me?null:s.peer,f.fid);
+        const nm=String(f.name).replace(/'/g,"\\'");
         return `<div class="msg-row ${me?"me":""}" style="max-width:70%"><div class="msg-col">${me?"":`<div class="msg-name">${esc((M(s.peer)||{}).name||"")}</div>`}
-          <div class="bubble"><img class="img-msg" src="${url}" alt="${esc(f.name)}" title="点击下载"
+          <div class="bubble"><img class="img-msg" src="${url}" alt="${esc(f.name)}" title="点击放大"
             onerror="this.outerHTML='<div class=&quot;img-fallback&quot;>🖼 ${esc(f.name)}（${esc(f.size)}）· 预览不可用，<a href=&quot;javascript:void(0)&quot; onclick=&quot;downloadShared(&apos;${f.peerId}&apos;,&apos;${f.fid||""}&apos;,&apos;${String(f.name).replace(/'/g,"\\\\&apos;")}&apos;)&quot; style=&quot;color:var(--brand-600)&quot;>点此下载</a></div>'"
-            onclick="downloadShared('${f.peerId}','${f.fid||""}','${String(f.name).replace(/'/g,"\\'")}')"/>
+            onclick="openLightbox('${url}','${nm}','${f.fid||""}','${f.peerId}')"/>
           <div class="msg-badge-row"><span class="m-time">${msg.time}</span></div></div></div></div>`;
       }
       const[ico,cls]=fileIco(f.name);

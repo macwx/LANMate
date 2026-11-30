@@ -12,3 +12,4 @@ if-addrs = { workspace = true }
 sha2 = { workspace = true }
 socket2 = "0.5"
 sysinfo = { workspace = true }
+rusqlite = { workspace = true }

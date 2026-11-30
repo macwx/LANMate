@@ -13,10 +13,15 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{mpsc, Arc, Mutex};
 
 use serde::Serialize;
-use tauri::{AppHandle, Emitter, Manager, State};
+use tauri::menu::{Menu, MenuItem};
+use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
+use tauri::{AppHandle, Emitter, Manager, State, WindowEvent};
+use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
+use tauri_plugin_notification::NotificationExt;
 
 use lanmate_core::files::{FileOffer, OfferTable};
 use lanmate_core::peer::PeerInfo;
+use lanmate_core::store::Store;
 use lanmate_core::transport::Inbound;
 use lanmate_core::{
     files, transport, DiscoveryHandle, TransportHandle,
@@ -36,6 +41,8 @@ struct AppState {
     downloads: Arc<Mutex<HashMap<String, Arc<AtomicBool>>>>,
     /// 粘贴图片分片暂存：session_id -> (文件名, 累计字节)
     paste: Arc<Mutex<HashMap<String, (String, Vec<u8>)>>>,
+    /// 聊天消息持久化（SQLite）
+    store: Arc<Store>,
 }
 
 #[derive(Serialize)]
@@ -104,7 +111,9 @@ async fn send_chat(
 ) -> Result<SendChatResult, String> {
     let peer = state.discovery.peers.get(&peer_id);
     let self_peer = state.self_peer.lock().unwrap().clone();
+    let store = state.store.clone();
     drop(state);
+    let text2 = text.clone();
     let res = tauri::async_runtime::spawn_blocking(move || {
         match peer {
             Some(p) => transport::send_chat(&p, &text, &self_peer.id, &self_peer.user)
@@ -126,7 +135,21 @@ async fn send_chat(
         }
     })
     .await;
-    res.map_err(|e| format!("内部错误：{e}"))
+    let out = res.map_err(|e| format!("内部错误：{e}"))?;
+    if out.ok {
+        store.insert(&peer_id, "me", &text2);
+    }
+    Ok(out)
+}
+
+/// 加载与某对端的最近聊天历史（时间正序）。
+#[tauri::command]
+fn load_history(
+    state: State<AppState>,
+    peer_id: String,
+    limit: Option<i64>,
+) -> Vec<lanmate_core::store::ChatRecord> {
+    state.store.load_peer(&peer_id, limit.unwrap_or(200))
 }
 
 #[tauri::command]
@@ -429,13 +452,74 @@ async fn query_peer_asset(
     res.map_err(|e| format!("内部错误：{e}"))?
 }
 
+// ---------- 托盘 / 通知 / 热键 ----------
+
+/// 显示并聚焦主窗口（托盘点击 / 全局热键 / 托盘菜单共用）。
+fn show_main(app: &AppHandle) {
+    if let Some(w) = app.get_webview_window("main") {
+        let _ = w.show();
+        let _ = w.unminimize();
+        let _ = w.set_focus();
+    }
+}
+
+/// 协议串 → 通知正文（不让 FILE|IMG|AUTOPULL 原始串出现在通知里）。
+fn friendly_body(text: &str) -> String {
+    if text.starts_with("AUTOPULL|") {
+        return "发来了批量分发文件，正在自动接收".into();
+    }
+    if text.starts_with("FILE|") {
+        return "共享了一个文件，点击聊天查看".into();
+    }
+    if text.starts_with("IMG|") {
+        return "发来了一张图片".into();
+    }
+    let t = text.trim();
+    if t.chars().count() > 80 {
+        format!("{}…", t.chars().take(80).collect::<String>())
+    } else {
+        t.to_string()
+    }
+}
+
+/// 未聚焦/隐藏时闪任务栏图标（FlashWindowEx）。
+#[cfg(windows)]
+fn flash_window(w: &tauri::WebviewWindow) {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        FlashWindowEx, FLASHWINFO, FLASHW_ALL, FLASHW_TIMERNOFG,
+    };
+    if let Ok(hwnd) = w.hwnd() {
+        let mut fi = FLASHWINFO {
+            cbSize: std::mem::size_of::<FLASHWINFO>() as u32,
+            hwnd: hwnd.0 as _,
+            dwFlags: FLASHW_ALL | FLASHW_TIMERNOFG,
+            uCount: 5,
+            dwTimeout: 0,
+        };
+        unsafe {
+            FlashWindowEx(&mut fi);
+        }
+    }
+}
+
 fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_notification::init())
+        .plugin(
+            tauri_plugin_global_shortcut::Builder::new()
+                .with_handler(|app, _shortcut, event| {
+                    if event.state() == ShortcutState::Pressed {
+                        show_main(app);
+                    }
+                })
+                .build(),
+        )
         .invoke_handler(tauri::generate_handler![
             get_self_info,
             get_peers,
             send_chat,
+            load_history,
             offer_list,
             offer_add,
             offer_remove,
@@ -474,12 +558,76 @@ fn main() {
                     paths
                 ));
             }
+            if let Some(a) = args.iter().find(|a| a.starts_with("--e2e-drop=")) {
+                let path = a[11..].replace('\\', "\\\\").replace('\'', "\\'");
+                let _ = webview.eval(&format!("window.__E2E_DROP__='{}'", path));
+            }
             if args.iter().any(|a| a == "--e2e-steps") {
                 let _ = webview.eval("window.__E2E_STEPS__=true");
             }
         })
+        // 关闭按钮 = 隐藏到托盘（退出走托盘菜单）；拖入文件 → 发给当前聊天会话
+        .on_window_event(|window, event| match event {
+            WindowEvent::CloseRequested { api, .. } => {
+                api.prevent_close();
+                let _ = window.hide();
+            }
+            WindowEvent::DragDrop(dde) => {
+                if let tauri::DragDropEvent::Drop { paths, .. } = dde {
+                    if !paths.is_empty() {
+                        let list: Vec<String> = paths
+                            .iter()
+                            .map(|p| p.to_string_lossy().into_owned())
+                            .collect();
+                        let _ = window
+                            .app_handle()
+                            .emit("drag-drop-file", serde_json::json!({ "paths": list }));
+                    }
+                }
+            }
+            _ => {}
+        })
         .setup(|app| {
             let self_peer = lanmate_core::self_info(load_saved_nickname());
+
+            // 0. 聊天历史库
+            let store = Arc::new(
+                Store::open(&lanmate_core::app_config_dir().join("chat_history.db"))
+                    .map_err(|e| format!("打开聊天历史库失败: {e}"))?,
+            );
+
+            // 0.1 全局热键 Alt+Z 呼出主窗口
+            app.global_shortcut()
+                .register("Alt+Z")
+                .map_err(|e| format!("注册全局热键 Alt+Z 失败: {e}"))?;
+
+            // 0.2 托盘图标（左键显示，右键菜单）
+            let show_i =
+                MenuItem::with_id(app, "show", "显示主窗口", true, None::<&str>)?;
+            let quit_i = MenuItem::with_id(app, "quit", "退出", true, None::<&str>)?;
+            let menu = Menu::with_items(app, &[&show_i, &quit_i])?;
+            TrayIconBuilder::with_id("main-tray")
+                .icon(app.default_window_icon().unwrap().clone())
+                .tooltip("蓝莓特 LANMate")
+                .menu(&menu)
+                .show_menu_on_left_click(false)
+                .on_menu_event(|app, ev| match ev.id.as_ref() {
+                    "show" => show_main(app),
+                    "quit" => app.exit(0),
+                    _ => {}
+                })
+                .on_tray_icon_event(|tray, ev| {
+                    if let TrayIconEvent::Click {
+                        button: MouseButton::Left,
+                        button_state: MouseButtonState::Up,
+                        ..
+                    } = ev
+                    {
+                        show_main(tray.app_handle());
+                    }
+                })
+                .build(app)
+                .map_err(|e| format!("创建托盘图标失败: {e}"))?;
 
             // 1. UDP 发现
             let discovery = lanmate_core::discovery::start(self_peer.clone())
@@ -491,13 +639,28 @@ fn main() {
                 .map_err(|e| format!("启动消息服务失败（端口 43111 占用）: {e}"))?;
 
             let handle = app.handle().clone();
+            let pump_store = store.clone();
             std::thread::Builder::new()
                 .name("lanmate-inbox-pump".into())
                 .spawn(move || {
                     for (_addr, inbound) in rx {
                         match inbound {
                             Inbound::Chat(chat) => {
+                                pump_store.insert(&chat.from, "peer", &chat.text);
                                 let _ = handle.emit("chat-inbound", &chat);
+                                // 未聚焦/隐藏时：闪任务栏 + 系统通知
+                                if let Some(w) = handle.get_webview_window("main") {
+                                    let focused = w.is_focused().unwrap_or(true);
+                                    let visible = w.is_visible().unwrap_or(true);
+                                    if !focused || !visible {
+                                        #[cfg(windows)]
+                                        flash_window(&w);
+                                        let _ = handle.notification().builder()
+                                            .title(&chat.from_name)
+                                            .body(&friendly_body(&chat.text))
+                                            .show();
+                                    }
+                                }
                             }
                             Inbound::AssetQuery { from_name, .. } => {
                                 let _ = handle.emit(
@@ -529,6 +692,7 @@ fn main() {
                 recv_dir: std::sync::Mutex::new(recv_dir),
                 downloads: Arc::new(Mutex::new(HashMap::new())),
                 paste: Arc::new(Mutex::new(HashMap::new())),
+                store,
             });
             Ok(())
         })

@@ -215,7 +215,7 @@ if gi > 0:
 # 端口：显示真实端口（只读）
 html = html.replace('<input class="pkg-param" style="width:80px" value="9500"><input class="pkg-param" style="width:80px" value="9501"><input class="pkg-param" style="width:80px" value="8899">',
                     '<input class="pkg-param" style="width:80px" value="43110" readonly><input class="pkg-param" style="width:80px" value="43111" readonly><input class="pkg-param" style="width:80px" value="43112" readonly>')
-html = html.replace("版本 1.0.0 · Tauri 2 · Windows 10+", "版本 0.1.0 · Tauri 2 · Windows 10+")
+html = html.replace("版本 1.0.0 · Tauri 2 · Windows 10+", "版本 0.3.0 · Tauri 2 · Windows 10+")
 
 # 4b. 掏空全部演示数据常量（运行时数据一律由 bridge.js 注入，杜绝任何原型残留）
 html = re.sub(r"const GROUPS = \[.*?\];", 'const GROUPS = ["局域网"];', html, count=1, flags=re.S)
@@ -279,7 +279,7 @@ html = html.replace("</style>", """
 
 # 18. 品牌更名：大橘 → 蓝莓特（LANMate 谐音）
 html = html.replace("大橘", "蓝莓特")
-html = html.replace("版本 0.1.0 · Tauri 2 · Windows 10+", "版本 0.2.0 · Tauri 2 · Windows 10+")
+
 
 # 19. 关于区：作者信息 + 开源仓库链接（替换原型演示的"开源许可"行）
 html = html.replace(
@@ -325,6 +325,9 @@ io.open(DST, "w", encoding="utf-8").write(html)
 _js = "\n".join(s for s in re.findall(r'<script[^>]*>(.*?)</script>', html, re.S) if "bridge.js" not in s[:50])
 _ids = set(re.findall(r'id="([^"]+)"', html))
 _dead = sorted({m.group(1) for m in re.finditer(r'\$\("#([A-Za-z0-9_-]+)"\)', _js) if m.group(1) not in _ids})
+# 桥接层内容（外链文件，用于桥接功能检查）
+bridge_path = os.path.join(os.path.dirname(DST), "bridge.js")
+js = io.open(bridge_path, encoding="utf-8").read() if os.path.isfile(bridge_path) else ""
 
 checks = {
     "无死元素引用": not _dead,
@@ -356,10 +359,16 @@ checks = {
     "昵称可保存": "saveNickname()" in html,
     "聊天文件已接": "chatShareFile()" in html,
     "已更名蓝莓特": "大橘" not in html and "蓝莓特 LANMate" in html,
-    "版本已升0.2.0": "版本 0.2.0" in html,
+    "版本已升0.3.0": "版本 0.3.0" in html,
     "自绘标题栏": "data-tauri-drag-region" in html and "btnWinClose" in html,
     "表情面板已加": 'onclick="toggleEmojiPanel()"' in html and 'id="emojiPanel"' in html,
     "图片消息样式": "img-msg" in html,
+    "图片灯箱已加": 'id="imgLightbox"' in html and "closeLightbox()" in html,
+    "传输记录真打开按钮": "原型演示：打开文件夹" not in html,
+    "拖拽发送已接": "__handleDroppedFiles" in js and "drag-drop-file" in js,
+    "历史持久化已接": "load_history" in js and "loadHistoryInto" in js,
+    "空会话预览已防护": '(!last?"":' in html and 'last?last.time:""' in html,
+    "openChatWith已接历史": "_openChatWith" in js,
 }
 print("index.html 构建完成: %d -> %d 字符" % (n0, len(html)))
 fails = 0
