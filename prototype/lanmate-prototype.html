@@ -635,6 +635,9 @@ svg.ic-s{width:16px;height:16px}
           <button class="active" data-ttab="scan">网段扫描</button>
           <button data-ttab="netdiag">网络诊断</button>
           <button data-ttab="dirs">常用目录</button>
+          <button data-ttab="wol">远程唤醒</button>
+          <button data-ttab="arp">ARP 邻居</button>
+          <button data-ttab="pingmon">Ping 监控</button>
         </div>
         <div class="scroll-area" id="toolsScan">
           <div style="display:flex;gap:10px;align-items:center;margin-bottom:12px;flex-wrap:wrap">
@@ -660,6 +663,37 @@ svg.ic-s{width:16px;height:16px}
             <button class="btn btn-primary btn-sm" style="height:32px" onclick="quickDirAdd()">添加</button>
           </div>
           <div id="dirList"></div>
+        </div>
+        <div class="scroll-area" id="toolsWol" style="display:none">
+          <div style="display:flex;gap:8px;align-items:center;margin-bottom:8px;flex-wrap:wrap">
+            <input class="pkg-param mono" id="wolMac" style="flex:1;min-width:220px" placeholder="目标网卡 MAC，如 AA:BB:CC:DD:EE:FF（冒号 / 连字符均可）" onkeydown="if(event.key==='Enter')wolSend()">
+            <button class="btn btn-primary" id="btnWolSend" onclick="wolSend()">发送唤醒</button>
+          </div>
+          <div class="crumb" style="margin-bottom:12px">向局域网发送 magic packet（UDP 广播，端口 9/7）唤醒已关机的电脑；目标机需在 BIOS 开启 Wake-on-LAN 且关机时保持网卡供电。广播包对网络无副作用。</div>
+          <div class="crumb" id="wolMsg" style="margin-bottom:12px"></div>
+          <div id="wolHistory"><div class="empty-state"><span class="cat">⚡</span>尚未发送过唤醒；最近使用过的 MAC 会显示在这里</div></div>
+        </div>
+        <div class="scroll-area" id="toolsArp" style="display:none">
+          <div style="display:flex;gap:10px;align-items:center;margin-bottom:12px;flex-wrap:wrap">
+            <button class="btn btn-primary" id="btnArpRefresh" onclick="arpRefresh()">刷新 ARP 表</button>
+            <span class="crumb">列出本机已知的 IP ↔ MAC 邻居并识别网卡厂商，可对任意邻居一键发送唤醒包</span>
+          </div>
+          <div id="arpList"><div class="empty-state"><span class="cat">📇</span>点击「刷新 ARP 表」，查看本机记录的局域网邻居设备</div></div>
+        </div>
+        <div class="scroll-area" id="toolsPingmon" style="display:none">
+          <div style="display:flex;gap:8px;align-items:center;margin-bottom:12px;flex-wrap:wrap">
+            <input class="pkg-param mono" id="pmHost" style="flex:1;min-width:180px" placeholder="监控目标，如 192.168.1.1（网关）" value="">
+            <button class="btn btn-primary" id="btnPmToggle" onclick="pmToggle()">开始监控</button>
+            <button class="btn btn-secondary" id="btnPmClear" onclick="pmClear()">清空</button>
+          </div>
+          <div style="display:flex;gap:16px;margin-bottom:10px;flex-wrap:wrap">
+            <span class="crumb">当前延迟 <b class="mono" id="pmNow">—</b> ms</span>
+            <span class="crumb">最小 / 平均 / 最大 <b class="mono" id="pmMinMax">— / — / —</b> ms</span>
+            <span class="crumb">已发 <b class="mono" id="pmSent">0</b> · 丢包 <b class="mono" id="pmLost">0</b>（<b class="mono" id="pmLossPct">0</b>%）</span>
+            <span class="st-dot" id="pmDot" style="display:inline-block"></span>
+          </div>
+          <canvas id="pmChart" width="720" height="160" style="width:100%;max-width:720px;border:1px solid var(--border-strong);border-radius:8px;background:var(--bg-panel)"></canvas>
+          <div class="crumb" style="margin-top:8px">每 2 秒 ping 一次目标并记录延迟；连续 3 次失败时状态灯变红。数据仅保留最近 60 个采样点。</div>
         </div>
       </section>
 
@@ -2033,7 +2067,12 @@ function renderTools(){
   $("#toolsScan").style.display=t==="scan"?"":"none";
   $("#toolsNetdiag").style.display=t==="netdiag"?"":"none";
   $("#toolsDirs").style.display=t==="dirs"?"":"none";
+  $("#toolsWol").style.display=t==="wol"?"":"none";
+  $("#toolsArp").style.display=t==="arp"?"":"none";
+  $("#toolsPingmon").style.display=t==="pingmon"?"":"none";
   if(t==="dirs")quickDirsRender();
+  if(t==="arp")arpDemo();
+  if(t==="pingmon")pmDemo();
 }
 $$("#toolsTabs button").forEach(b=>b.addEventListener("click",()=>{state.toolsTab=b.dataset.ttab;renderTools()}));
 function renderScanResults(rows){
@@ -2055,6 +2094,23 @@ function quickDirsRender(){
   $("#dirList").innerHTML=demo.map(d=>'<div class="dir-item"><span style="font-size:16px">📁</span><span class="mono">'+esc(d)+'</span><button class="btn btn-secondary btn-sm">打开</button><button class="btn btn-text btn-sm">移除</button></div>').join("");
 }
 function quickDirAdd(){showToast('原型演示：添加常用目录')}
+function arpDemo(){
+  const rows=[{ip:"192.168.1.1",mac:"c0:70:09:11:22:33",vendor:"Huawei",dynamic:true},{ip:"192.168.1.99",mac:"00:0c:29:aa:bb:cc",vendor:"VMware",dynamic:false}];
+  $("#arpList").innerHTML='<table class="table"><thead><tr><th>IP</th><th>MAC</th><th>厂商</th><th>类型</th><th></th></tr></thead><tbody>'+rows.map(r=>'<tr><td class="mono">'+esc(r.ip)+'</td><td class="mono">'+esc(r.mac)+'</td><td>'+(r.vendor?esc(r.vendor):'<span class="tag gray">未识别</span>')+'</td><td>'+(r.dynamic?'动态':'<span class="tag gray">静态</span>')+'</td><td><button class="btn btn-secondary btn-sm">唤醒</button></td></tr>').join("")+'</tbody></table>';
+}
+function wolSend(){showToast('原型演示：发送唤醒包')}
+function arpRefresh(){arpDemo()}
+function pmToggle(){showToast('原型演示：开始 Ping 监控')}
+function pmClear(){}
+function pmDemo(){
+  const c=$("#pmChart");if(!c)return;const ctx=c.getContext("2d");
+  ctx.clearRect(0,0,c.width,c.height);
+  const pts=[3,2,2,3,4,3,2,2,3,3,2,45,3,2,2,3,2,3,3,2,4,3,2,2,3,3,2,2,3,2,3,3,2,3,120,3,2,2,3,2];
+  ctx.strokeStyle="#3b82f6";ctx.lineWidth=1.5;ctx.beginPath();
+  pts.forEach((p,i)=>{const x=10+i*(700/(pts.length-1)),y=150-Math.min(p,200)/200*140;i?ctx.lineTo(x,y):ctx.moveTo(x,y)});
+  ctx.stroke();
+  $("#pmNow").textContent="3";$("#pmMinMax").textContent="2 / 5 / 120";$("#pmSent").textContent="40";$("#pmLost").textContent="0";$("#pmLossPct").textContent="0";
+}
 function renderNotes(){
   const demo=[{id:"demo1",text:"示例便签：周五前交机房巡检周报",ts:Date.now()}];
   $("#notesList").innerHTML=demo.map(n=>'<div class="note-card"><div class="note-time">'+new Date(n.ts).toLocaleString()+'</div><div class="note-text">'+esc(n.text)+'</div></div>').join("");

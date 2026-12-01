@@ -645,6 +645,33 @@ async fn net_port_check(host: String, port: u16) -> Result<bool, String> {
     .map_err(|e| format!("内部错误：{e}"))?
 }
 
+/// 发送 Wake-on-LAN magic packet（UDP 全局 + /24 定向广播，端口 9/7）。
+#[tauri::command]
+async fn wol_send(mac: String) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || lanmate_core::nettools::wol_send(&mac))
+        .await
+        .map_err(|e| format!("内部错误：{e}"))?
+}
+
+/// 读取本机 ARP 邻居表（含 OUI 厂商识别）。
+#[tauri::command]
+async fn arp_table() -> Result<Vec<lanmate_core::nettools::ArpEntry>, String> {
+    tauri::async_runtime::spawn_blocking(lanmate_core::nettools::arp_table)
+        .await
+        .map_err(|e| format!("内部错误：{e}"))?
+}
+
+/// 单次 ping（供持续监控循环调用），返回 RTT 毫秒；超时/失败为 null。
+#[tauri::command]
+async fn ping_once(host: String) -> Result<Option<u64>, String> {
+    if !lanmate_core::nettools::valid_host(&host) {
+        return Err("目标地址格式无效".into());
+    }
+    tauri::async_runtime::spawn_blocking(move || lanmate_core::nettools::ping_once(&host))
+        .await
+        .map_err(|e| format!("内部错误：{e}"))?
+}
+
 /// 常用目录快捷入口（持久化到 config.json 的 quick_dirs）。
 #[tauri::command]
 fn quick_dirs_get() -> Vec<String> {
@@ -918,6 +945,9 @@ fn main() {
             net_ping,
             net_tracert,
             net_port_check,
+            wol_send,
+            arp_table,
+            ping_once,
             quick_dirs_get,
             quick_dirs_set,
             note_list,

@@ -70,6 +70,9 @@ Typical scenarios:
 | 🧰 Subnet Scan | One-click scan of your /24 subnet: live hosts, open ports (445/3389/80, ...), latency, with LANMate machines flagged |
 | 🌐 Network Diagnostics | Ping / traceroute / port check in one place with streaming output — no need to open cmd |
 | 📂 Quick Folders | Persistent shortcuts to frequently used local folders, one click to open in Explorer |
+| ⚡ Wake-on-LAN | Send a magic packet (UDP broadcast on ports 9/7 + directed /24 broadcast) to wake a powered-off machine; accepts colon/hyphen MAC formats, history auto-saved |
+| 📇 ARP Neighbors | List the local ARP table (IP ↔ MAC) with built-in OUI vendor lookup (Huawei / H3C / Realtek / Intel / VMware, 48 common prefixes); wake any neighbor with one click |
+| 📈 Ping Monitor | Continuous ping of a gateway or key host (2s samples) with a live latency sparkline, min/avg/max stats, loss rate and a red status light after repeated failures |
 | 📝 Quick Notes | Local scratch pad with auto-save (Ctrl+Enter to save) |
 
 ### Desktop Experience
@@ -93,7 +96,7 @@ lanMate/
 │   │   │   ├── transport.rs    # TCP 43111 messaging (LMN1 frame protocol)
 │   │   │   ├── files.rs        # HTTP 43112 file station (Range resume)
 │   │   │   ├── assets.rs       # sysinfo-based asset collection
-│   │   │   ├── nettools.rs     # Subnet scan / ping / traceroute / port check
+│   │   │   ├── nettools.rs     # Subnet scan / ping / traceroute / port check / WoL / ARP / OUI vendor lookup
 │   │   │   ├── store.rs        # SQLite chat history
 │   │   │   └── ...
 │   │   └── lanmate-service/    # Windows service (reserved)
@@ -161,12 +164,14 @@ cargo test -p lanmate-core
 - **Inspect a machine's hardware**: Asset Overview → "View assets" on an online machine (the peer gets notified)
 - **Troubleshoot an unreachable IP**: Toolbox → Network Diagnostics → enter the IP, then Ping / Traceroute / Port check
 - **See who is on the subnet**: Toolbox → Subnet Scan → one click; LANMate machines are flagged
+- **Wake a lab machine remotely**: Toolbox → Wake-on-LAN → enter the target MAC (WoL must be enabled in BIOS; look the MAC up in ARP Neighbors first)
+- **Watch the gateway's stability**: Toolbox → Ping Monitor → enter the gateway IP and start; loss and latency curves update live
 
 ## Test Suite
 
-- **Core unit tests** (19): discovery/messaging/file-station e2e, protocol codecs, subnet scanning, ping decoding, etc.
-- **UI static checks** (56): dead references, empty-collection guards, feature wiring, version consistency
-- **Headless E2E** (v0.4: 9 + regression: 21 + v0.5: 10): works on locked screens; an injected executor drives the exact same product functions a user would click, with milestone-trace assertions covering dual-machine discovery, messaging, drag-drop send, file station download, batch dispatch, notices, mass image send, export, subnet scan, and notes end-to-end
+- **Core unit tests** (24): discovery/messaging/file-station e2e, protocol codecs, subnet scanning, ping decoding, MAC parsing, magic packet, ARP parsing & OUI lookup, etc.
+- **UI static checks** (62): dead references, empty-collection guards, feature wiring, version consistency
+- **Headless E2E** (v0.6: 12 + v0.5: 10 + v0.4: 9 + regression: 21): works on locked screens; an injected executor drives the exact same product functions a user would click, with milestone-trace assertions covering dual-machine discovery, messaging, drag-drop send, file station download, batch dispatch, notices, mass image send, export, subnet scan, notes, WoL, ARP and ping_once end-to-end
 
 ## Roadmap
 
@@ -175,9 +180,9 @@ cargo test -p lanmate-core
 - [x] v0.3 System tray, notifications, global hotkey, drag-drop send (folder auto-zip), chat history persistence
 - [x] v0.4 Broadcast notices, status & signature, quick phrases, chat export, mass image send, asset overview
 - [x] v0.5 Toolbox (subnet scan / network diagnostics / quick folders) + quick notes
+- [x] v0.6 Wake-on-LAN / ARP neighbors with vendor lookup / continuous ping monitor
 - [ ] Software deployment page (remote silent install, needs a deployment agent)
 - [ ] Persistent receive directory + inbox history
-- [ ] Wake-on-LAN / ARP table viewer
 - [ ] Direct screenshot sending, dark theme, i18n
 - [ ] NSIS installer / auto-update
 - [ ] macOS / Linux support, encrypted transfer (planned for v2.0)

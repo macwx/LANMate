@@ -215,7 +215,7 @@ if gi > 0:
 # 端口：显示真实端口（只读）
 html = html.replace('<input class="pkg-param" style="width:80px" value="9500"><input class="pkg-param" style="width:80px" value="9501"><input class="pkg-param" style="width:80px" value="8899">',
                     '<input class="pkg-param" style="width:80px" value="43110" readonly><input class="pkg-param" style="width:80px" value="43111" readonly><input class="pkg-param" style="width:80px" value="43112" readonly>')
-html = html.replace("版本 1.0.0 · Tauri 2 · Windows 10+", "版本 0.5.0 · Tauri 2 · Windows 10+")
+html = html.replace("版本 1.0.0 · Tauri 2 · Windows 10+", "版本 0.6.0 · Tauri 2 · Windows 10+")
 
 # 4b. 掏空全部演示数据常量（运行时数据一律由 bridge.js 注入，杜绝任何原型残留）
 html = re.sub(r"const GROUPS = \[.*?\];", 'const GROUPS = ["局域网"];', html, count=1, flags=re.S)
@@ -387,7 +387,13 @@ checks = {
     "网络诊断已接线": "net_ping" in js and "net_tracert" in js and "net_port_check" in js and "nettool-line" in js,
     "常用目录已接线": "quick_dirs_get" in js and "quickDirAdd" in js and "quick_dirs_set" in js,
     "便签已接线": "note_list" in js and "noteAdd" in js and "note_delete" in js,
-    "版本已升0.5.0": "版本 0.5.0" in html,
+    "唤醒页已加": 'id="toolsWol"' in html and 'id="wolMac"' in html and 'id="btnWolSend"' in html,
+    "唤醒已接线": "wol_send" in js and "wolSendMac" in js and "wol_history" in js,
+    "ARP页已加": 'id="toolsArp"' in html and 'id="arpList"' in html and 'id="btnArpRefresh"' in html,
+    "ARP已接线": "arp_table" in js and "arpRefresh" in js,
+    "Ping监控页已加": 'id="toolsPingmon"' in html and 'id="pmChart"' in html and 'id="btnPmToggle"' in html,
+    "Ping监控已接线": "ping_once" in js and "pmToggle" in js and "pmDraw" in js,
+    "版本已升0.6.0": "版本 0.6.0" in html,
 }
 print("index.html 构建完成: %d -> %d 字符" % (n0, len(html)))
 fails = 0

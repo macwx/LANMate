@@ -305,6 +305,22 @@
           __e2eTrace(left5.some(n=>n.text==="E2E便签测试")?"v5-notes-FAIL":"v5-notes-ok");
         }catch(e){__e2eTrace("v5-notes-ERR:"+String(e&&e.message||e).slice(0,60))}
         await new Promise(r=>setTimeout(r,2000));
+        /* ---- v0.6：WoL / ARP / ping_once（真实命令调用） ---- */
+        try{
+          showPage("tools");state.toolsTab="wol";renderTools();
+          await invoke("wol_send",{mac:"02:00:5E:00:00:E2"});
+          __e2eTrace("at-v6-wol");
+          await new Promise(r=>setTimeout(r,2000));
+          const mac2=await invoke("wol_send",{mac:"02-00-5E-00-00-E2"});
+          __e2eTrace(mac2===null?"v6-wol-ok":"v6-wol-FAIL");
+          await new Promise(r=>setTimeout(r,2000));
+          const arp=await invoke("arp_table");
+          __e2eTrace(Array.isArray(arp)?"at-v6-arp:n="+arp.length:"v6-arp-FAIL");
+          await new Promise(r=>setTimeout(r,2000));
+          const rt=await invoke("ping_once",{host:"127.0.0.1"});
+          __e2eTrace(rt!=null?"v6-ping-ok:"+rt+"ms":"v6-ping-FAIL");
+        }catch(e){__e2eTrace("v6-ERR:"+String(e&&e.message||e).slice(0,60))}
+        await new Promise(r=>setTimeout(r,2000));
         /* 收尾切回聊天页：保持与 v0.4 相同的最终可见状态（回归断言依赖聊天预览可见） */
         openChatWith(t.id);
         await new Promise(r=>setTimeout(r,800));
@@ -1300,7 +1316,12 @@
     $("#toolsScan").style.display=t==="scan"?"":"none";
     $("#toolsNetdiag").style.display=t==="netdiag"?"":"none";
     $("#toolsDirs").style.display=t==="dirs"?"":"none";
+    $("#toolsWol").style.display=t==="wol"?"":"none";
+    $("#toolsArp").style.display=t==="arp"?"":"none";
+    $("#toolsPingmon").style.display=t==="pingmon"?"":"none";
     if(t==="dirs")quickDirsRender();
+    if(t==="wol")wolHistoryRender();
+    if(t==="arp")arpRefresh();
   };
   window.renderScanResults=function(rows){
     const box=$("#scanResults");if(!box)return;
@@ -1419,6 +1440,161 @@
       quickDirsRender();showToast("已添加常用目录");
     }catch(e){showToast("添加失败："+e)}
   };
+
+  /* ---- 9b. 远程唤醒（WoL magic packet，历史记录存 localStorage） ---- */
+  function wolHistGet(){
+    try{return JSON.parse(localStorage.getItem("wol_history")||"[]")}catch(_){return []}
+  }
+  function wolHistPush(mac){
+    const h=wolHistGet().filter(m=>m!==mac);
+    h.unshift(mac);
+    try{localStorage.setItem("wol_history",JSON.stringify(h.slice(0,12)))}catch(_){}
+  }
+  window.wolHistoryRender=function(){
+    const box=$("#wolHistory");if(!box)return;
+    const h=wolHistGet();
+    box.innerHTML=h.length?h.map(m=>`<div class="dir-item">
+      <span style="font-size:16px">⚡</span>
+      <span class="mono">${esc(m)}</span>
+      <button class="btn btn-secondary btn-sm" onclick="wolSendMac('${esc(m)}')">唤醒</button>
+    </div>`).join(""):'<div class="empty-state"><span class="cat">⚡</span>尚未发送过唤醒；最近使用过的 MAC 会显示在这里</div>';
+  };
+  window.wolSendMac=async function(mac){
+    const msg=$("#wolMsg");
+    try{
+      await invoke("wol_send",{mac});
+      wolHistPush(mac);
+      if(msg)msg.innerHTML='<span style="color:var(--ok,#22c55e)">✅ 唤醒包已发送到 '+esc(mac)+'（UDP 广播）</span>';
+      wolHistoryRender();
+      showToast("唤醒包已发送");
+    }catch(e){
+      if(msg)msg.innerHTML='<span style="color:#ef4444">❌ 发送失败：'+esc(String(e))+'</span>';
+      showToast("唤醒包发送失败："+e);
+    }
+  };
+  window.wolSend=async function(){
+    const inp=$("#wolMac");
+    const mac=((inp&&inp.value)||"").trim();
+    if(!mac){showToast("请输入目标网卡 MAC 地址");return}
+    const btn=$("#btnWolSend");
+    if(btn){btn.disabled=true;btn.textContent="发送中…"}
+    await wolSendMac(mac);
+    if(btn){btn.disabled=false;btn.textContent="发送唤醒"}
+  };
+
+  /* ---- 9c. ARP 邻居表（厂商识别 + 一键唤醒） ---- */
+  window.arpRefresh=async function(){
+    const box=$("#arpList");
+    if(!box)return;
+    box.innerHTML='<div class="empty-state">读取本机 ARP 表…</div>';
+    try{
+      const rows=await invoke("arp_table");
+      if(!rows.length){
+        box.innerHTML='<div class="empty-state"><span class="cat">📇</span>ARP 表为空（刚开机或刚换网络属正常）——先 ping 一下网关或跑一次网段扫描，再回来刷新</div>';
+        return;
+      }
+      box.innerHTML=`<table class="table"><thead><tr><th>IP 地址</th><th>MAC 地址</th><th>厂商</th><th>类型</th><th></th></tr></thead><tbody>
+      ${rows.map(r=>`<tr class="hoverable">
+        <td class="mono">${esc(r.ip)}</td>
+        <td class="mono">${esc(r.mac)}</td>
+        <td>${r.vendor?esc(r.vendor):'<span class="tag gray">未识别</span>'}</td>
+        <td>${r.dynamic?'动态':'<span class="tag gray">静态</span>'}</td>
+        <td><button class="btn btn-secondary btn-sm" onclick="showPage('tools');state.toolsTab='wol';renderTools();wolSendMac('${esc(r.mac)}')">唤醒</button></td>
+      </tr>`).join("")}
+      </tbody></table>`;
+    }catch(e){
+      box.innerHTML='<div class="empty-state">读取失败：'+esc(String(e))+'</div>';
+    }
+  };
+
+  /* ---- 9d. Ping 持续监控（每 2 秒采样，最近 60 点 sparkline） ---- */
+  const pm={running:false,host:"",timer:null,data:[],sent:0,lost:0,failStreak:0};
+  function pmStats(){
+    const ok=pm.data.filter(p=>p!=null);
+    const min=ok.length?Math.min(...ok):null;
+    const max=ok.length?Math.max(...ok):null;
+    const avg=ok.length?Math.round(ok.reduce((a,b)=>a+b,0)/ok.length):null;
+    const set=(id,v)=>{const el=$(id);if(el)el.textContent=v==null?"—":v};
+    set("#pmNow",pm.data.length?pm.data[pm.data.length-1]:null);
+    set("#pmMinMax",ok.length?(min+" / "+avg+" / "+max):null);
+    const sent=$("#pmSent"),lost=$("#pmLost"),pct=$("#pmLossPct");
+    if(sent)sent.textContent=pm.sent;
+    if(lost)lost.textContent=pm.lost;
+    if(pct)pct.textContent=pm.sent?Math.round(pm.lost/pm.sent*100):0;
+  }
+  function pmDraw(){
+    const c=$("#pmChart");if(!c)return;
+    const ctx=c.getContext("2d");
+    ctx.clearRect(0,0,c.width,c.height);
+    const N=60,pts=pm.data.slice(-N);
+    if(!pts.length)return;
+    const peak=Math.max(50,...pts.filter(p=>p!=null).map(p=>p*1.3));
+    const W=c.width-20,H=c.height-20;
+    /* 失败点标红竖线 */
+    pts.forEach((p,i)=>{
+      const x=10+i*(W/(N-1));
+      if(p==null){ctx.fillStyle="#ef4444";ctx.fillRect(x-1,10,3,H)}
+    });
+    const okIdx=pts.map((p,i)=>p!=null?i:-1).filter(i=>i>=0);
+    if(okIdx.length>1){
+      ctx.strokeStyle="#3b82f6";ctx.lineWidth=1.5;ctx.beginPath();
+      okIdx.forEach((i,k)=>{
+        const x=10+i*(W/(N-1)),y=10+H-(pts[i]/peak)*H;
+        k?ctx.lineTo(x,y):ctx.moveTo(x,y);
+      });
+      ctx.stroke();
+    }
+    ctx.fillStyle="#94a3b8";ctx.font="11px monospace";
+    ctx.fillText(peak+"ms",c.width-52,16);
+    ctx.fillText("0ms",4,c.height-4);
+  }
+  async function pmTick(){
+    if(!pm.running)return;
+    pm.sent++;
+    let ms=null;
+    try{ms=await invoke("ping_once",{host:pm.host})}catch(_){}
+    if(ms==null){pm.lost++;pm.failStreak++}else{pm.failStreak=0}
+    pm.data.push(ms);
+    if(pm.data.length>60)pm.data.shift();
+    const dot=$("#pmDot");
+    if(dot){
+      if(pm.failStreak>=3)dot.style.background="#ef4444";
+      else if(ms==null)dot.style.background="#f59e0b";
+      else dot.style.background="#22c55e";
+    }
+    pmStats();pmDraw();
+  }
+  window.pmToggle=function(){
+    const inp=$("#pmHost"),btn=$("#btnPmToggle");
+    if(pm.running){
+      pm.running=false;
+      if(pm.timer)clearInterval(pm.timer);
+      if(btn)btn.textContent="开始监控";
+      showToast("监控已停止");
+      return;
+    }
+    const h=((inp&&inp.value)||"").trim();
+    if(!h){showToast("请先输入监控目标 IP");return}
+    pm.host=h;pm.running=true;pm.failStreak=0;
+    if(btn)btn.textContent="停止监控";
+    pmTick();
+    pm.timer=setInterval(pmTick,2000);
+  };
+  window.pmClear=function(){
+    pm.data=[];pm.sent=0;pm.lost=0;
+    pmStats();
+    const c=$("#pmChart");
+    if(c){const ctx=c.getContext("2d");ctx.clearRect(0,0,c.width,c.height)}
+  };
+  /* 离开页面时停止监控，避免后台空转 */
+  document.addEventListener("click",()=>{
+    const page=$("#page-tools");
+    if(page&&page.style.display==="none"&&pm.running){
+      pm.running=false;
+      if(pm.timer)clearInterval(pm.timer);
+      const btn=$("#btnPmToggle");if(btn)btn.textContent="开始监控";
+    }
+  },true);
 
   /* ---- 10. 便签（本机速记，notes.json 持久化） ---- */
   window.renderNotes=async function(){
