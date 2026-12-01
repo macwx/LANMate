@@ -84,18 +84,18 @@ function Start-Both {
     param($appArgs)
     Get-Process lanmate-app,probe_node -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
     Start-Sleep -Seconds 2
-    Remove-Item $LOG -ErrorAction SilentlyContinue
+    [System.IO.File]::Delete($LOG)
     [System.IO.File]::WriteAllText($CFG, '{ "nickname": "E2E-Tester" }', (New-Object System.Text.UTF8Encoding($false)))
-    Remove-Item Env:LANMATE_NODE_ID -ErrorAction SilentlyContinue
+    [Environment]::SetEnvironmentVariable("LANMATE_NODE_ID", $null)
     if($appArgs){ Start-Process -FilePath $EXE -ArgumentList $appArgs } else { Start-Process -FilePath $EXE }
     Start-Sleep -Milliseconds 2500
     $env:PROBE_KEEP_SECS = "900"
     $env:PROBE_WAIT_USER = "E2E-Tester"
     $env:LANMATE_NODE_ID = "probe-e2e-node"
     Start-Process -FilePath $PROBE
-    Remove-Item Env:PROBE_KEEP_SECS -ErrorAction SilentlyContinue
-    Remove-Item Env:PROBE_WAIT_USER -ErrorAction SilentlyContinue
-    Remove-Item Env:LANMATE_NODE_ID -ErrorAction SilentlyContinue
+    [Environment]::SetEnvironmentVariable("PROBE_KEEP_SECS", $null)
+    [Environment]::SetEnvironmentVariable("PROBE_WAIT_USER", $null)
+    [Environment]::SetEnvironmentVariable("LANMATE_NODE_ID", $null)
     return Wait-AppWindow
 }
 # Bind-order self-heal: fresh exe launch can be delayed by Defender; probe may bind UDP
@@ -110,9 +110,9 @@ function EnsureProbeSeen($hwnd){
     Start-Sleep -Seconds 1
     $env:PROBE_KEEP_SECS = "900"; $env:PROBE_WAIT_USER = "E2E-Tester"; $env:LANMATE_NODE_ID = "probe-e2e-node"
     Start-Process -FilePath $PROBE
-    Remove-Item Env:PROBE_KEEP_SECS -ErrorAction SilentlyContinue
-    Remove-Item Env:PROBE_WAIT_USER -ErrorAction SilentlyContinue
-    Remove-Item Env:LANMATE_NODE_ID -ErrorAction SilentlyContinue
+    [Environment]::SetEnvironmentVariable("PROBE_KEEP_SECS", $null)
+    [Environment]::SetEnvironmentVariable("PROBE_WAIT_USER", $null)
+    [Environment]::SetEnvironmentVariable("LANMATE_NODE_ID", $null)
     for($i=0;$i -lt 10;$i++){
         if((WindowText $hwnd) -match "测试-悟空"){ return $true }
         Start-Sleep -Seconds 2
@@ -132,7 +132,7 @@ New-Item -ItemType Directory -Force -Path "$dropDir\nested" | Out-Null
 [System.IO.File]::WriteAllText("$dropDir\readme.txt", "lanmate folder transfer e2e")
 [System.IO.File]::WriteAllText("$dropDir\nested\deep.txt", "nested file content")
 $exportDest = "$ROOT\tools\e2e_export.txt"
-Remove-Item $exportDest -Force -ErrorAction SilentlyContinue
+[System.IO.File]::Delete($exportDest)
 
 $h = Start-Both @("--e2e-steps","--e2e-drop=$dropDir","--e2e-export=$exportDest")
 if($h -eq [IntPtr]::Zero -or $h -eq 0){ Write-Output "FATAL: no app window"; Get-Process probe_node -ErrorAction SilentlyContinue | Stop-Process -Force; exit 1 }
@@ -198,7 +198,7 @@ Shot "v19-v04-final.png"
 # teardown
 Get-Process probe_node -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
 Get-Process lanmate-app -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
-Remove-Item $CFG -ErrorAction SilentlyContinue
+[System.IO.File]::Delete($CFG)
 
 $lines = @("===== V0.4 FEATURE E2E RESULT =====")
 $lines += $script:PASS | ForEach-Object { "PASS $_" }

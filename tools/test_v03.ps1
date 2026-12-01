@@ -103,18 +103,18 @@ function Start-Both {
     param($appArgs)
     Get-Process lanmate-app,probe_node -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
     Start-Sleep -Seconds 2
-    Remove-Item $LOG -ErrorAction SilentlyContinue
+    [System.IO.File]::Delete($LOG)
     [System.IO.File]::WriteAllText($CFG, '{ "nickname": "E2E-Tester" }', (New-Object System.Text.UTF8Encoding($false)))
-    Remove-Item Env:LANMATE_NODE_ID -ErrorAction SilentlyContinue
+    [Environment]::SetEnvironmentVariable("LANMATE_NODE_ID", $null)
     if($appArgs){ Start-Process -FilePath $EXE -ArgumentList $appArgs } else { Start-Process -FilePath $EXE }
     Start-Sleep -Milliseconds 2500
     $env:PROBE_KEEP_SECS = "600"
     $env:PROBE_WAIT_USER = "E2E-Tester"
     $env:LANMATE_NODE_ID = "probe-e2e-node"
     Start-Process -FilePath $PROBE
-    Remove-Item Env:PROBE_KEEP_SECS -ErrorAction SilentlyContinue
-    Remove-Item Env:PROBE_WAIT_USER -ErrorAction SilentlyContinue
-    Remove-Item Env:LANMATE_NODE_ID -ErrorAction SilentlyContinue
+    [Environment]::SetEnvironmentVariable("PROBE_KEEP_SECS", $null)
+    [Environment]::SetEnvironmentVariable("PROBE_WAIT_USER", $null)
+    [Environment]::SetEnvironmentVariable("LANMATE_NODE_ID", $null)
     return Wait-AppWindow
 }
 # Self-heal: fresh exe first launch can be delayed by Defender scanning, so the probe
@@ -130,9 +130,9 @@ function EnsureProbeSeen($hwnd){
     Start-Sleep -Seconds 1
     $env:PROBE_KEEP_SECS = "600"; $env:PROBE_WAIT_USER = "E2E-Tester"; $env:LANMATE_NODE_ID = "probe-e2e-node"
     Start-Process -FilePath $PROBE
-    Remove-Item Env:PROBE_KEEP_SECS -ErrorAction SilentlyContinue
-    Remove-Item Env:PROBE_WAIT_USER -ErrorAction SilentlyContinue
-    Remove-Item Env:LANMATE_NODE_ID -ErrorAction SilentlyContinue
+    [Environment]::SetEnvironmentVariable("PROBE_KEEP_SECS", $null)
+    [Environment]::SetEnvironmentVariable("PROBE_WAIT_USER", $null)
+    [Environment]::SetEnvironmentVariable("LANMATE_NODE_ID", $null)
     for($i=0;$i -lt 10;$i++){
         if((WindowText $hwnd) -match "测试-悟空"){ return $true }
         Start-Sleep -Seconds 2
@@ -175,9 +175,9 @@ Check "V3 chat message delivered (persistence seed)" $okHello
 Get-Process lanmate-app,probe_node -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
 Start-Sleep -Seconds 2
 # start app alone first, hide it BEFORE probe starts so the welcome arrives while hidden
-Remove-Item $LOG -ErrorAction SilentlyContinue
+[System.IO.File]::Delete($LOG)
 [System.IO.File]::WriteAllText($CFG, '{ "nickname": "E2E-Tester" }', (New-Object System.Text.UTF8Encoding($false)))
-Remove-Item Env:LANMATE_NODE_ID -ErrorAction SilentlyContinue
+[Environment]::SetEnvironmentVariable("LANMATE_NODE_ID", $null)
 Start-Process -FilePath $EXE
 Start-Sleep -Milliseconds 3500
 $h = Wait-AppWindow
@@ -189,9 +189,9 @@ Check "B1 close hides to tray (process alive)" ($hidden -and ((Get-Process lanma
 # probe starts now: welcome message arrives while window is hidden -> notification + flash
 $env:PROBE_KEEP_SECS = "600"; $env:PROBE_WAIT_USER = "E2E-Tester"; $env:LANMATE_NODE_ID = "probe-e2e-node"
 Start-Process -FilePath $PROBE
-Remove-Item Env:PROBE_KEEP_SECS -ErrorAction SilentlyContinue
-Remove-Item Env:PROBE_WAIT_USER -ErrorAction SilentlyContinue
-Remove-Item Env:LANMATE_NODE_ID -ErrorAction SilentlyContinue
+[Environment]::SetEnvironmentVariable("PROBE_KEEP_SECS", $null)
+[Environment]::SetEnvironmentVariable("PROBE_WAIT_USER", $null)
+[Environment]::SetEnvironmentVariable("LANMATE_NODE_ID", $null)
 Start-Sleep -Seconds 20
 FullShot "v16-notification-toast.png"
 $stillHidden = -not [V3]::IsWindowVisible($h)
@@ -240,7 +240,7 @@ Shot "v15-history.png"
 # teardown
 Get-Process probe_node -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
 Get-Process lanmate-app -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
-Remove-Item $CFG -ErrorAction SilentlyContinue
+[System.IO.File]::Delete($CFG)
 
 $lines = @("===== V0.3 FEATURE E2E RESULT =====")
 $lines += $script:PASS | ForEach-Object { "PASS $_" }

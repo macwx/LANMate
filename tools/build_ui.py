@@ -215,7 +215,7 @@ if gi > 0:
 # 端口：显示真实端口（只读）
 html = html.replace('<input class="pkg-param" style="width:80px" value="9500"><input class="pkg-param" style="width:80px" value="9501"><input class="pkg-param" style="width:80px" value="8899">',
                     '<input class="pkg-param" style="width:80px" value="43110" readonly><input class="pkg-param" style="width:80px" value="43111" readonly><input class="pkg-param" style="width:80px" value="43112" readonly>')
-html = html.replace("版本 1.0.0 · Tauri 2 · Windows 10+", "版本 0.4.0 · Tauri 2 · Windows 10+")
+html = html.replace("版本 1.0.0 · Tauri 2 · Windows 10+", "版本 0.5.0 · Tauri 2 · Windows 10+")
 
 # 4b. 掏空全部演示数据常量（运行时数据一律由 bridge.js 注入，杜绝任何原型残留）
 html = re.sub(r"const GROUPS = \[.*?\];", 'const GROUPS = ["局域网"];', html, count=1, flags=re.S)
@@ -361,7 +361,6 @@ checks = {
     "昵称可保存": "saveNickname()" in html,
     "聊天文件已接": "chatShareFile()" in html,
     "已更名蓝莓特": "大橘" not in html and "蓝莓特 LANMate" in html,
-    "版本已升0.4.0": "版本 0.4.0" in html,
     "自绘标题栏": "data-tauri-drag-region" in html and "btnWinClose" in html,
     "表情面板已加": 'onclick="toggleEmojiPanel()"' in html and 'id="emojiPanel"' in html,
     "图片消息样式": "img-msg" in html,
@@ -381,6 +380,14 @@ checks = {
     "导出入口已加": "exportChat()" in html and "export_chat_text" in js,
     "状态签名展示": "m.status" in html and "m.sig" in html,
     "目录打包已接": "zip_folder" in js and "path_kind" in js,
+    "工具箱页已加": 'id="page-tools"' in html and 'id="btnSubnetScan"' in html and 'id="ndOutput"' in html,
+    "便签页已加": 'id="page-notes"' in html and 'id="notesList"' in html and 'id="noteInput"' in html,
+    "导航已加工具箱便签": 'data-page="tools"' in html and 'data-page="notes"' in html,
+    "网段扫描已接线": "scan_subnet" in js and "startSubnetScan" in js and "scan-progress" in js,
+    "网络诊断已接线": "net_ping" in js and "net_tracert" in js and "net_port_check" in js and "nettool-line" in js,
+    "常用目录已接线": "quick_dirs_get" in js and "quickDirAdd" in js and "quick_dirs_set" in js,
+    "便签已接线": "note_list" in js and "noteAdd" in js and "note_delete" in js,
+    "版本已升0.5.0": "版本 0.5.0" in html,
 }
 print("index.html 构建完成: %d -> %d 字符" % (n0, len(html)))
 fails = 0

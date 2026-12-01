@@ -58,7 +58,7 @@ function Shot($name){ powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$
 
 Get-Process lanmate-app,probe_node -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
 Start-Sleep -Seconds 2
-Remove-Item $LOG -ErrorAction SilentlyContinue
+[System.IO.File]::Delete($LOG)
 [System.IO.File]::WriteAllText($CFG, '{ "nickname": "E2E-Tester" }', (New-Object System.Text.UTF8Encoding($false)))
 # clear ONLY probe test rows from chat history
 python -c "import sqlite3,os; p=os.path.expandvars(r'%APPDATA%\lanmate\chat_history.db'); con=sqlite3.connect(p) if os.path.exists(p) else None; print('deleted', con.execute('DELETE FROM messages WHERE peer=?',('probe-e2e-node',)).rowcount if con else 0, 'probe rows'); con and con.commit(); con and con.close()"
@@ -68,17 +68,17 @@ $dropFile = "$ROOT\tools\e2e_drop_file.txt"
 $dispatchFile = "$ROOT\tools\e2e_dispatch_test.txt"
 [System.IO.File]::WriteAllText($dispatchFile, ("lanmate-autopull-payload-" + ("z"*100) + "`n") * 7000)
 $exportDest = "$ROOT\tools\e2e_export_reg.txt"
-Remove-Item $exportDest -Force -ErrorAction SilentlyContinue
-Get-ChildItem "$ROOT\tools\probe_recv" -ErrorAction SilentlyContinue | Remove-Item -Force -ErrorAction SilentlyContinue
+[System.IO.File]::Delete($exportDest)
+if(Test-Path "$ROOT\tools\probe_recv"){Get-ChildItem "$ROOT\tools\probe_recv" | ForEach-Object { [System.IO.File]::Delete($_.FullName); if($_.PSIsContainer){ [System.IO.Directory]::Delete($_.FullName, $true) } }}
 
-Remove-Item Env:LANMATE_NODE_ID -ErrorAction SilentlyContinue
+[Environment]::SetEnvironmentVariable("LANMATE_NODE_ID", $null)
 Start-Process -FilePath $EXE -ArgumentList "--e2e-steps","--e2e-autodispatch=$dispatchFile","--e2e-drop=$dropFile","--e2e-export=$exportDest"
 Start-Sleep -Milliseconds 2500
 $env:PROBE_KEEP_SECS = "900"; $env:PROBE_WAIT_USER = "E2E-Tester"; $env:LANMATE_NODE_ID = "probe-e2e-node"
 Start-Process -FilePath $PROBE
-Remove-Item Env:PROBE_KEEP_SECS -ErrorAction SilentlyContinue
-Remove-Item Env:PROBE_WAIT_USER -ErrorAction SilentlyContinue
-Remove-Item Env:LANMATE_NODE_ID -ErrorAction SilentlyContinue
+[Environment]::SetEnvironmentVariable("PROBE_KEEP_SECS", $null)
+[Environment]::SetEnvironmentVariable("PROBE_WAIT_USER", $null)
+[Environment]::SetEnvironmentVariable("LANMATE_NODE_ID", $null)
 
 $h = [IntPtr]::Zero
 for($i=0;$i -lt 30;$i++){
@@ -97,9 +97,9 @@ if(-not $seen){
     Start-Sleep -Seconds 1
     $env:PROBE_KEEP_SECS = "900"; $env:PROBE_WAIT_USER = "E2E-Tester"; $env:LANMATE_NODE_ID = "probe-e2e-node"
     Start-Process -FilePath $PROBE
-    Remove-Item Env:PROBE_KEEP_SECS -ErrorAction SilentlyContinue
-    Remove-Item Env:PROBE_WAIT_USER -ErrorAction SilentlyContinue
-    Remove-Item Env:LANMATE_NODE_ID -ErrorAction SilentlyContinue
+    [Environment]::SetEnvironmentVariable("PROBE_KEEP_SECS", $null)
+    [Environment]::SetEnvironmentVariable("PROBE_WAIT_USER", $null)
+    [Environment]::SetEnvironmentVariable("LANMATE_NODE_ID", $null)
     for($i=0;$i -lt 10;$i++){ if((WindowText $h) -match "测试-悟空"){$seen=$true;break}; Start-Sleep -Seconds 2 }
 }
 Check "R1 peer discovery (probe in machine list)" $seen
@@ -143,8 +143,14 @@ for($i=0;$i -lt 40;$i++){
 Check "R13 chat export content correct" $okExp
 
 # ---- session preview sanity + executor full run ----
-$text = WindowText $h
-Check "R2d session preview not undefined" (($text -match "E2E测试短语") -and ($text -notmatch "(?m)^undefined\s*$"))
+# (v0.5 executor 在导出后还有工具箱/便签步骤，聊天页在此期间隐藏，需轮询等待最终状态)
+$okR2d=$false
+for($i=0;$i -lt 90;$i++){
+    $text = WindowText $h
+    if(($text -match "E2E测试短语") -and ($text -notmatch "(?m)^undefined\s*$")){$okR2d=$true;break}
+    Start-Sleep -Seconds 2
+}
+Check "R2d session preview not undefined" $okR2d
 $okDone=$false
 for($i=0;$i -lt 45;$i++){ if((WindowText $h) -match "E2E:done"){$okDone=$true;break}; Start-Sleep -Seconds 2 }
 $t2 = WindowText $h
@@ -172,7 +178,7 @@ public class PMH { [DllImport("user32.dll")] public static extern bool PostMessa
 
 # teardown
 Get-Process lanmate-app -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
-Remove-Item $CFG -ErrorAction SilentlyContinue
+[System.IO.File]::Delete($CFG)
 
 $lines = @("===== HEADLESS REGRESSION RESULT =====")
 $lines += $script:PASS | ForEach-Object { "PASS $_" }

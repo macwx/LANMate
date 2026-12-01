@@ -19,3 +19,15 @@ Thumbs.db
 # 临时文件
 ~$*
 *.log
+
+# E2E 测试临时产物（不入库）
+tools/e2e_*
+tools/probe.err
+tools/probe_recv/
+tools/e2e_shots/
+tools/*_report.txt
+tools/headless_report.txt
+tools/diag_r2d_text.txt
+
+# 项目本地记忆（WorkBuddy）
+.workbuddy/

@@ -127,6 +127,8 @@ pub fn start(self_peer: PeerInfo) -> Result<DiscoveryHandle> {
                     if let Err(e) = sock_tx.send_to(&packet, (*baddr, DISCOVERY_PORT)) {
                         #[cfg(debug_assertions)]
                         eprintln!("[discovery-tx] 发送失败 {baddr}: {e}");
+                        #[cfg(not(debug_assertions))]
+                        let _ = e;
                     }
                 }
                 // 分片 sleep，保证 stop 能及时生效

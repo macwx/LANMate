@@ -10,6 +10,7 @@ pub mod config;
 pub mod discovery;
 pub mod error;
 pub mod files;
+pub mod nettools;
 pub mod peer;
 pub mod store;
 pub mod transport;
@@ -22,5 +23,6 @@ pub use config::{
 };
 pub use discovery::{self_info, decode_packet, encode_packet, DiscoveryHandle};
 pub use error::{LanError, Result};
+pub use nettools::ScanHost;
 pub use peer::PeerInfo;
 pub use transport::{Inbound, TransportHandle};

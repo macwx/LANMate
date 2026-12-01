@@ -265,6 +265,49 @@
           }catch(e){__e2eTrace("v4-export-ERR:"+String(e&&e.message||e).slice(0,60))}
           await new Promise(r=>setTimeout(r,800));
         }
+        /* ---- v0.5：工具箱（ping / 端口探测 / 常用目录 / 网段扫描） ---- */
+        try{
+          showPage("tools");
+          __e2eTrace("at-tools");
+          const pr=await invoke("net_ping",{host:"127.0.0.1"});
+          __e2eTrace(pr&&String(pr).toLowerCase().indexOf("ttl")>=0?"v5-ping-ok":"v5-ping-FAIL:"+String(pr).slice(0,40));
+          await new Promise(r=>setTimeout(r,2000));
+          const pc=await invoke("net_port_check",{host:"127.0.0.1",port:43112});
+          __e2eTrace(pc?"v5-port-ok":"v5-port-FAIL");
+          await new Promise(r=>setTimeout(r,2000));
+          const dirs0=await invoke("quick_dirs_get");
+          if(!(dirs0||[]).includes("C:\\Windows"))
+            await invoke("quick_dirs_set",{list:(dirs0||[]).concat(["C:\\Windows"])});
+          const dirs1=await invoke("quick_dirs_get");
+          quickDirsRender();
+          __e2eTrace(dirs1&&dirs1.includes("C:\\Windows")?"v5-dirs-ok":"v5-dirs-FAIL:"+JSON.stringify(dirs1).slice(0,50));
+        }catch(e){__e2eTrace("v5-tools-ERR:"+String(e&&e.message||e).slice(0,60))}
+        await new Promise(r=>setTimeout(r,2000));
+        try{
+          const scan=await invoke("scan_subnet");
+          const selfIp=selfInfo?selfInfo.addr:"";
+          const hit=scan.find(h=>h.ip===selfIp&&h.lanmate);
+          renderScanResults(scan);
+          __e2eTrace(hit?"v5-scan-ok:n="+scan.length:"v5-scan-FAIL:self="+selfIp+"/n="+scan.length);
+        }catch(e){__e2eTrace("v5-scan-ERR:"+String(e&&e.message||e).slice(0,60))}
+        await new Promise(r=>setTimeout(r,2000));
+        /* ---- v0.5：便签（增 → 渲染 → 删，全部走真实持久化） ---- */
+        try{
+          showPage("notes");
+          await invoke("note_add",{text:"E2E便签测试"});
+          const notes5=await invoke("note_list");
+          renderNotes();
+          __e2eTrace(notes5.some(n=>n.text==="E2E便签测试")?"at-notes":"v5-notes-FAIL");
+          await new Promise(r=>setTimeout(r,2500));
+          for(const n of notes5.filter(x=>x.text==="E2E便签测试"))await invoke("note_delete",{id:n.id});
+          const left5=await invoke("note_list");
+          renderNotes();
+          __e2eTrace(left5.some(n=>n.text==="E2E便签测试")?"v5-notes-FAIL":"v5-notes-ok");
+        }catch(e){__e2eTrace("v5-notes-ERR:"+String(e&&e.message||e).slice(0,60))}
+        await new Promise(r=>setTimeout(r,2000));
+        /* 收尾切回聊天页：保持与 v0.4 相同的最终可见状态（回归断言依赖聊天预览可见） */
+        openChatWith(t.id);
+        await new Promise(r=>setTimeout(r,800));
         window.__E2E_DONE__=true;
         __e2eTrace("done");
       }catch(e){__e2eTrace("ERR:"+(e&&e.message||e).slice(0,80))}
@@ -1239,6 +1282,184 @@
       showToast("身份信息已保存（重启应用后对其他人生效）");
     }catch(e){showToast("保存失败："+e)}
   };
+
+  /* ---- 9. 工具箱：网段扫描 / 网络诊断 / 常用目录（真实实现，覆盖原型演示） ---- */
+  let scanRunning=false;
+  listen("scan-progress",ev=>{
+    const d=ev.payload||{};
+    const pct=d.total?Math.round(d.done/d.total*100):0;
+    const bar=$("#scanBar"),fill=$("#scanBarFill");
+    if(bar)bar.style.display="";
+    if(fill)fill.style.width=pct+"%";
+    const meta=$("#scanMeta");
+    if(meta)meta.textContent="扫描中 "+d.done+" / "+d.total;
+  });
+  window.renderTools=function(){
+    const t=state.toolsTab||"scan";
+    $$("#toolsTabs button").forEach(b=>b.classList.toggle("active",b.dataset.ttab===t));
+    $("#toolsScan").style.display=t==="scan"?"":"none";
+    $("#toolsNetdiag").style.display=t==="netdiag"?"":"none";
+    $("#toolsDirs").style.display=t==="dirs"?"":"none";
+    if(t==="dirs")quickDirsRender();
+  };
+  window.renderScanResults=function(rows){
+    const box=$("#scanResults");if(!box)return;
+    if(!rows||!rows.length){box.innerHTML='<div class="empty-state"><span class="cat">🔍</span>未发现存活主机（或当前网络禁用了 TCP 探测）</div>';return}
+    box.innerHTML=`<table class="table"><thead><tr><th>IP 地址</th><th>蓝莓特</th><th>开放端口</th><th class="num">延迟</th></tr></thead><tbody>
+    ${rows.map(r=>`<tr class="hoverable">
+      <td class="mono">${esc(r.ip)}${selfInfo&&r.ip===selfInfo.addr?' <span class="tag brand">本机</span>':""}</td>
+      <td>${r.lanmate?'<span class="tag ok">✓ 在线</span>':'<span class="tag gray">—</span>'}</td>
+      <td class="mono">${r.ports.join(" / ")}</td>
+      <td class="num">${r.ms} ms</td></tr>`).join("")}
+    </tbody></table>`;
+  };
+  window.startSubnetScan=async function(){
+    if(scanRunning){showToast("正在扫描中，请稍候");return}
+    scanRunning=true;
+    const btn=$("#btnSubnetScan");
+    btn.disabled=true;btn.textContent="扫描中…";
+    const bar=$("#scanBar"),fill=$("#scanBarFill");
+    if(bar)bar.style.display="";
+    if(fill)fill.style.width="0%";
+    const meta=$("#scanMeta");if(meta)meta.textContent="准备扫描…";
+    try{
+      const rows=await invoke("scan_subnet");
+      renderScanResults(rows);
+      const lm=rows.filter(r=>r.lanmate).length;
+      if(meta)meta.textContent="完成：发现 "+rows.length+" 台存活主机，其中 "+lm+" 台运行蓝莓特";
+      showToast("扫描完成：发现 "+rows.length+" 台存活主机");
+    }catch(e){
+      if(meta)meta.textContent="";
+      showToast("扫描失败："+e);
+    }
+    if(bar)bar.style.display="none";
+    btn.disabled=false;btn.textContent="扫描我的网段（/24）";
+    scanRunning=false;
+  };
+  let ndBusy=false;
+  function ndGuard(){
+    if(ndBusy){showToast("上一个诊断还在执行，请稍候");return false}
+    const h=$("#ndHost");
+    if(!h||!h.value.trim()){showToast("请先输入目标 IP 或主机名");return false}
+    return true;
+  }
+  /* 路由追踪逐行输出（nettool-line 事件，全局只挂一次） */
+  listen("nettool-line",ev=>{
+    const d=ev.payload||{};
+    if(d.kind!=="tracert")return;
+    const out=$("#ndOutput");
+    if(out&&ndBusy&&/^正在追踪/.test(out.textContent))out.textContent+="\n"+d.line;
+  });
+  window.ndPing=async function(){
+    if(!ndGuard())return;
+    ndBusy=true;const host=$("#ndHost").value.trim();
+    const out=$("#ndOutput");
+    out.textContent="正在 Ping "+host+" …";
+    try{out.textContent=await invoke("net_ping",{host})}
+    catch(e){out.textContent="Ping 失败："+e}
+    ndBusy=false;
+  };
+  window.ndTracert=async function(){
+    if(!ndGuard())return;
+    ndBusy=true;const host=$("#ndHost").value.trim();
+    const out=$("#ndOutput");
+    out.textContent="正在追踪到 "+host+" 的路由…";
+    try{out.textContent=await invoke("net_tracert",{host})}
+    catch(e){out.textContent+="\n追踪失败："+e}
+    ndBusy=false;
+  };
+  window.ndPortCheck=async function(){
+    if(!ndGuard())return;
+    const port=parseInt($("#ndPort").value,10);
+    if(!port||port<1||port>65535){showToast("端口必须是 1-65535 的数字");return}
+    ndBusy=true;const host=$("#ndHost").value.trim();
+    const out=$("#ndOutput");
+    out.textContent="正在探测 "+host+":"+port+" …";
+    try{
+      const ok=await invoke("net_port_check",{host,port});
+      out.textContent="探测结果："+host+":"+port+(ok?" ✅ 端口开放（可连通）":" ❌ 端口关闭或不可达");
+    }catch(e){out.textContent="探测失败："+e}
+    ndBusy=false;
+  };
+  window.__QUICK_DIRS__=[];
+  window.quickDirsRender=async function(){
+    const list=await invoke("quick_dirs_get").catch(()=>[]);
+    window.__QUICK_DIRS__=list;
+    const box=$("#dirList");if(!box)return;
+    box.innerHTML=list.length?list.map((d,i)=>`<div class="dir-item">
+      <span style="font-size:16px">📁</span>
+      <span class="mono">${esc(d)}</span>
+      <button class="btn btn-secondary btn-sm" onclick="quickDirOpen(${i})">打开</button>
+      <button class="btn btn-text btn-sm" onclick="quickDirRemove(${i})">移除</button>
+    </div>`).join(""):'<div class="empty-state">还没有常用目录，在上方添加一个吧</div>';
+  };
+  window.quickDirOpen=async function(i){
+    const d=(window.__QUICK_DIRS__||[])[i];if(!d)return;
+    try{await invoke("open_path",{path:d})}catch(e){showToast("打开失败："+e)}
+  };
+  window.quickDirRemove=async function(i){
+    const d=(window.__QUICK_DIRS__||[])[i];if(!d)return;
+    try{
+      await invoke("quick_dirs_set",{list:window.__QUICK_DIRS__.filter((_,j)=>j!==i)});
+      quickDirsRender();showToast("已移除常用目录");
+    }catch(e){showToast("移除失败："+e)}
+  };
+  window.quickDirAdd=async function(){
+    const inp=$("#dirInput");
+    const p=((inp&&inp.value)||"").trim();
+    if(!p){showToast("请输入文件夹完整路径");return}
+    const kind=await invoke("path_kind",{path:p}).catch(()=>"missing");
+    if(kind!=="dir"){showToast("该路径不是文件夹（请检查盘符与路径是否正确）");return}
+    try{
+      const cur=await invoke("quick_dirs_get");
+      const norm=p.replace(/[\\\/]+$/,"");
+      if(cur.some(d=>d.replace(/[\\\/]+$/,"")===norm)){showToast("该目录已在列表中");return}
+      await invoke("quick_dirs_set",{list:cur.concat([p])});
+      if(inp)inp.value="";
+      quickDirsRender();showToast("已添加常用目录");
+    }catch(e){showToast("添加失败："+e)}
+  };
+
+  /* ---- 10. 便签（本机速记，notes.json 持久化） ---- */
+  window.renderNotes=async function(){
+    const notes=await invoke("note_list").catch(()=>[]);
+    const box=$("#notesList");if(!box)return;
+    box.innerHTML=notes.length?notes.map(n=>`<div class="note-card">
+      <div style="display:flex;align-items:center;gap:8px">
+        <span class="note-time">${new Date(n.ts).toLocaleString("zh-CN",{hour12:false})}</span>
+        <span style="flex:1"></span>
+        <button class="btn btn-text btn-sm" onclick="noteCopy('${n.id}')">复制</button>
+        <button class="btn btn-text btn-sm" onclick="noteDelete('${n.id}')">删除</button>
+      </div>
+      <div class="note-text">${esc(n.text)}</div>
+    </div>`).join(""):'<div class="empty-state"><span class="cat">📝</span>暂无便签，在上方记下第一条吧</div>';
+  };
+  window.noteAdd=async function(){
+    const ta=$("#noteInput");
+    const t=((ta&&ta.value)||"").trim();
+    if(!t){showToast("先写点内容再保存");return}
+    try{
+      await invoke("note_add",{text:t});
+      if(ta)ta.value="";
+      renderNotes();showToast("便签已保存");
+    }catch(e){showToast("保存失败："+e)}
+  };
+  window.noteDelete=async function(id){
+    try{await invoke("note_delete",{id});renderNotes()}
+    catch(e){showToast("删除失败："+e)}
+  };
+  window.noteCopy=async function(id){
+    const notes=await invoke("note_list").catch(()=>[]);
+    const n=notes.find(x=>x.id===id);if(!n)return;
+    if(navigator.clipboard)navigator.clipboard.writeText(n.text);
+    showToast("已复制到剪贴板");
+  };
+  document.addEventListener("keydown",ev=>{
+    if(ev.ctrlKey&&ev.key==="Enter"&&state.page==="notes"
+      &&document.activeElement&&document.activeElement.id==="noteInput"){
+      ev.preventDefault();noteAdd();
+    }
+  });
 
   /* 初始渲染 */
   renderMachines();renderChat();renderTransfers();renderFileStation();renderAssets();updateStatusbar();

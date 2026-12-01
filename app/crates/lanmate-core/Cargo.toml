@@ -11,5 +11,6 @@ serde_json = { workspace = true }
 if-addrs = { workspace = true }
 sha2 = { workspace = true }
 socket2 = "0.5"
+encoding_rs = "0.8"
 sysinfo = { workspace = true }
 rusqlite = { workspace = true }

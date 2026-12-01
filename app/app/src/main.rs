@@ -12,7 +12,7 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{mpsc, Arc, Mutex};
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use tauri::menu::{Menu, MenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Emitter, Manager, State, WindowEvent};
@@ -581,6 +581,173 @@ fn path_kind(path: String) -> String {
     }
 }
 
+// ---------- 工具箱：网段扫描 / 网络诊断 / 常用目录 ----------
+
+/// 扫描本机所在 /24 网段（TCP connect，无需管理员权限），进度经 scan-progress 事件推送。
+#[tauri::command]
+async fn scan_subnet(app: AppHandle) -> Result<Vec<lanmate_core::ScanHost>, String> {
+    let app2 = app.clone();
+    let res = tauri::async_runtime::spawn_blocking(move || {
+        let progress: Arc<dyn Fn(usize, usize) + Send + Sync> = Arc::new(move |d, t| {
+            let _ = app2.emit(
+                "scan-progress",
+                serde_json::json!({ "done": d, "total": t }),
+            );
+        });
+        lanmate_core::nettools::scan_subnet(&[43112, 43111, 445, 3389, 80], 400, progress)
+    })
+    .await;
+    res.map_err(|e| format!("内部错误：{e}"))
+}
+
+#[tauri::command]
+async fn net_ping(host: String) -> Result<String, String> {
+    if !lanmate_core::nettools::valid_host(&host) {
+        return Err("目标地址格式无效".into());
+    }
+    tauri::async_runtime::spawn_blocking(move || lanmate_core::nettools::run_ping(&host))
+        .await
+        .map_err(|e| format!("内部错误：{e}"))?
+}
+
+/// 路由追踪：逐行经 nettool-line 事件推送（前端实时显示），结束后返回完整文本。
+#[tauri::command]
+async fn net_tracert(app: AppHandle, host: String) -> Result<String, String> {
+    if !lanmate_core::nettools::valid_host(&host) {
+        return Err("目标地址格式无效".into());
+    }
+    let app2 = app.clone();
+    let res = tauri::async_runtime::spawn_blocking(move || {
+        let mut full = String::new();
+        lanmate_core::nettools::run_tracert(&host, |line| {
+            full.push_str(&line);
+            full.push('\n');
+            let _ = app2.emit(
+                "nettool-line",
+                serde_json::json!({ "kind": "tracert", "line": line }),
+            );
+        })?;
+        Ok(full)
+    })
+    .await;
+    res.map_err(|e| format!("内部错误：{e}"))?
+}
+
+#[tauri::command]
+async fn net_port_check(host: String, port: u16) -> Result<bool, String> {
+    if !lanmate_core::nettools::valid_host(&host) {
+        return Err("目标地址格式无效".into());
+    }
+    tauri::async_runtime::spawn_blocking(move || {
+        lanmate_core::nettools::port_check(&host, port, 2000)
+    })
+    .await
+    .map_err(|e| format!("内部错误：{e}"))?
+}
+
+/// 常用目录快捷入口（持久化到 config.json 的 quick_dirs）。
+#[tauri::command]
+fn quick_dirs_get() -> Vec<String> {
+    lanmate_core::config::load_config()
+        .get("quick_dirs")
+        .and_then(|v| v.as_array())
+        .map(|a| {
+            a.iter()
+                .filter_map(|x| x.as_str())
+                .map(|s| s.to_string())
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+#[tauri::command]
+fn quick_dirs_set(list: Vec<String>) -> Result<(), String> {
+    let mut cleaned: Vec<String> = Vec::new();
+    for s in list {
+        let t = s.trim().trim_end_matches(['\\', '/']).to_string();
+        if t.is_empty() || cleaned.contains(&t) {
+            continue;
+        }
+        if !PathBuf::from(&t).is_dir() {
+            return Err(format!("目录不存在：{t}"));
+        }
+        cleaned.push(t);
+        if cleaned.len() >= 20 {
+            break;
+        }
+    }
+    lanmate_core::config::save_config_key("quick_dirs", serde_json::json!(cleaned))
+        .map_err(|e| format!("写入配置失败: {e}"))
+}
+
+// ---------- 便签（本机速记，notes.json 持久化） ----------
+
+#[derive(Serialize, Deserialize, Clone)]
+struct Note {
+    id: String,
+    text: String,
+    ts: u64,
+}
+
+fn notes_path() -> PathBuf {
+    lanmate_core::app_config_dir().join("notes.json")
+}
+
+fn load_notes() -> Vec<Note> {
+    std::fs::read_to_string(notes_path())
+        .ok()
+        .and_then(|s| serde_json::from_str(&s).ok())
+        .unwrap_or_default()
+}
+
+fn save_notes(notes: &[Note]) -> Result<(), String> {
+    let p = notes_path();
+    if let Some(parent) = p.parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
+    std::fs::write(&p, serde_json::to_string_pretty(notes).unwrap())
+        .map_err(|e| format!("写入便签失败: {e}"))
+}
+
+#[tauri::command]
+fn note_list() -> Vec<Note> {
+    load_notes()
+}
+
+#[tauri::command]
+fn note_add(text: String) -> Result<Vec<Note>, String> {
+    let t = text.trim().to_string();
+    if t.is_empty() {
+        return Err("便签内容不能为空".into());
+    }
+    if t.chars().count() > 2000 {
+        return Err("便签过长（最多 2000 字）".into());
+    }
+    let mut notes = load_notes();
+    let ts = transport::now_ms();
+    notes.insert(
+        0,
+        Note {
+            id: format!("n-{ts}-{}", notes.len()),
+            text: t,
+            ts,
+        },
+    );
+    if notes.len() > 200 {
+        notes.truncate(200);
+    }
+    save_notes(&notes)?;
+    Ok(notes)
+}
+
+#[tauri::command]
+fn note_delete(id: String) -> Result<Vec<Note>, String> {
+    let mut notes = load_notes();
+    notes.retain(|n| n.id != id);
+    save_notes(&notes)?;
+    Ok(notes)
+}
+
 #[derive(Serialize)]
 struct ZipResult {
     path: String,
@@ -746,7 +913,16 @@ fn main() {
             set_quick_phrases,
             export_chat_text,
             path_kind,
-            zip_folder
+            zip_folder,
+            scan_subnet,
+            net_ping,
+            net_tracert,
+            net_port_check,
+            quick_dirs_get,
+            quick_dirs_set,
+            note_list,
+            note_add,
+            note_delete
         ])
         // 演示模式：--demo [--page=xxx] 启动参数 → 页面加载后注入（README 截图用）
         // E2E：--e2e-autodispatch=path1|path2 → 注入自动分发任务（无需对话框，供自动化测试）

@@ -25,9 +25,10 @@ If this project helps you, please give it a **Star** ⭐ to support open source!
 
 Typical scenarios:
 
-- Fast file distribution and daily communication in computer labs, offices, and classrooms
+- Fast file distribution and daily communication in computer labs, offices, and server rooms
 - Intranet environments with no internet or restricted internet access
 - Transferring files directly between machines without uploading anything to the cloud
+- Daily ops work: batch file distribution, remote hardware inspection, subnet scanning, network troubleshooting
 
 ## Screenshots
 
@@ -39,16 +40,47 @@ Typical scenarios:
 
 ## Features
 
+### Communication & Transfer
+
 | Feature | Description |
 |---|---|
 | 🔍 Auto Discovery | UDP broadcast; peers on the LAN see each other automatically, no manual IP setup |
-| 💬 Instant Messaging | Direct TCP connection with delivery receipts; failures are explicitly reported (offline/timeout) |
+| 💬 Instant Messaging | Direct TCP connection with delivery receipts; failures are explicitly reported (offline/timeout). Chat history persists locally in SQLite |
 | 📁 File Transfer | Built-in HTTP file station with resume support, SHA-256 integrity checks, and Unicode filenames |
-| 🖼️ Image Messages | Paste screenshots with Ctrl+V to send; the recipient sees the image inline |
-| 😀 Emoji Panel | 64 common emojis plus 8 sticker packs (QQ Classic, Tieba, Weibo, etc., 1000+ images); click to send as an image message |
-| ⏯️ Transfer Manager | Live speed/ETA display; pause, resume, and cancel supported |
+| 🗂️ Folder Transfer | Drag a whole folder into the chat window — it is zipped automatically and sent via the file protocol |
+| 🖼️ Image Messages | Paste screenshots with Ctrl+V (attached to the input box first, sent with your message); the recipient sees the image inline with click-to-zoom |
+| 📢 Batch Dispatch | Pick files, check multiple machines, push to all — recipients auto-accept; offline machines are queued and can be retried |
+| ⏯️ Transfer Manager | Live speed/ETA display; pause, resume (from breakpoint), and cancel supported |
+
+### Office Collaboration
+
+| Feature | Description |
+|---|---|
+| 📢 Broadcast Notice | Send one notice to all online machines; shown as a pinned banner on each |
+| 👤 Status & Signature | Online / Busy / Away status plus a personal signature, synced via broadcast |
+| ⚡ Quick Phrases | Customizable "Got it / OK / One moment" snippets, one click to insert |
+| 📤 Chat Export | Export the current conversation to a text file |
+| 📨 Mass Image Send | Send the same image to multiple checked machines at once |
+
+### Admin Toolkit
+
+| Feature | Description |
+|---|---|
+| 🖥️ Asset Overview | Local hardware info (OS/CPU/RAM/disks/uptime) read directly; pull any online peer's config on demand — no more walking to the server room |
+| 🧰 Subnet Scan | One-click scan of your /24 subnet: live hosts, open ports (445/3389/80, ...), latency, with LANMate machines flagged |
+| 🌐 Network Diagnostics | Ping / traceroute / port check in one place with streaming output — no need to open cmd |
+| 📂 Quick Folders | Persistent shortcuts to frequently used local folders, one click to open in Explorer |
+| 📝 Quick Notes | Local scratch pad with auto-save (Ctrl+Enter to save) |
+
+### Desktop Experience
+
+| Feature | Description |
+|---|---|
+| 🫥 System Tray | The close button hides to tray; messages keep arriving in the background |
+| 🔔 Notifications | System notification + taskbar icon flash when unfocused |
+| ⌨️ Global Hotkey | `Alt+Z` summons the main window anytime |
 | 🪟 Modern UI | Tauri 2 with a custom title bar, light theme, Chinese interface |
-| 🔒 Privacy First | Data flows directly between the two machines, never through any third party |
+| 🔒 Privacy First | Data flows directly between the two machines, never through any third party; all persisted data stays in `%APPDATA%\lanmate` |
 
 ## Architecture
 
@@ -60,6 +92,9 @@ lanMate/
 │   │   │   ├── discovery.rs    # UDP 43110 broadcast discovery + heartbeat
 │   │   │   ├── transport.rs    # TCP 43111 messaging (LMN1 frame protocol)
 │   │   │   ├── files.rs        # HTTP 43112 file station (Range resume)
+│   │   │   ├── assets.rs       # sysinfo-based asset collection
+│   │   │   ├── nettools.rs     # Subnet scan / ping / traceroute / port check
+│   │   │   ├── store.rs        # SQLite chat history
 │   │   │   └── ...
 │   │   └── lanmate-service/    # Windows service (reserved)
 │   └── app/                    # Tauri 2 desktop shell
@@ -68,20 +103,21 @@ lanMate/
 │       └── capabilities/       # Tauri 2 ACL permission list
 ├── design/                     # Visual spec / UX spec
 ├── prototype/                  # Clickable UI prototype
-└── tools/                      # UI build script (prototype → client)
+└── tools/                      # UI build script (prototype → client) + E2E test suites
 ```
 
 - **Core**: Rust (stable, std threading model — no tokio; sufficient for LAN scale and compiles fast)
-- **UI**: Tauri 2 + WebView2, vanilla HTML/JS static pages
+- **UI**: Tauri 2 + WebView2, vanilla HTML/JS static pages (embedded into the exe at compile time — single-file distribution)
 - **Protocol**: UDP broadcast discovery (2s heartbeat, 10s offline timeout) → TCP custom framing (magic `LMN1` + length + JSON, ≤1MiB) → HTTP file station (Range-based resume)
+- **Build pipeline**: `prototype/lanmate-prototype.html` → `tools/build_ui.py` (clientification + 56 static checks) → `cargo build --release`
 
 ### Port Convention
 
 | Port | Protocol | Purpose |
 |---|---|---|
 | 43110/UDP | Broadcast | Peer discovery and heartbeat |
-| 43111/TCP | LMN1 frame | Text messages, file notifications |
-| 43112/TCP | HTTP/1.1 | File station (served by the sender) |
+| 43111/TCP | LMN1 frame | Text messages, file/image/notice delivery |
+| 43112/TCP | HTTP/1.1 | File station (served by the sender, Range resume supported) |
 
 ## Getting Started
 
@@ -107,25 +143,44 @@ cargo run
 # Release build (target/release/lanmate-app.exe, single-file distributable)
 cargo build --release
 
-# Run core library tests (14 tests, incl. discovery/messaging/file-transfer e2e)
+# Run core library tests (19 tests, incl. discovery/messaging/file-transfer e2e and network tools)
 cargo test -p lanmate-core
 ```
 
-### Peer-to-peer File Transfer Workflow
+### Peer-to-peer Usage Workflow
 
 1. Run LANMate on both computers; each appears in the other's list automatically
 2. Click a peer's avatar to open chat, type a message and press Enter
-3. To send files: click 📎 in chat, or share files to the "File Station" for one-click download
+3. To send files: click 📎 in chat, or drag a file/folder straight into the chat window
 4. To send images: take a screenshot and press Ctrl+V in the input box; the recipient sees it inline
+5. To reach everyone: click "📢 Notice" on the machine list page
+
+### Ops Quick Reference
+
+- **Push an installer to the whole lab**: Dispatch page → drop files → check all machines → dispatch (auto-accept on the other end; offline machines queued)
+- **Inspect a machine's hardware**: Asset Overview → "View assets" on an online machine (the peer gets notified)
+- **Troubleshoot an unreachable IP**: Toolbox → Network Diagnostics → enter the IP, then Ping / Traceroute / Port check
+- **See who is on the subnet**: Toolbox → Subnet Scan → one click; LANMate machines are flagged
+
+## Test Suite
+
+- **Core unit tests** (19): discovery/messaging/file-station e2e, protocol codecs, subnet scanning, ping decoding, etc.
+- **UI static checks** (56): dead references, empty-collection guards, feature wiring, version consistency
+- **Headless E2E** (v0.4: 9 + regression: 21 + v0.5: 10): works on locked screens; an injected executor drives the exact same product functions a user would click, with milestone-trace assertions covering dual-machine discovery, messaging, drag-drop send, file station download, batch dispatch, notices, mass image send, export, subnet scan, and notes end-to-end
 
 ## Roadmap
 
-- [x] v0.1 UDP discovery / messaging / file station
+- [x] v0.1 UDP discovery / messaging / file station / machine list
 - [x] v0.2 Emoji + image paste sending, transfer pause/resume, custom title bar, renamed to LANMate
-- [ ] v0.3 Batch deployment (integrating lanDeploy: SMB + WinRM software installation)
-- [ ] v0.3 System tray, floating transfer widget
-- [ ] v0.4 NSIS installer / auto-update
-- [ ] Remote assistance (planned for v2.0)
+- [x] v0.3 System tray, notifications, global hotkey, drag-drop send (folder auto-zip), chat history persistence
+- [x] v0.4 Broadcast notices, status & signature, quick phrases, chat export, mass image send, asset overview
+- [x] v0.5 Toolbox (subnet scan / network diagnostics / quick folders) + quick notes
+- [ ] Software deployment page (remote silent install, needs a deployment agent)
+- [ ] Persistent receive directory + inbox history
+- [ ] Wake-on-LAN / ARP table viewer
+- [ ] Direct screenshot sending, dark theme, i18n
+- [ ] NSIS installer / auto-update
+- [ ] macOS / Linux support, encrypted transfer (planned for v2.0)
 
 ## Author
 
@@ -137,7 +192,7 @@ cargo test -p lanmate-core
 ## Acknowledgements
 
 - [Tauri](https://tauri.app/) — lightweight cross-platform desktop framework
-- Rust ecosystem crates: [if-addrs](https://crates.io/crates/if-addrs), [sha2](https://crates.io/crates/sha2), and others
+- Rust ecosystem crates: [if-addrs](https://crates.io/crates/if-addrs), [sha2](https://crates.io/crates/sha2), [sysinfo](https://crates.io/crates/sysinfo), [rusqlite](https://crates.io/crates/rusqlite), and others
 - FeiQ — the classic memory of LAN communication tools
 
 ## License
