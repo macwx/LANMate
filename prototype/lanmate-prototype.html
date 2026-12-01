@@ -418,7 +418,7 @@ svg.ic-s{width:16px;height:16px}
   <symbol id="ic-deploy" viewBox="0 0 24 24"><path d="M12 3l8 4.5v9L12 21l-8-4.5v-9L12 3z"/><path d="M12 12l8-4.5M12 12v9M12 12L4 7.5"/></symbol>
   <symbol id="ic-folder" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7z"/></symbol>
   <symbol id="ic-gauge" viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 0-18 0"/><path d="M12 12l4.5-4.5"/><path d="M3 16h18"/></symbol>
-  <symbol id="ic-gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M19.1 4.9L17 7M7 17l-2.1 2.1M2 12h3M19 12h3"/></symbol>
+  <symbol id="ic-gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/></symbol>
   <symbol id="ic-bell" viewBox="0 0 24 24"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.9 1.9 0 0 0 3.4 0"/></symbol>
   <symbol id="ic-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/></symbol>
   <symbol id="ic-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></symbol>
@@ -2076,12 +2076,12 @@ function renderTools(){
 }
 $$("#toolsTabs button").forEach(b=>b.addEventListener("click",()=>{state.toolsTab=b.dataset.ttab;renderTools()}));
 function renderScanResults(rows){
-  $("#scanResults").innerHTML='<table class="table"><tbody>'+rows.map(r=>'<tr><td class="mono">'+esc(r.ip)+'</td><td>'+(r.lanmate?'<span class="tag ok">✓ 蓝莓特</span>':'<span class="tag gray">—</span>')+'</td><td class="mono">'+r.ports.join(" / ")+'</td><td class="num">'+r.ms+' ms</td></tr>').join("")+'</tbody></table>';
+  $("#scanResults").innerHTML='<table class="table"><tbody>'+rows.map(r=>'<tr><td class="mono">'+esc(r.ip)+'</td><td class="mono">'+esc(r.name||"—")+'</td><td>'+(r.lanmate?'<span class="tag ok">✓ 蓝莓特</span>':'<span class="tag gray">—</span>')+'</td><td class="mono">'+r.ports.join(" / ")+'</td><td class="num">'+r.ms+' ms</td></tr>').join("")+'</tbody></table>';
 }
 function startSubnetScan(){
   $("#btnSubnetScan").disabled=true;$("#btnSubnetScan").textContent="扫描中…";
   setTimeout(()=>{
-    renderScanResults([{ip:"192.168.1.1",lanmate:false,ports:[80,445],ms:2},{ip:"192.168.1.23",lanmate:true,ports:[43111,43112],ms:1}]);
+    renderScanResults([{ip:"192.168.1.1",name:"ZLT-GATEWAY",lanmate:false,ports:[80,445],ms:2},{ip:"192.168.1.23",name:"OFFICE-23",lanmate:true,ports:[43111,43112],ms:1}]);
     $("#scanMeta").textContent="完成：发现 2 台存活主机";
     $("#btnSubnetScan").disabled=false;$("#btnSubnetScan").textContent="扫描我的网段（/24）";
   },1200);
@@ -2095,8 +2095,8 @@ function quickDirsRender(){
 }
 function quickDirAdd(){showToast('原型演示：添加常用目录')}
 function arpDemo(){
-  const rows=[{ip:"192.168.1.1",mac:"c0:70:09:11:22:33",vendor:"Huawei",dynamic:true},{ip:"192.168.1.99",mac:"00:0c:29:aa:bb:cc",vendor:"VMware",dynamic:false}];
-  $("#arpList").innerHTML='<table class="table"><thead><tr><th>IP</th><th>MAC</th><th>厂商</th><th>类型</th><th></th></tr></thead><tbody>'+rows.map(r=>'<tr><td class="mono">'+esc(r.ip)+'</td><td class="mono">'+esc(r.mac)+'</td><td>'+(r.vendor?esc(r.vendor):'<span class="tag gray">未识别</span>')+'</td><td>'+(r.dynamic?'动态':'<span class="tag gray">静态</span>')+'</td><td><button class="btn btn-secondary btn-sm">唤醒</button></td></tr>').join("")+'</tbody></table>';
+  const rows=[{ip:"192.168.1.1",mac:"c0:70:09:11:22:33",name:"ZLT-GATEWAY",vendor:"Huawei",dynamic:true},{ip:"192.168.1.99",mac:"00:0c:29:aa:bb:cc",name:"WIN-DEV99",vendor:"VMware",dynamic:false}];
+  $("#arpList").innerHTML='<table class="table"><thead><tr><th>IP</th><th>MAC</th><th>主机名</th><th>厂商</th><th>类型</th><th></th></tr></thead><tbody>'+rows.map(r=>'<tr><td class="mono">'+esc(r.ip)+'</td><td class="mono">'+esc(r.mac)+'</td><td class="mono">'+esc(r.name||"—")+'</td><td>'+(r.vendor?esc(r.vendor):'<span class="tag gray">未识别</span>')+'</td><td>'+(r.dynamic?'动态':'<span class="tag gray">静态</span>')+'</td><td><button class="btn btn-secondary btn-sm">唤醒</button></td></tr>').join("")+'</tbody></table>';
 }
 function wolSend(){showToast('原型演示：发送唤醒包')}
 function arpRefresh(){arpDemo()}

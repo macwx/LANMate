@@ -104,6 +104,8 @@ function Start-Both {
     Get-Process lanmate-app,probe_node -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
     Start-Sleep -Seconds 2
     [System.IO.File]::Delete($LOG)
+    $BAK="$env:APPDATA\lanmate\config.e2e_backup.json"
+    if((Test-Path $CFG) -and -not (Test-Path $BAK)){ Copy-Item $CFG $BAK -Force; Write-Output "user config backed up" }
     [System.IO.File]::WriteAllText($CFG, '{ "nickname": "E2E-Tester" }', (New-Object System.Text.UTF8Encoding($false)))
     [Environment]::SetEnvironmentVariable("LANMATE_NODE_ID", $null)
     if($appArgs){ Start-Process -FilePath $EXE -ArgumentList $appArgs } else { Start-Process -FilePath $EXE }
@@ -176,6 +178,8 @@ Get-Process lanmate-app,probe_node -ErrorAction SilentlyContinue | Stop-Process 
 Start-Sleep -Seconds 2
 # start app alone first, hide it BEFORE probe starts so the welcome arrives while hidden
 [System.IO.File]::Delete($LOG)
+$BAK="$env:APPDATA\lanmate\config.e2e_backup.json"
+if((Test-Path $CFG) -and -not (Test-Path $BAK)){ Copy-Item $CFG $BAK -Force; Write-Output "user config backed up" }
 [System.IO.File]::WriteAllText($CFG, '{ "nickname": "E2E-Tester" }', (New-Object System.Text.UTF8Encoding($false)))
 [Environment]::SetEnvironmentVariable("LANMATE_NODE_ID", $null)
 Start-Process -FilePath $EXE
@@ -240,7 +244,9 @@ Shot "v15-history.png"
 # teardown
 Get-Process probe_node -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
 Get-Process lanmate-app -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
-[System.IO.File]::Delete($CFG)
+$BAK="$env:APPDATA\lanmate\config.e2e_backup.json"
+if(Test-Path $BAK){ Copy-Item $BAK $CFG -Force; [System.IO.File]::Delete($BAK); Write-Output "user config restored" }
+else{ [System.IO.File]::Delete($CFG) }
 
 $lines = @("===== V0.3 FEATURE E2E RESULT =====")
 $lines += $script:PASS | ForEach-Object { "PASS $_" }

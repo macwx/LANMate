@@ -59,6 +59,8 @@ function Shot($name){ powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$
 Get-Process lanmate-app,probe_node -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
 Start-Sleep -Seconds 2
 [System.IO.File]::Delete($LOG)
+$BAK="$env:APPDATA\lanmate\config.e2e_backup.json"
+if((Test-Path $CFG) -and -not (Test-Path $BAK)){ Copy-Item $CFG $BAK -Force; Write-Output "user config backed up" }
 [System.IO.File]::WriteAllText($CFG, '{ "nickname": "E2E-Tester" }', (New-Object System.Text.UTF8Encoding($false)))
 # clear ONLY probe test rows from chat history
 python -c "import sqlite3,os; p=os.path.expandvars(r'%APPDATA%\lanmate\chat_history.db'); con=sqlite3.connect(p) if os.path.exists(p) else None; print('deleted', con.execute('DELETE FROM messages WHERE peer=?',('probe-e2e-node',)).rowcount if con else 0, 'probe rows'); con and con.commit(); con and con.close()"
@@ -178,7 +180,9 @@ public class PMH { [DllImport("user32.dll")] public static extern bool PostMessa
 
 # teardown
 Get-Process lanmate-app -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
-[System.IO.File]::Delete($CFG)
+$BAK="$env:APPDATA\lanmate\config.e2e_backup.json"
+if(Test-Path $BAK){ Copy-Item $BAK $CFG -Force; [System.IO.File]::Delete($BAK); Write-Output "user config restored" }
+else{ [System.IO.File]::Delete($CFG) }
 
 $lines = @("===== HEADLESS REGRESSION RESULT =====")
 $lines += $script:PASS | ForEach-Object { "PASS $_" }

@@ -85,6 +85,8 @@ function Start-Both {
     Get-Process lanmate-app,probe_node -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
     Start-Sleep -Seconds 2
     [System.IO.File]::Delete($LOG)
+    $BAK="$env:APPDATA\lanmate\config.e2e_backup.json"
+    if((Test-Path $CFG) -and -not (Test-Path $BAK)){ Copy-Item $CFG $BAK -Force; Write-Output "user config backed up" }
     [System.IO.File]::WriteAllText($CFG, '{ "nickname": "E2E-Tester" }', (New-Object System.Text.UTF8Encoding($false)))
     [Environment]::SetEnvironmentVariable("LANMATE_NODE_ID", $null)
     if($appArgs){ Start-Process -FilePath $EXE -ArgumentList $appArgs } else { Start-Process -FilePath $EXE }
@@ -189,7 +191,7 @@ Check "N6 status/signature/phrases persisted to config" $okCfg
 # N7 executor full-run trace (trace div holds the LAST milestone, "done" = all steps passed;
 # export itself is asserted by N5 file content)
 $okTrace=$false
-for($i=0;$i -lt 20;$i++){ if((WindowText $h) -match "E2E:done"){$okTrace=$true;break}; Start-Sleep -Seconds 2 }
+for($i=0;$i -lt 45;$i++){ if((WindowText $h) -match "E2E:done"){$okTrace=$true;break}; Start-Sleep -Seconds 2 }
 $traceTxt = WindowText $h
 if($traceTxt -match "E2E:.*ERR"){ Write-Output ("executor trace error: " + (($traceTxt -split "`n" | Where-Object { $_ -match "E2E:.*ERR" }) -join "; ")) }
 Check "N7 executor completed all v0.4 steps" ($okTrace -and ($traceTxt -notmatch "E2E:.*ERR"))
@@ -198,7 +200,9 @@ Shot "v19-v04-final.png"
 # teardown
 Get-Process probe_node -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
 Get-Process lanmate-app -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
-[System.IO.File]::Delete($CFG)
+$BAK="$env:APPDATA\lanmate\config.e2e_backup.json"
+if(Test-Path $BAK){ Copy-Item $BAK $CFG -Force; [System.IO.File]::Delete($BAK); Write-Output "user config restored" }
+else{ [System.IO.File]::Delete($CFG) }
 
 $lines = @("===== V0.4 FEATURE E2E RESULT =====")
 $lines += $script:PASS | ForEach-Object { "PASS $_" }

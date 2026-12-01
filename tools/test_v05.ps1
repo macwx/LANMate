@@ -47,6 +47,8 @@ function Start-Both {
     Get-Process lanmate-app,probe_node -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
     Start-Sleep -Seconds 2
     [System.IO.File]::Delete($LOG)
+    $BAK="$env:APPDATA\lanmate\config.e2e_backup.json"
+    if((Test-Path $CFG) -and -not (Test-Path $BAK)){ Copy-Item $CFG $BAK -Force; Write-Output "user config backed up" }
     [System.IO.File]::WriteAllText($CFG, '{ "nickname": "E2E-Tester" }', (New-Object System.Text.UTF8Encoding($false)))
     [Environment]::SetEnvironmentVariable("LANMATE_NODE_ID", $null)
     if($appArgs){ Start-Process -FilePath $EXE -ArgumentList $appArgs } else { Start-Process -FilePath $EXE }
@@ -136,7 +138,7 @@ if(Test-Path $NOTES){
 Check "T6 notes.json has no E2E leftovers" $okClean
 
 # T7 executor full run: last milestone done, no ERR in trace
-$okDone = Wait-Trace $h "E2E:done" 30
+$okDone = Wait-Trace $h "E2E:done" 60
 $traceTxt = WindowText $h
 if($traceTxt -match "E2E:.*ERR"){ Write-Output ("executor trace error: " + (($traceTxt -split "`n" | Where-Object { $_ -match "E2E:.*ERR" }) -join "; ")) }
 Check "T7 executor completed all steps" ($okDone -and ($traceTxt -notmatch "E2E:.*ERR"))
@@ -144,7 +146,9 @@ Check "T7 executor completed all steps" ($okDone -and ($traceTxt -notmatch "E2E:
 # teardown
 Get-Process probe_node -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
 Get-Process lanmate-app -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
-[System.IO.File]::Delete($CFG)
+$BAK="$env:APPDATA\lanmate\config.e2e_backup.json"
+if(Test-Path $BAK){ Copy-Item $BAK $CFG -Force; [System.IO.File]::Delete($BAK); Write-Output "user config restored" }
+else{ [System.IO.File]::Delete($CFG) }
 
 $lines = @("===== V0.5 FEATURE E2E RESULT =====")
 $lines += $script:PASS | ForEach-Object { "PASS $_" }

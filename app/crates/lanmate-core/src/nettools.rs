@@ -6,14 +6,20 @@
 use serde::Serialize;
 use std::collections::{BTreeMap, VecDeque};
 use std::net::{IpAddr, Ipv4Addr, SocketAddr, TcpStream, ToSocketAddrs};
+use std::os::windows::process::CommandExt;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
+
+/// GUI 进程调用控制台程序时不闪黑框。
+const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
 /// 单台主机的扫描结果。
 #[derive(Serialize, Clone)]
 pub struct ScanHost {
     pub ip: String,
+    /// NetBIOS 计算机名（解析失败为空串）
+    pub name: String,
     /// TCP 连接耗时（毫秒，取该机所有开放端口的最小值；无连通为 0）
     pub ms: u64,
     /// 开放的端口列表
@@ -108,6 +114,7 @@ pub fn scan_subnet(
     for (ip, port, ms) in found.lock().unwrap().drain(..) {
         let e = by_ip.entry(ip).or_insert_with(|| ScanHost {
             ip: ip.to_string(),
+            name: String::new(),
             ms: u64::MAX,
             ports: Vec::new(),
             lanmate: false,
@@ -118,13 +125,116 @@ pub fn scan_subnet(
             e.lanmate = true;
         }
     }
-    by_ip
+    let mut hosts: Vec<ScanHost> = by_ip
         .into_values()
         .map(|mut h| {
             h.ports.sort_unstable();
+            h.name = String::new();
             h
         })
-        .collect()
+        .collect();
+    resolve_names(&mut hosts, |h| &mut h.name, |h| h.ip.clone());
+    hosts
+}
+
+/// 并发为主机列表解析 NetBIOS 计算机名（最多 16 线程）。
+fn resolve_names<T>(
+    items: &mut [T],
+    set_name: impl Fn(&mut T) -> &mut String,
+    ip_of: impl Fn(&T) -> String,
+) {
+    let len = items.len();
+    if len == 0 {
+        return;
+    }
+    let ips: Vec<String> = items.iter().map(ip_of).collect();
+    let names: Mutex<Vec<(usize, String)>> = Mutex::new(Vec::new());
+    let idx = AtomicUsize::new(0);
+    std::thread::scope(|s| {
+        for _ in 0..len.min(32) {
+            s.spawn(|| loop {
+                let i = idx.fetch_add(1, Ordering::Relaxed);
+                if i >= len {
+                    break;
+                }
+                if let Some(n) = netbios_name(&ips[i]) {
+                    names.lock().unwrap().push((i, n));
+                }
+            });
+        }
+    });
+    for (i, name) in names.into_inner().unwrap() {
+        if let Some(item) = items.get_mut(i) {
+            *set_name(item) = name;
+        }
+    }
+}
+
+/// 带硬超时的命令执行（超时强杀子进程返回 None），用于 nbtstat 这类可能对离线主机长时间等待的工具。
+fn run_with_timeout(cmd: &mut std::process::Command, timeout_ms: u64) -> Option<std::process::Output> {
+    use std::io::Read;
+    cmd.stdout(std::process::Stdio::piped());
+    cmd.stderr(std::process::Stdio::null());
+    cmd.stdin(std::process::Stdio::null());
+    let mut child = cmd.spawn().ok()?;
+    let mut stdout = child.stdout.take()?;
+    let deadline = Instant::now() + Duration::from_millis(timeout_ms);
+    // 后台读满输出缓冲，避免子进程因管道写满而卡死
+    let reader = std::thread::spawn(move || {
+        let mut buf = Vec::new();
+        let _ = stdout.read_to_end(&mut buf);
+        buf
+    });
+    loop {
+        match child.try_wait() {
+            Ok(Some(_status)) => {
+                let buf = reader.join().unwrap_or_default();
+                return Some(std::process::Output {
+                    status: std::os::windows::process::ExitStatusExt::from_raw(0),
+                    stdout: buf,
+                    stderr: Vec::new(),
+                });
+            }
+            Ok(None) => {
+                if Instant::now() >= deadline {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    return None;
+                }
+                std::thread::sleep(Duration::from_millis(50));
+            }
+            Err(_) => return None,
+        }
+    }
+}
+
+/// 从 nbtstat 输出解析 NetBIOS 名称表，取第一个 <00> UNIQUE 注册名。
+pub fn parse_nbtstat_output(text: &str) -> Option<String> {
+    for line in text.lines() {
+        let t = line.trim();
+        let unique = t.to_uppercase().contains("UNIQUE") || t.contains("唯一");
+        if t.contains("<00>") && unique {
+            if let Some(name) = t.split_whitespace().next() {
+                let name = name.trim();
+                if !name.is_empty() {
+                    return Some(name.to_string());
+                }
+            }
+        }
+    }
+    None
+}
+
+/// nbtstat 反查 Windows 计算机名，失败返回 None。
+pub fn netbios_name(host: &str) -> Option<String> {
+    if !valid_host(host) {
+        return None;
+    }
+    let out = run_with_timeout(
+        std::process::Command::new("nbtstat").args(["-A", host]).creation_flags(CREATE_NO_WINDOW),
+        2000,
+    )?;
+    Some(parse_nbtstat_output(&decode_output(&out.stdout))?).filter(|s| !s.is_empty())
 }
 
 /// TCP 端口探测：true = 可连通。
@@ -149,6 +259,7 @@ pub fn port_check(host: &str, port: u16, timeout_ms: u64) -> Result<bool, String
 pub fn run_ping(host: &str) -> Result<String, String> {
     let out = std::process::Command::new("ping")
         .args(["-n", "4", "-w", "1000", host])
+        .creation_flags(CREATE_NO_WINDOW)
         .output()
         .map_err(|e| e.to_string())?;
     let mut s = decode_output(&out.stdout);
@@ -222,6 +333,8 @@ pub struct ArpEntry {
     pub mac: String,
     /// OUI 厂商名（未识别为空串）
     pub vendor: String,
+    /// NetBIOS 计算机名（解析失败为空串）
+    pub name: String,
     /// true=动态 / false=静态
     pub dynamic: bool,
 }
@@ -313,20 +426,24 @@ pub fn parse_arp_output(text: &str) -> Vec<ArpEntry> {
             ip: ip.to_string(),
             mac: norm,
             vendor: oui_vendor(&bytes).to_string(),
+            name: String::new(),
             dynamic,
         });
     }
     out
 }
 
-/// 读取本机 ARP 表。
+/// 读取本机 ARP 表（并发反查每条邻居的计算机名）。
 pub fn arp_table() -> Result<Vec<ArpEntry>, String> {
     let out = std::process::Command::new("arp")
         .arg("-a")
+        .creation_flags(CREATE_NO_WINDOW)
         .output()
         .map_err(|e| e.to_string())?;
     let text = decode_output(&out.stdout);
-    Ok(parse_arp_output(&text))
+    let mut entries = parse_arp_output(&text);
+    resolve_names(&mut entries, |e| &mut e.name, |e| e.ip.clone());
+    Ok(entries)
 }
 
 /// 单次 ping，返回 RTT 毫秒（超时/失败返回 None），供持续监控循环调用。
@@ -336,6 +453,7 @@ pub fn ping_once(host: &str) -> Result<Option<u64>, String> {
     }
     let out = std::process::Command::new("ping")
         .args(["-n", "1", "-w", "1000", host])
+        .creation_flags(CREATE_NO_WINDOW)
         .output()
         .map_err(|e| e.to_string())?;
     if !out.status.success() {
@@ -372,6 +490,7 @@ pub fn run_tracert(host: &str, mut on_line: impl FnMut(String)) -> Result<(), St
     use std::process::{Command, Stdio};
     let mut child = Command::new("tracert")
         .args(["-d", "-h", "15", host])
+        .creation_flags(CREATE_NO_WINDOW)
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
@@ -491,5 +610,14 @@ mod tests {
         let r = ping_once("127.0.0.1").unwrap();
         assert!(r.is_some(), "loopback ping should succeed");
         assert!(r.unwrap() < 50);
+    }
+
+    #[test]
+    fn nbtstat_output_parses_unique_name() {
+        let cn = "\n      ZLT-PC        <00>  唯一        已注册\n      WORKGROUP     <00>  组         已注册\n      ZLT-PC        <20>  唯一        已注册\n";
+        assert_eq!(parse_nbtstat_output(cn).unwrap(), "ZLT-PC");
+        let en = "    DEV-01          <00>  UNIQUE      Registered\n    DEV-01          <20>  UNIQUE      Registered\n";
+        assert_eq!(parse_nbtstat_output(en).unwrap(), "DEV-01");
+        assert_eq!(parse_nbtstat_output("no table here"), None);
     }
 }

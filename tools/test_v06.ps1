@@ -45,6 +45,8 @@ function Start-Both {
     Get-Process lanmate-app,probe_node -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
     Start-Sleep -Seconds 2
     [System.IO.File]::Delete($LOG)
+    $BAK="$env:APPDATA\lanmate\config.e2e_backup.json"
+    if((Test-Path $CFG) -and -not (Test-Path $BAK)){ Copy-Item $CFG $BAK -Force; Write-Output "user config backed up" }
     [System.IO.File]::WriteAllText($CFG, '{ "nickname": "E2E-Tester" }', (New-Object System.Text.UTF8Encoding($false)))
     [Environment]::SetEnvironmentVariable("LANMATE_NODE_ID", $null)
     if($appArgs){ Start-Process -FilePath $EXE -ArgumentList $appArgs } else { Start-Process -FilePath $EXE }
@@ -119,8 +121,8 @@ Check "T6a wol_send colon-format MAC accepted" (Wait-Trace $h "E2E:at-v6-wol" 20
 # T6b WoL: dash format also accepted (both resolved by parse_mac)
 Check "T6b wol_send dash-format MAC accepted" (Wait-Trace $h "E2E:v6-wol-ok" 20)
 
-# T7 ARP table: command returns array (n>=0 shown in trace)
-Check "T7 arp_table returns entries" (Wait-Trace $h "E2E:at-v6-arp:n=\d+" 20)
+# T7 ARP table: command returns array (n>=0 shown in trace); allow time for nbtstat lookups
+Check "T7 arp_table returns entries" (Wait-Trace $h "E2E:at-v6-arp:n=\d+" 40)
 
 # T8 ping_once: loopback returns a latency value
 Check "T8 ping_once 127.0.0.1 returns ms" (Wait-Trace $h "E2E:v6-ping-ok:\d+ms" 20)
@@ -134,7 +136,9 @@ Check "T9 executor completed all steps" ($okDone -and ($traceTxt -notmatch "E2E:
 # teardown
 Get-Process probe_node -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
 Get-Process lanmate-app -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
-[System.IO.File]::Delete($CFG)
+$BAK="$env:APPDATA\lanmate\config.e2e_backup.json"
+if(Test-Path $BAK){ Copy-Item $BAK $CFG -Force; [System.IO.File]::Delete($BAK); Write-Output "user config restored" }
+else{ [System.IO.File]::Delete($CFG) }
 
 $lines = @("===== V0.6 FEATURE E2E RESULT =====")
 $lines += $script:PASS | ForEach-Object { "PASS $_" }

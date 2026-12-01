@@ -169,8 +169,8 @@ cargo test -p lanmate-core
 
 ## Test Suite
 
-- **Core unit tests** (24): discovery/messaging/file-station e2e, protocol codecs, subnet scanning, ping decoding, MAC parsing, magic packet, ARP parsing & OUI lookup, etc.
-- **UI static checks** (62): dead references, empty-collection guards, feature wiring, version consistency
+- **Core unit tests** (25): discovery/messaging/file-station e2e, protocol codecs, subnet scanning, ping decoding, MAC parsing, magic packet, ARP parsing & OUI lookup, etc.
+- **UI static checks** (65): dead references, empty-collection guards, feature wiring, version consistency
 - **Headless E2E** (v0.6: 12 + v0.5: 10 + v0.4: 9 + regression: 21): works on locked screens; an injected executor drives the exact same product functions a user would click, with milestone-trace assertions covering dual-machine discovery, messaging, drag-drop send, file station download, batch dispatch, notices, mass image send, export, subnet scan, notes, WoL, ARP and ping_once end-to-end
 
 ## Roadmap

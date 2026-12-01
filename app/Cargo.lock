@@ -2177,7 +2177,7 @@ dependencies = [
 
 [[package]]
 name = "lanmate-app"
-version = "0.6.0"
+version = "0.6.1"
 dependencies = [
  "base64 0.22.1",
  "lanmate-core",
@@ -2194,7 +2194,7 @@ dependencies = [
 
 [[package]]
 name = "lanmate-core"
-version = "0.6.0"
+version = "0.6.1"
 dependencies = [
  "encoding_rs",
  "if-addrs",
@@ -2208,7 +2208,7 @@ dependencies = [
 
 [[package]]
 name = "lanmate-service"
-version = "0.6.0"
+version = "0.6.1"
 dependencies = [
  "lanmate-core",
 ]

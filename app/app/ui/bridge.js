@@ -549,6 +549,11 @@
   /* ---- 2.7 快捷短语（配置持久化，输入区下拉插入） ---- */
   window.__QUICK_PHRASES__=[];
   try{window.__QUICK_PHRASES__=await invoke("get_quick_phrases")}catch(e){}
+  if(!window.__QUICK_PHRASES__||!window.__QUICK_PHRASES__.length){
+    /* 首次使用给默认短语（收到/好的/稍等），并写回配置 */
+    window.__QUICK_PHRASES__=["收到","好的","稍等"];
+    invoke("set_quick_phrases",{list:window.__QUICK_PHRASES__}).catch(()=>{});
+  }
   function renderQuickMenu(){
     const menu=$("#quickMenu");if(!menu)return;
     menu.innerHTML=window.__QUICK_PHRASES__.map(p=>
@@ -903,6 +908,7 @@
     const peers=await invoke("get_peers").catch(()=>[]);
     sharerPeers=peers;
     if(state.activeSharer>=sharerPeers.length)state.activeSharer=0;
+    const fc=$("#fsOnlineCnt");if(fc)fc.textContent=sharerPeers.length;
     $("#sharerList").innerHTML='<div style="font-size:12px;color:var(--text-tertiary);padding:4px 8px">在线共享者（'+sharerPeers.length+'）</div>'
       +sharerPeers.map((p,i)=>`<div class="sharer-item ${state.activeSharer===i?"active":""}" onclick="state.activeSharer=${i};state.fsPath='/';renderSharerList();renderFsBrowser()">
         <div class="avatar" style="background:${avColor(p.user)}">${esc(p.user.charAt(0))}</div>
@@ -1326,9 +1332,10 @@
   window.renderScanResults=function(rows){
     const box=$("#scanResults");if(!box)return;
     if(!rows||!rows.length){box.innerHTML='<div class="empty-state"><span class="cat">🔍</span>未发现存活主机（或当前网络禁用了 TCP 探测）</div>';return}
-    box.innerHTML=`<table class="table"><thead><tr><th>IP 地址</th><th>蓝莓特</th><th>开放端口</th><th class="num">延迟</th></tr></thead><tbody>
+    box.innerHTML=`<table class="table"><thead><tr><th>IP 地址</th><th>主机名</th><th>蓝莓特</th><th>开放端口</th><th class="num">延迟</th></tr></thead><tbody>
     ${rows.map(r=>`<tr class="hoverable">
       <td class="mono">${esc(r.ip)}${selfInfo&&r.ip===selfInfo.addr?' <span class="tag brand">本机</span>':""}</td>
+      <td class="mono">${r.name?esc(r.name):'<span style="color:var(--text-tertiary)">—</span>'}</td>
       <td>${r.lanmate?'<span class="tag ok">✓ 在线</span>':'<span class="tag gray">—</span>'}</td>
       <td class="mono">${r.ports.join(" / ")}</td>
       <td class="num">${r.ms} ms</td></tr>`).join("")}
@@ -1493,10 +1500,11 @@
         box.innerHTML='<div class="empty-state"><span class="cat">📇</span>ARP 表为空（刚开机或刚换网络属正常）——先 ping 一下网关或跑一次网段扫描，再回来刷新</div>';
         return;
       }
-      box.innerHTML=`<table class="table"><thead><tr><th>IP 地址</th><th>MAC 地址</th><th>厂商</th><th>类型</th><th></th></tr></thead><tbody>
+      box.innerHTML=`<table class="table"><thead><tr><th>IP 地址</th><th>MAC 地址</th><th>主机名</th><th>厂商</th><th>类型</th><th></th></tr></thead><tbody>
       ${rows.map(r=>`<tr class="hoverable">
         <td class="mono">${esc(r.ip)}</td>
         <td class="mono">${esc(r.mac)}</td>
+        <td class="mono">${r.name?esc(r.name):'<span style="color:var(--text-tertiary)">—</span>'}</td>
         <td>${r.vendor?esc(r.vendor):'<span class="tag gray">未识别</span>'}</td>
         <td>${r.dynamic?'动态':'<span class="tag gray">静态</span>'}</td>
         <td><button class="btn btn-secondary btn-sm" onclick="showPage('tools');state.toolsTab='wol';renderTools();wolSendMac('${esc(r.mac)}')">唤醒</button></td>
