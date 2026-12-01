@@ -19,3 +19,5 @@ base64 = { workspace = true }
 lanmate-core = { path = "../crates/lanmate-core" }
 windows-sys = { workspace = true }
 zip = { workspace = true }
+winreg = "0.52"
+dirs = "5"

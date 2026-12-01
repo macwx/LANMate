@@ -784,6 +784,7 @@ svg.ic-s{width:16px;height:16px}
           
           <button data-anchor="set-transfer"><svg class="ic ic-s"><use href="#ic-transfer"/></svg>传输</button>
           <button data-anchor="set-network"><svg class="ic ic-s"><use href="#ic-wifi"/></svg>网络</button>
+          <button data-anchor="set-install"><svg class="ic ic-s"><use href="#ic-deploy"/></svg>安装与自启</button>
           <button data-anchor="set-about"><svg class="ic ic-s"><use href="#ic-info"/></svg>关于</button>
         </div>
         <div class="settings-content" id="settingsContent">
@@ -804,7 +805,6 @@ svg.ic-s{width:16px;height:16px}
               <div class="s-main"><div class="s-name">个性签名</div><div class="s-desc">显示在机器列表与聊天窗口（重启应用后生效）</div></div>
               <div class="s-ctrl" style="display:flex;gap:6px"><input class="select" id="setSignature" style="width:180px" maxlength="30" placeholder="如：外出吃饭，12:00 回来"><button class="btn btn-secondary btn-sm" onclick="saveProfile()">保存</button></div>
             </div>
-            
             
             
           </div>
@@ -831,11 +831,32 @@ svg.ic-s{width:16px;height:16px}
             
             
           </div>
-          <div class="set-group" id="set-about" style="border-bottom:none">
+          <div class="set-group" id="set-install" style="border-bottom:none">
+            <h4>安装与自启</h4>
+            <div class="set-row">
+              <div class="s-ico"><svg class="ic ic-s"><use href="#ic-deploy"/></svg></div>
+              <div class="s-main"><div class="s-name">安装到本机</div><div class="s-desc">复制程序到用户安装目录，并创建桌面与开始菜单快捷方式（无需管理员）</div></div>
+              <div class="s-ctrl" style="display:flex;gap:6px;align-items:center">
+                <span id="installStateTxt" style="font-size:12px;color:var(--text-tertiary)">未安装</span>
+                <button class="btn btn-primary btn-sm" id="btnInstallApp" onclick="showToast('原型演示：安装到本机')">安装</button>
+              </div>
+            </div>
+            <div class="set-row">
+              <div class="s-ico"><svg class="ic ic-s"><use href="#ic-monitor"/></svg></div>
+              <div class="s-main"><div class="s-name">开机自动启动</div><div class="s-desc">登录 Windows 后自动在托盘运行（推荐已安装后开启）</div></div>
+              <div class="s-ctrl"><button class="switch" id="setAutostart" onclick="showToast('原型演示：切换开机自启')"></button></div>
+            </div>
+            <div class="set-row">
+              <div class="s-ico"><svg class="ic ic-s"><use href="#ic-x"/></svg></div>
+              <div class="s-main"><div class="s-name">卸载</div><div class="s-desc">移除快捷方式与开机自启，并删除安装目录（不影响当前运行的程序）</div></div>
+              <div class="s-ctrl"><button class="btn btn-secondary btn-sm" id="btnUninstallApp" onclick="showToast('原型演示：卸载')">卸载</button></div>
+            </div>
+          </div>
+          <div class="set-group" id="set-about">
             <h4>关于</h4>
             <div style="display:flex;align-items:center;gap:12px;padding:8px 0">
               <svg viewBox="0 0 32 26" width="42" height="34"><path d="M9 13 L6.5 4.5 L14.5 8.5 Z" fill="#F2762E"/><path d="M23 13 L25.5 4.5 L17.5 8.5 Z" fill="#F2762E"/><path d="M3.5 24 C3.5 17.5 9 13.5 16 13.5 C23 13.5 28.5 17.5 28.5 24 Z" fill="#F2762E"/><circle cx="13" cy="18.6" r="1.3" fill="#4A2E15"/><circle cx="19" cy="18.6" r="1.3" fill="#4A2E15"/></svg>
-              <div><div style="font-size:15px;font-weight:600">蓝莓特 LANMate</div><div class="mono">版本 0.6.1 · Tauri 2 · Windows 10+</div></div>
+              <div><div style="font-size:15px;font-weight:600">蓝莓特 LANMate</div><div class="mono">版本 0.7.0 · Tauri 2 · Windows 10+</div></div>
             </div>
             
             <div style="font-size:12px;color:var(--text-tertiary);padding-top:10px;line-height:2">

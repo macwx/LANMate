@@ -27,6 +27,33 @@ use lanmate_core::{
     files, transport, DiscoveryHandle, TransportHandle,
 };
 
+mod installer;
+use installer::InstallState;
+
+/// 安装到本机：复制 exe 到用户级安装目录并创建桌面/开始菜单快捷方式。
+#[tauri::command]
+fn install_app() -> Result<InstallState, String> {
+    installer::install_app()
+}
+
+/// 卸载：移除快捷方式、自启与安装目录（尽力而为）。
+#[tauri::command]
+fn uninstall_app() -> Result<InstallState, String> {
+    installer::uninstall_app()
+}
+
+/// 当前安装状态（快捷方式/自启是否存在）。
+#[tauri::command]
+fn get_install_state() -> InstallState {
+    installer::install_state()
+}
+
+/// 开关开机自启（HKCU Run 注册表键）。
+#[tauri::command]
+fn set_autostart(enable: bool) -> Result<(), String> {
+    installer::set_autostart(enable)
+}
+
 /// 全局应用状态。
 struct AppState {
     self_peer: std::sync::Mutex<PeerInfo>,
@@ -952,7 +979,11 @@ fn main() {
             quick_dirs_set,
             note_list,
             note_add,
-            note_delete
+            note_delete,
+            install_app,
+            uninstall_app,
+            get_install_state,
+            set_autostart
         ])
         // 演示模式：--demo [--page=xxx] 启动参数 → 页面加载后注入（README 截图用）
         // E2E：--e2e-autodispatch=path1|path2 → 注入自动分发任务（无需对话框，供自动化测试）

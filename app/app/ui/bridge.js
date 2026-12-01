@@ -177,7 +177,8 @@
           attachPendingImg(new File([blobP],"e2e-paste.png",{type:"image/png"}));
           __e2eTrace("at-paste");
         }catch(e){__e2eTrace("paste-ERR:"+String(e&&e.message||e).slice(0,60))}
-        await new Promise(r=>setTimeout(r,2500));
+        /* 附件条保持 6 秒：给 UIA 断言足够窗口（渲染进程忙时 UIA 会短暂只读到框架） */
+        await new Promise(r=>setTimeout(r,6000));
         removePendingImg();
         /* drag-drop：与资源管理器拖放完全相同的处理函数（会话已选中） */
         if(window.__E2E_DROP__){
@@ -320,6 +321,24 @@
           const rt=await invoke("ping_once",{host:"127.0.0.1"});
           __e2eTrace(rt!=null?"v6-ping-ok:"+rt+"ms":"v6-ping-FAIL");
         }catch(e){__e2eTrace("v6-ERR:"+String(e&&e.message||e).slice(0,60))}
+        await new Promise(r=>setTimeout(r,2000));
+        /* ---- v0.7：安装/自启（真实命令调用，安装产物保留在机器上，自启恢复原状） ---- */
+        try{
+          const st0=await invoke("get_install_state");
+          __e2eTrace("at-v7-state:i="+st0.installed+",auto="+st0.autostart);
+          await new Promise(r=>setTimeout(r,1500));
+          await invoke("install_app");
+          const st1=await invoke("get_install_state");
+          __e2eTrace(st1.installed&&st1.desktop_shortcut&&st1.startmenu_shortcut?"v7-install-ok":"v7-install-FAIL:"+JSON.stringify(st1));
+          await new Promise(r=>setTimeout(r,1500));
+          await invoke("set_autostart",{enable:true});
+          const st2=await invoke("get_install_state");
+          __e2eTrace(st2.autostart?"v7-autostart-ok":"v7-autostart-FAIL");
+          await new Promise(r=>setTimeout(r,1500));
+          await invoke("set_autostart",{enable:!!st0.autostart});
+          const st3=await invoke("get_install_state");
+          __e2eTrace(st3.autostart===!!st0.autostart?"v7-restore-ok":"v7-restore-FAIL");
+        }catch(e){__e2eTrace("v7-ERR:"+String(e&&e.message||e).slice(0,60))}
         await new Promise(r=>setTimeout(r,2000));
         /* 收尾切回聊天页：保持与 v0.4 相同的最终可见状态（回归断言依赖聊天预览可见） */
         openChatWith(t.id);
@@ -1304,6 +1323,55 @@
       showToast("身份信息已保存（重启应用后对其他人生效）");
     }catch(e){showToast("保存失败："+e)}
   };
+
+  /* ---- 8.5 安装与自启（installer.rs：用户级安装 + 桌面/开始菜单快捷方式 + HKCU Run 自启） ---- */
+  window.installStateRefresh=async function(){
+    try{
+      const st=await invoke("get_install_state");
+      const txt=$$("#installStateTxt")[0]||document.getElementById("installStateTxt");
+      const btn=document.getElementById("btnInstallApp");
+      const un=document.getElementById("btnUninstallApp");
+      const sw=document.getElementById("setAutostart");
+      if(txt){
+        if(st.installed){
+          txt.textContent="已安装 ✓";
+          txt.style.color="var(--ok, #16a34a)";
+        }else{
+          txt.textContent="未安装";
+          txt.style.color="";
+        }
+      }
+      if(btn)btn.style.display=st.installed?"none":"";
+      if(un)un.disabled=!st.installed;
+      if(sw)sw.classList.toggle("on",!!st.autostart);
+    }catch(e){}
+  };
+  window.doInstallApp=async function(){
+    const btn=document.getElementById("btnInstallApp");
+    if(btn){btn.disabled=true;btn.textContent="安装中…"}
+    try{
+      await invoke("install_app");
+      showToast("安装完成，已创建桌面与开始菜单快捷方式");
+    }catch(e){showToast("安装失败："+e)}
+    if(btn){btn.disabled=false;btn.textContent="安装"}
+    await window.installStateRefresh();
+  };
+  window.doUninstallApp=async function(){
+    try{
+      await invoke("uninstall_app");
+      showToast("已卸载：快捷方式与开机自启已移除");
+    }catch(e){showToast("卸载失败："+e)}
+    await window.installStateRefresh();
+  };
+  window.toggleAutostart=async function(el){
+    const enable=!el.classList.contains("on");
+    try{
+      await invoke("set_autostart",{enable});
+      el.classList.toggle("on",enable);
+      showToast(enable?"已开启开机自启":"已关闭开机自启");
+    }catch(e){showToast("设置失败："+e)}
+  };
+  try{window.installStateRefresh()}catch(e){}
 
   /* ---- 9. 工具箱：网段扫描 / 网络诊断 / 常用目录（真实实现，覆盖原型演示） ---- */
   let scanRunning=false;

@@ -44,7 +44,7 @@ function Wait-Trace($hwnd,$trace,$secs=90){
 function Assert-At($hwnd,$trace,$pattern,$name){
     if(Wait-Trace $hwnd $trace){
         $ok=$false
-        for($i=0;$i -lt 5;$i++){ if((WindowText $hwnd) -match $pattern){$ok=$true;break}; Start-Sleep -Milliseconds 600 }
+        for($i=0;$i -lt 12;$i++){ if((WindowText $hwnd) -match $pattern){$ok=$true;break}; Start-Sleep -Milliseconds 600 }
         if(-not $ok){ Write-Output ("  window text at {0}: {1}" -f $trace, (((WindowText $hwnd) -split "`n" | Select-Object -First 40) -join " | ")) }
         Check $name $ok
     }else{

@@ -193,7 +193,6 @@ gi = html.find('<div class="set-group" id="set-receive">')
 if gi > 0:
     html = remove_div_block(html, gi)
 html = drop_row(html, 's-name">分组')
-html = drop_row(html, "开机自动启动")
 html = drop_row(html, "启动时最小化到托盘")
 html = drop_row(html, "并发传输数")
 html = drop_row(html, "断点续传")
@@ -215,7 +214,7 @@ if gi > 0:
 # 端口：显示真实端口（只读）
 html = html.replace('<input class="pkg-param" style="width:80px" value="9500"><input class="pkg-param" style="width:80px" value="9501"><input class="pkg-param" style="width:80px" value="8899">',
                     '<input class="pkg-param" style="width:80px" value="43110" readonly><input class="pkg-param" style="width:80px" value="43111" readonly><input class="pkg-param" style="width:80px" value="43112" readonly>')
-html = html.replace("版本 1.0.0 · Tauri 2 · Windows 10+", "版本 0.6.1 · Tauri 2 · Windows 10+")
+html = html.replace("版本 1.0.0 · Tauri 2 · Windows 10+", "版本 0.7.0 · Tauri 2 · Windows 10+")
 
 # 4b. 掏空全部演示数据常量（运行时数据一律由 bridge.js 注入，杜绝任何原型残留）
 html = re.sub(r"const GROUPS = \[.*?\];", 'const GROUPS = ["局域网"];', html, count=1, flags=re.S)
@@ -355,7 +354,7 @@ checks = {
     "表情面板内联样式已删": 'id="emojiPanel" style' not in html,
     "表情包清单已注入": "__EMOJI_MANIFEST__" in html and '"qq"' in html,
     "表情包资源已就位": os.path.isdir(os.path.join(os.path.dirname(DST), "emoji", "qq")),
-    "设置项已精简": "开机自动启动" not in html and "并发传输数" not in html,
+    "设置项已精简": "并发传输数" not in html,
     "真实端口已填": 'value="43110" readonly' in html,
     "演示数据已掏空": "设计部-张伟" not in html and "const MACHINES = [];" in html and "const SESSIONS = [];" in html,
     "昵称可保存": "saveNickname()" in html,
@@ -393,10 +392,14 @@ checks = {
     "ARP已接线": "arp_table" in js and "arpRefresh" in js,
     "Ping监控页已加": 'id="toolsPingmon"' in html and 'id="pmChart"' in html and 'id="btnPmToggle"' in html,
     "Ping监控已接线": "ping_once" in js and "pmToggle" in js and "pmDraw" in js,
-    "版本已升0.6.1": "版本 0.6.1" in html,
+    "版本已升0.7.0": "版本 0.7.0" in html,
     "扫描表含主机名列": "主机名" in html and "r.name" in js,
     "短语默认值兜底": "收到" in js and "set_quick_phrases" in js,
     "文件站徽标实更新": "fc.textContent=sharerPeers.length" in js,
+    "安装命令已接线": "install_app" in js and "doInstallApp" in js,
+    "卸载已接线": "uninstall_app" in js and "doUninstallApp" in js,
+    "自启已接线": "set_autostart" in js and "toggleAutostart" in js,
+    "设置页安装区块": "set-install" in html and "installStateTxt" in html and "setAutostart" in html,
 }
 print("index.html 构建完成: %d -> %d 字符" % (n0, len(html)))
 fails = 0

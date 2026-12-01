@@ -79,6 +79,8 @@ Typical scenarios:
 
 | Feature | Description |
 |---|---|
+| 💿 Install locally | One-click install to `%LOCALAPPDATA%\Programs\LANMate` with desktop & Start-menu shortcuts (no admin needed); one-click uninstall |
+| 🚀 Launch at startup | Runs in tray after Windows login (toggle in Settings) |
 | 🫥 System Tray | The close button hides to tray; messages keep arriving in the background |
 | 🔔 Notifications | System notification + taskbar icon flash when unfocused |
 | ⌨️ Global Hotkey | `Alt+Z` summons the main window anytime |
@@ -112,7 +114,7 @@ lanMate/
 - **Core**: Rust (stable, std threading model — no tokio; sufficient for LAN scale and compiles fast)
 - **UI**: Tauri 2 + WebView2, vanilla HTML/JS static pages (embedded into the exe at compile time — single-file distribution)
 - **Protocol**: UDP broadcast discovery (2s heartbeat, 10s offline timeout) → TCP custom framing (magic `LMN1` + length + JSON, ≤1MiB) → HTTP file station (Range-based resume)
-- **Build pipeline**: `prototype/lanmate-prototype.html` → `tools/build_ui.py` (clientification + 56 static checks) → `cargo build --release`
+- **Build pipeline**: `prototype/lanmate-prototype.html` → `tools/build_ui.py` (clientification + 69 static checks) → `cargo build --release`
 
 ### Port Convention
 
@@ -170,8 +172,9 @@ cargo test -p lanmate-core
 ## Test Suite
 
 - **Core unit tests** (25): discovery/messaging/file-station e2e, protocol codecs, subnet scanning, ping decoding, MAC parsing, magic packet, ARP parsing & OUI lookup, etc.
-- **UI static checks** (65): dead references, empty-collection guards, feature wiring, version consistency
-- **Headless E2E** (v0.6: 12 + v0.5: 10 + v0.4: 9 + regression: 21): works on locked screens; an injected executor drives the exact same product functions a user would click, with milestone-trace assertions covering dual-machine discovery, messaging, drag-drop send, file station download, batch dispatch, notices, mass image send, export, subnet scan, notes, WoL, ARP and ping_once end-to-end
+- **App unit tests** (3): shortcut (.lnk) creation, registry write/read/delete, install-state shape
+- **UI static checks** (69): dead references, empty-collection guards, feature wiring, version consistency
+- **Headless E2E** (61 total: v0.7 install: 9 + v0.6: 12 + v0.5: 10 + v0.4: 9 + regression: 21): works on locked screens; an injected executor drives the exact same product functions a user would click, with milestone-trace assertions covering dual-machine discovery, messaging, drag-drop send, file station download, batch dispatch, notices, mass image send, export, subnet scan, notes, WoL, ARP, ping_once and install/autostart end-to-end
 
 ## Roadmap
 
@@ -181,6 +184,7 @@ cargo test -p lanmate-core
 - [x] v0.4 Broadcast notices, status & signature, quick phrases, chat export, mass image send, asset overview
 - [x] v0.5 Toolbox (subnet scan / network diagnostics / quick folders) + quick notes
 - [x] v0.6 Wake-on-LAN / ARP neighbors with vendor lookup / continuous ping monitor
+- [x] v0.7 Local install (desktop & Start-menu shortcuts) + launch at startup + one-click uninstall
 - [ ] Software deployment page (remote silent install, needs a deployment agent)
 - [ ] Persistent receive directory + inbox history
 - [ ] Direct screenshot sending, dark theme, i18n
