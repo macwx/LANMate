@@ -201,6 +201,9 @@ svg.ic-s{width:16px;height:16px}
 /* ================= 聊天页 ================= */
 #page-chat{padding:0}
 .chat-split{flex:1;min-height:0;display:flex}
+.col-divider{width:6px;flex-shrink:0;cursor:col-resize;position:relative;z-index:5;touch-action:none}
+.col-divider::after{content:"";position:absolute;left:2px;top:0;bottom:0;width:2px;background:transparent;transition:background .15s}
+.col-divider:hover::after,.col-divider.dragging::after{background:var(--brand-500)}
 .chat-left{width:260px;flex-shrink:0;border-right:1px solid var(--border-default);display:flex;flex-direction:column;min-height:0}
 .chat-tabs{height:36px;flex-shrink:0;display:flex;border-bottom:1px solid var(--border-default)}
 .chat-tab{flex:1;border:none;background:none;font-size:13px;color:var(--text-secondary);border-bottom:2px solid transparent;font-weight:600}
@@ -244,7 +247,9 @@ svg.ic-s{width:16px;height:16px}
 .file-card .f-progress{position:absolute;left:12px;right:12px;bottom:6px;width:auto}
 .file-card.fail .f-name{color:var(--danger)}
 .msg-badge-row{display:inline-flex;align-items:center;gap:6px;margin-top:2px}
-.chat-input{height:auto;min-height:96px;flex-shrink:0;border-top:1px solid var(--border-default);display:flex;flex-direction:column;padding:8px 16px;gap:4px}
+.chat-input{height:auto;min-height:92px;flex-shrink:0;border-top:1px solid var(--border-default);display:flex;flex-direction:column;padding:8px 16px;gap:4px}
+/* 输入框右下角原生手柄可上下拖高：flex 必须为 none，否则 flex-basis 会覆盖 resize 设的高度 */
+.chat-input textarea{flex:none;height:46px;border:none;outline:none;resize:vertical;min-height:46px;max-height:50vh;font-size:13px;font-family:var(--font);background:transparent;color:var(--text-primary);line-height:20px}
 /* 粘贴图片附件条：粘贴后先挂在输入框，随文本一起发送（点发送/Enter 时先发文本再发图） */
 #imgAttach{display:none}
 #imgAttach.has{display:flex;align-items:center;gap:8px;padding:5px 8px;border:1px solid var(--border-default);border-radius:8px;background:var(--bg-body)}
@@ -254,7 +259,6 @@ svg.ic-s{width:16px;height:16px}
 .img-attach-x{border:none;background:transparent;cursor:pointer;color:var(--text-secondary);font-size:15px;padding:4px 8px;border-radius:6px;flex-shrink:0}
 .img-attach-x:hover{background:rgba(0,0,0,.08);color:var(--danger)}
 .chat-tools{display:flex;gap:4px;align-items:center}
-.chat-input textarea{flex:1;border:none;outline:none;resize:none;font-size:13px;font-family:var(--font);background:transparent;color:var(--text-primary);line-height:20px}
 .rcpt-group{margin:4px 0}
 .rcpt-head{display:flex;align-items:center;gap:6px;height:28px;font-size:12px;font-weight:600;color:var(--text-secondary);padding:0 6px}
 .rcpt-head input{accent-color:var(--brand-500)}
@@ -278,6 +282,12 @@ svg.ic-s{width:16px;height:16px}
 .tr-name{font-size:13px;font-weight:600;line-height:20px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .tr-line2{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--text-secondary);margin-top:4px}
 .tr-line2 .mono{font-size:12px}
+/* 进度条与文字宽度解耦：文字槽位固定宽，速率长短变化不再挤压进度条 */
+.tr-line2 .progress{flex:1 1 0;min-width:120px}
+.tr-line2 .tr-txt{flex-shrink:0;white-space:nowrap}
+.tr-line2 .t-pct{min-width:36px}
+.tr-line2 .t-rate{min-width:88px}
+.tr-line2 .t-eta{min-width:64px;text-align:right}
 .tr-actions{display:flex;gap:4px;align-items:center;flex-shrink:0}
 .done-sep{font-size:11px;color:var(--text-tertiary);margin:12px 0 6px;font-weight:600}
 
@@ -542,6 +552,7 @@ svg.ic-s{width:16px;height:16px}
             <div class="chat-left-body" id="chatLeftBody"></div>
             <div class="rcpt-foot" id="chatLeftFoot" style="display:none">已选 0 台</div>
           </div>
+          <div class="col-divider" id="chatDivider" title="左右拖动调整会话列表宽度"></div>
           <div class="chat-right">
             <div class="chat-head" id="chatHead"></div>
             <div class="chat-stream" id="chatStream"></div>
@@ -551,7 +562,7 @@ svg.ic-s{width:16px;height:16px}
                 <button class="emoji-btn" onclick="showToast('原型演示：选择文件（拖拽到输入区也可发送）')">📎 文件</button>
                 <button class="emoji-btn" onclick="showToast('原型演示：表情选择面板')">😀 表情</button>
                 <div class="dropdown" id="quickMenuWrap" style="margin-left:2px">
-                  <button class="emoji-btn" onclick="toggleDropdown(event,'quickMenuWrap')">⚡ 短语 ▾</button>
+                  <button class="emoji-btn" onclick="toggleQuickMenu(event)">⚡ 短语 ▾</button>
                   <div class="dropdown-menu" id="quickMenu" style="left:0;right:auto;min-width:200px"></div>
                 </div>
               </div>
@@ -891,7 +902,8 @@ svg.ic-s{width:16px;height:16px}
               <svg viewBox="0 0 32 26" width="42" height="34"><path d="M9 13 L6.5 4.5 L14.5 8.5 Z" fill="#F2762E"/><path d="M23 13 L25.5 4.5 L17.5 8.5 Z" fill="#F2762E"/><path d="M3.5 24 C3.5 17.5 9 13.5 16 13.5 C23 13.5 28.5 17.5 28.5 24 Z" fill="#F2762E"/><circle cx="13" cy="18.6" r="1.3" fill="#4A2E15"/><circle cx="19" cy="18.6" r="1.3" fill="#4A2E15"/></svg>
               <div><div style="font-size:15px;font-weight:600">大橘 LANMate</div><div class="mono">版本 1.0.0 · Tauri 2 · Windows 10+</div></div>
             </div>
-            <div class="set-row"><div class="s-ico"><svg class="ic ic-s"><use href="#ic-refresh"/></svg></div><div class="s-main"><div class="s-name">检查更新</div><div class="s-desc">当前已是最新版本</div></div><div class="s-ctrl"><button class="btn btn-secondary btn-sm" onclick="showToast('原型演示：检查更新')">检查更新</button></div></div>
+            <div class="set-row"><div class="s-ico"><svg class="ic ic-s"><use href="#ic-refresh"/></svg></div><div class="s-main"><div class="s-name">检查更新</div><div class="s-desc" id="updStateTxt">当前已是最新版本</div></div><div class="s-ctrl" id="updCtrl"><button class="btn btn-secondary btn-sm" id="btnCheckUpdate" onclick="checkForUpdate()">检查更新</button></div></div>
+            <div class="set-row"><div class="s-ico"><svg class="ic ic-s"><use href="#ic-deploy"/></svg></div><div class="s-main"><div class="s-name">自定义更新源</div><div class="s-desc">可选。指向 latest.json（{version, notes, url, sha256}），企业内网可自建更新服务器</div></div><div class="s-ctrl"><input class="select" id="setUpdateUrl" placeholder="https://…" style="width:170px"><button class="btn btn-secondary btn-sm" onclick="saveUpdateUrl()">保存</button></div></div>
             <div style="font-size:11px;color:var(--text-tertiary);padding-top:8px"><a href="javascript:void(0)" style="color:var(--brand-600)" onclick="showToast('原型演示：打开开源许可页面')">开源许可</a> · 免费使用 · 无广告</div>
           </div>
         </div>
@@ -1118,6 +1130,35 @@ let toastT=null;
 function showToast(text){const t=$("#toast");t.textContent=text;t.classList.add("show");clearTimeout(toastT);toastT=setTimeout(()=>t.classList.remove("show"),2200)}
 function toggleDropdown(e,id){e.stopPropagation();const w=document.getElementById(id);const was=w.classList.contains("open");closeDropdowns();if(!was)w.classList.add("open")}
 function closeDropdowns(){$$(".dropdown.open").forEach(d=>d.classList.remove("open"))}
+/* 快捷短语：原型给演示数据；客户端由 bridge.js 覆盖为真实现（配置持久化） */
+window.toggleQuickMenu=function(ev){
+  const m=document.getElementById("quickMenu");
+  if(m&&!m.innerHTML)m.innerHTML=["收到","好的","稍等"].map(p=>'<button onclick="insertQuickPhrase(\''+p+'\')">'+p+"</button>").join("")
+    +'<div class="dm-sep"></div><button onclick="showToast(\'客户端内可管理短语\')">⚙ 管理短语…</button>';
+  toggleDropdown(ev,'quickMenuWrap')};
+window.insertQuickPhrase=function(t){const i=document.getElementById("chatInput");if(i){i.value=(i.value?i.value+" ":"")+t;i.focus()}closeDropdowns()};
+/* 检查更新 / 更新源：原型给演示版（点击即提示已最新）；客户端由 bridge.js 覆盖为真实现 */
+window.checkForUpdate=function(){showToast("当前已是最新版本（原型演示）")};
+window.saveUpdateUrl=function(){showToast("更新源已保存（原型演示）")};
+/* 会话列表宽度拖拽：聊天页左右分界线可拖（200-420px），与用户手动拖拽同一路径 */
+(function(){
+  const d=document.getElementById("chatDivider");
+  const left=d?d.previousElementSibling:null;
+  if(!d||!left)return;
+  let sx=0,sw=0,dragging=false;
+  d.addEventListener("pointerdown",e=>{
+    dragging=true;sx=e.clientX;sw=left.getBoundingClientRect().width;
+    d.setPointerCapture(e.pointerId);d.classList.add("dragging");
+    document.body.style.userSelect="none";e.preventDefault();
+  });
+  d.addEventListener("pointermove",e=>{
+    if(!dragging)return;
+    const w=Math.min(420,Math.max(200,Math.round(sw+(e.clientX-sx))));
+    left.style.width=w+"px";
+  });
+  const end=()=>{if(!dragging)return;dragging=false;d.classList.remove("dragging");document.body.style.userSelect=""};
+  d.addEventListener("pointerup",end);d.addEventListener("pointercancel",end);
+})();
 document.addEventListener("click",closeDropdowns);
 
 /* ---------- 通知横幅 ---------- */

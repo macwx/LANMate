@@ -141,11 +141,53 @@ fn main() {
     let recv_dir = std::path::PathBuf::from("C:\\Users\\46712\\WorkBuddy\\lanMate\\tools\\probe_recv");
     let _ = std::fs::create_dir_all(&recv_dir);
     if let Some(mut t) = tp {
+        // 5.5 更新链路演练：向 app 发 NEEDUPD（假称自己版本很旧），
+        // app 应把自己的 exe 共享回来（FILE|LANMate-*.exe），probe 自动下载到 probe_recv。
+        // 延迟 45s：错开 app 端 UIA 早期断言窗口，避免大文件下载干扰渲染树读取。
+        let app_for_upd = app.clone();
+        std::thread::Builder::new()
+            .name("probe-needupd".into())
+            .spawn(move || {
+                std::thread::sleep(Duration::from_secs(45));
+                match transport::send_chat(&app_for_upd, "NEEDUPD|0.0.1", "probe-e2e-node", "测试-悟空") {
+                    Ok(_) => log("[upd] 已发送 NEEDUPD|0.0.1 更新请求"),
+                    Err(e) => log(&format!("[upd] NEEDUPD 发送失败：{e}")),
+                }
+            })
+            .ok();
         let deadline = std::time::Instant::now() + Duration::from_secs(keep_secs);
         while std::time::Instant::now() < deadline {
             match rx.recv_timeout(deadline - std::time::Instant::now()) {
                 Ok((_addr, lanmate_core::transport::Inbound::Chat(c))) => {
                     log(&format!("[in] 收到消息：{}", c.text));
+                    // 更新包共享回包：FILE|fid|LANMate-x.y.z.exe|size → 自动下载（自更新演练）
+                    let upd = c.text.strip_prefix("FILE|").and_then(|m| {
+                        let parts: Vec<&str> = m.splitn(3, '|').collect();
+                        (parts.len() == 3 && parts[1].starts_with("LANMate-"))
+                            .then(|| (parts[0], parts[1]))
+                    });
+                    if let Some((fid, name)) = upd {
+                        log(&format!("[upd] 收到更新包共享：{name}，开始下载…"));
+                        let app_addr =
+                            std::net::SocketAddr::new(app.addr, app.http_port);
+                        let no_cancel = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+                        match files::download(
+                            app_addr,
+                            fid,
+                            &recv_dir,
+                            &|_rec, _tot| {},
+                            Some(&no_cancel),
+                        ) {
+                            Ok(path) => log(&format!(
+                                "[upd] 更新包下载完成：{} → {} ✓",
+                                name,
+                                path.display()
+                            )),
+                            Err(e) => log(&format!("[upd] 更新包下载失败：{name}：{e}")),
+                        }
+                        let _ = c.msg_id;
+                        continue;
+                    }
                     if let Some(m) = c.text.strip_prefix("AUTOPULL|") {
                         let parts: Vec<&str> = m.splitn(3, '|').collect();
                         if parts.len() == 3 {

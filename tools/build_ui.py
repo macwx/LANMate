@@ -198,7 +198,7 @@ html = drop_row(html, "并发传输数")
 html = drop_row(html, "断点续传")
 html = drop_row(html, "UDP 广播间隔")
 html = drop_row(html, "扫描兜底")
-html = drop_row(html, "检查更新")
+# （"检查更新"行已恢复为真实现，不再删除；清理历史 drop_row 时注意勿误删新增 set-row）
 # 昵称：真实值由 bridge 填入，V0.1 只读
 html = html.replace('<input class="select" style="width:180px" value="大橘">',
                     '<input class="select" style="width:180px" id="setNickname" readonly value="" title="昵称修改将在后续版本支持">')
@@ -214,7 +214,7 @@ if gi > 0:
 # 端口：显示真实端口（只读）
 html = html.replace('<input class="pkg-param" style="width:80px" value="9500"><input class="pkg-param" style="width:80px" value="9501"><input class="pkg-param" style="width:80px" value="8899">',
                     '<input class="pkg-param" style="width:80px" value="43110" readonly><input class="pkg-param" style="width:80px" value="43111" readonly><input class="pkg-param" style="width:80px" value="43112" readonly>')
-html = html.replace("版本 1.0.0 · Tauri 2 · Windows 10+", "版本 0.7.0 · Tauri 2 · Windows 10+")
+html = html.replace("版本 1.0.0 · Tauri 2 · Windows 10+", "版本 0.8.2 · Tauri 2 · Windows 10+")
 
 # 4b. 掏空全部演示数据常量（运行时数据一律由 bridge.js 注入，杜绝任何原型残留）
 html = re.sub(r"const GROUPS = \[.*?\];", 'const GROUPS = ["局域网"];', html, count=1, flags=re.S)
@@ -374,6 +374,8 @@ checks = {
     "公告横幅已加": 'id="noticeBar"' in html and "renderNoticeBar" in js,
     "公告入口已加": 'onclick="openNoticeModal()"' in html,
     "快捷短语已加": 'id="quickMenuWrap"' in html and "toggleQuickMenu" in js and "insertQuickPhrase" in js,
+    "短语按钮已接线": 'onclick="toggleQuickMenu(event)"' in html,
+    "文件消息图片扩展名升级": 'isImg' in js and 'IMG|":"FILE|' in js,
     "短语管理已加": 'id="quickModal"' in html and "qmAdd()" in html and "set_quick_phrases" in js,
     "签名设置已加": 'id="setStatus"' in html and 'id="setSignature"' in html and 'onclick="saveProfile()"' in html,
     "导出入口已加": "exportChat()" in html and "export_chat_text" in js,
@@ -392,7 +394,13 @@ checks = {
     "ARP已接线": "arp_table" in js and "arpRefresh" in js,
     "Ping监控页已加": 'id="toolsPingmon"' in html and 'id="pmChart"' in html and 'id="btnPmToggle"' in html,
     "Ping监控已接线": "ping_once" in js and "pmToggle" in js and "pmDraw" in js,
-    "版本已升0.7.0": "版本 0.7.0" in html,
+    "版本已升0.8.2": "版本 0.8.2" in html,
+    "传输行文字槽位固定宽": ".tr-line2 .t-rate{min-width:88px}" in html and "tr-txt" in js,
+    "检查更新已接线": 'id="updStateTxt"' in html and "checkForUpdate" in js and "request_update" in js and "apply_self_update" in js,
+    "更新源已接线": 'id="setUpdateUrl"' in html and "get_update_url" in js and "set_update_url" in js,
+    "更新提醒已接线": "lanUpdateNotify" in js and "updNotifyOnce" in js and "__SELF_UPDATED__" in js,
+    "输入框可调高": "resize:vertical" in html and 'id="chatInput"' in html,
+    "会话列表宽度可拖拽": 'id="chatDivider"' in html and "pointerdown" in html,
     "扫描表含主机名列": "主机名" in html and "r.name" in js,
     "短语默认值兜底": "收到" in js and "set_quick_phrases" in js,
     "文件站徽标实更新": "fc.textContent=sharerPeers.length" in js,

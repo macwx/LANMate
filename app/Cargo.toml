@@ -7,7 +7,7 @@ members = [
 ]
 
 [workspace.package]
-version = "0.7.0"
+version = "0.8.2"
 edition = "2021"
 license = "MIT"
 
@@ -23,6 +23,8 @@ windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_UI_Wind
 zip = { version = "2.2", default-features = false, features = ["deflate"] }
 
 [profile.release]
-lto = true
-codegen-units = 1
+# thin LTO + 并行 codegen：链接期优化多核化。
+# 全量 LTO + 单 codegen unit 在被安全软件占满的机器上会把链接拖到几十分钟。
+lto = "thin"
+codegen-units = 16
 strip = true

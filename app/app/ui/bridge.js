@@ -127,8 +127,11 @@
     window.__e2eTrace=function(s){
       try{
         let el=document.getElementById("e2eTrace");
-        if(!el){el=document.createElement("div");el.id="e2eTrace";el.style.cssText="position:fixed;left:0;bottom:0;z-index:9999;font-size:10px";document.body.appendChild(el)}
-        el.textContent="E2E:"+s;
+        if(!el){el=document.createElement("div");el.id="e2eTrace";el.style.cssText="position:fixed;left:0;bottom:0;z-index:9999;font-size:10px;white-space:pre-wrap";document.body.appendChild(el)}
+        /* 累积保留最近 40 条：失败详情不会被后续步骤覆盖，UIA 一次可读全量历史 */
+        const hist=(el.textContent||"").split("\n").filter(Boolean).slice(-39);
+        hist.push("E2E:"+s);
+        el.textContent=hist.join("\n");
       }catch(e){}
     };
     setTimeout(async()=>{
@@ -216,6 +219,12 @@
         state.transferTab="done";renderTransfers();   /* 无头回归：直接渲染已完成页签 */
         __e2eTrace("at-transfers");
         await new Promise(r=>setTimeout(r,4000));
+        /* 诊断：已完成记录必须带本地路径（"打开文件夹"依赖它） */
+        try{
+          const dn=TRANSFERS.done.find(x=>x.name==="1.png");
+          __e2eTrace("v82-path:"+(dn?(dn.path||"<EMPTY>"):"<NO-REC>"));
+        }catch(e){__e2eTrace("v82-path-ERR:"+String(e&&e.message||e).slice(0,50))}
+        await new Promise(r=>setTimeout(r,1500));
         showPage("dispatch");
         __e2eTrace("at-dispatch");
         await new Promise(r=>setTimeout(r,4000));
@@ -340,6 +349,30 @@
           __e2eTrace(st3.autostart===!!st0.autostart?"v7-restore-ok":"v7-restore-FAIL");
         }catch(e){__e2eTrace("v7-ERR:"+String(e&&e.message||e).slice(0,60))}
         await new Promise(r=>setTimeout(r,2000));
+        /* ---- v0.7.1：短语按钮真实接线（按钮 .click() 与用户点击同路径 → 菜单渲染非空且展开） ---- */
+        try{
+          closeDropdowns();
+          const qw=document.getElementById("quickMenuWrap");
+          const qb=qw?qw.querySelector("button"):null;
+          if(qb)qb.click();
+          await new Promise(r=>setTimeout(r,500));
+          const qm=document.getElementById("quickMenu");
+          const opened=qw&&qw.classList.contains("open");
+          const hasItems=qm&&qm.innerHTML.indexOf("收到")>=0;
+          __e2eTrace(opened&&hasItems?"v71-phrase-menu-ok":"v71-phrase-menu-ERR:open="+opened+"/items="+hasItems);
+          closeDropdowns();
+        }catch(e){__e2eTrace("v71-phrase-ERR:"+String(e&&e.message||e).slice(0,60))}
+        await new Promise(r=>setTimeout(r,1500));
+        /* ---- v0.7.1：文件图片升级渲染（type:"file" + .png 扩展名 → 图片气泡） ---- */
+        try{
+          openChatWith(t.id);
+          await new Promise(r=>setTimeout(r,400));
+          const sess=SESSIONS.find(x=>x.peer===t.id)||{peer:t.id,mass:false};
+          const h71=window.bubbleHTML({from:"me",type:"file",time:"12:00",
+            file:{name:"截图 2026-12-01 174851.png",size:"12 KB",fid:"f-e2e71",dir:"out",state:"shared",peerId:t.id}},sess,0);
+          __e2eTrace(h71.indexOf("img-msg")>=0?"v71-imgfile-ok":"v71-imgfile-ERR:no-img-msg");
+        }catch(e){__e2eTrace("v71-imgfile-ERR:"+String(e&&e.message||e).slice(0,60))}
+        await new Promise(r=>setTimeout(r,1500));
         /* 收尾切回聊天页：保持与 v0.4 相同的最终可见状态（回归断言依赖聊天预览可见） */
         openChatWith(t.id);
         await new Promise(r=>setTimeout(r,800));
@@ -362,6 +395,8 @@
   let selfInfo=null,recvDir="";
   try{selfInfo=await invoke("get_self_info")}catch(e){}
   try{recvDir=await invoke("recv_dir")}catch(e){}
+  /* 设置页“默认保存目录”输入框回填当前值（之前一直空白，用户不知道文件存哪） */
+  {const rd=document.getElementById("setRecvDirInput");if(rd)rd.value=recvDir;}
 
   /* ---- 0. 自绘标题栏：窗口按钮 ---- */
   try{
@@ -391,6 +426,7 @@
         state.activeSession=SESSIONS[0]?SESSIONS[0].id:null;
       renderMachines();renderChat();updateStatusbar();
       if(state.page==="files")renderFileStation();
+      try{lanUpdateNotify()}catch(e){}
       if(state.page==="assets")renderAssets();
     }catch(e){console.error("refreshPeers",e)}
   }
@@ -513,6 +549,13 @@
     if(share){
       s.messages.push({from:"peer",type:share.img?"image":"file",time:nowTime(),
         file:Object.assign(share,{dir:"in",state:"shared",peerId:c.from})});
+      /* 更新链路：NEEDUPD 请求后对方回共享的 LANMate-*.exe → 自动开始下载 */
+      if(window.__AWAIT_UPDATE_PKG__&&!share.img&&/^LANMate-.+\.exe$/i.test(share.name||"")){
+        window.__AWAIT_UPDATE_PKG__=false;
+        window.__UPDATE_DL_NAME__=share.name;
+        showToast("对方已共享新版本 "+share.name+"，开始下载…");
+        setTimeout(()=>startDownload(c.from,share.fid,share.name),400);
+      }
     }else{
       s.messages.push({from:"peer",type:"text",text:c.text,time:nowTime()});
     }
@@ -1079,7 +1122,8 @@
       t._speed=t._speed?t._speed*0.6+sp*0.4:sp;
     }
     t._lr=d.received;t._lt=now;
-    t.pct=d.total?Math.min(100,d.received/d.total*100):0;
+    /* 进度单调不减：断点续传/并发场景下收到回退值时不回退显示 */
+    t.pct=Math.max(t.pct||0,d.total?Math.min(100,d.received/d.total*100):0);
     t.size=fmtSize(d.total);
     t.rate=t._speed>0?(fmtSize(t._speed)+"/s"):"计算中…";
     t.eta=t._speed>0?fmtEta((d.total-d.received)/t._speed):"…";
@@ -1089,6 +1133,8 @@
   });
   listen("download-done",ev=>{
     const d=ev.payload;
+    /* 后端对重复发起的拒绝事件：忽略，绝不能把正在下载的那条任务误杀进“失败” */
+    if(!d.ok&&d.error&&d.error.includes("已在下载中"))return;
     activeDl.delete(d.id);
     const i=TRANSFERS.active.findIndex(x=>x.id===d.id);
     if(i<0)return;
@@ -1102,7 +1148,7 @@
     TRANSFERS.active.splice(i,1);
     if(d.ok){
       TRANSFERS.done.unshift({id:"d"+Date.now(),dir:"in",name:t.name,peer:t.peer,size:t.size,path:d.path||"",day:"今天",time:nowTime()});
-      showBanner("传输完成",t.name+" 已保存到接收目录","success",()=>showPage("transfers"));
+      showBanner("传输完成",t.name+" 已保存到 "+(d.path||recvDir),"success",()=>showPage("transfers"));
     }else{
       TRANSFERS.failed.unshift({id:"f"+Date.now(),dir:"in",name:t.name,peer:t.peer,reason:d.error||"未知错误"});
       showBanner("传输失败",t.name+"："+(d.error||"未知错误"),"error");
@@ -1130,10 +1176,17 @@
     renderTransfers();updateStatusbar();showToast("已取消任务（已下载部分保留断点）");
   };
   /* 传输记录“打开文件夹”：定位到本地文件（真实 open_path，替换原型演示按钮） */
-  window.openTransferPath=function(id){
+  window.openTransferPath=async function(id){
     const t=TRANSFERS.done.find(x=>x.id===id);
-    if(!t||!t.path){showToast("未找到本地文件路径");return}
-    invoke("open_path",{path:t.path}).catch(e=>showToast("打开失败："+e));
+    let p=t&&t.path;
+    /* 兜底：历史记录缺路径（旧版本留下的记录等）时按文件名在接收目录里找 */
+    if(!p&&t&&t.name){try{p=await invoke("find_received",{name:t.name})}catch(e){}}
+    if(!p){
+      showToast("未找到本地文件，已打开接收目录");
+      invoke("open_path",{path:recvDir}).catch(()=>{});
+      return;
+    }
+    invoke("open_path",{path:p}).catch(e=>showToast("打开失败："+e));
   };
   window.renderTransfers=function(){
     $("#cntActive").textContent=TRANSFERS.active.length;
@@ -1147,7 +1200,7 @@
           `<button class="btn btn-danger btn-sm" onclick="removeQueue('${t.id}')">移除队列</button>`);
         const paused=t.paused;
         const l2=`<div class="progress ${paused?"paused":""}"><i style="width:${t.pct}%"></i></div>
-          <span class="mono">${Math.round(t.pct)}%</span><span class="mono">${paused?"已暂停":t.rate}</span><span class="mono">${paused?"可续传":t.eta}</span>`;
+          <span class="mono tr-txt t-pct">${Math.round(t.pct)}%</span><span class="mono tr-txt t-rate">${paused?"已暂停":t.rate}</span><span class="mono tr-txt t-eta">${paused?"可续传":t.eta}</span>`;
         const acts=(paused?
           `<button class="btn btn-secondary btn-sm" onclick="togglePause('${t.id}',false)">继续</button>`:
           `<button class="btn btn-secondary btn-sm" onclick="togglePause('${t.id}',true)">暂停</button>`)
@@ -1185,9 +1238,11 @@
       for(const p of list){
         const r=await invoke("offer_add",{path:p}).catch(e=>{showToast("共享失败："+e);return null});
         if(!r)continue;
-        s.messages.push({from:"me",type:"file",time:nowTime(),
-          file:{name:r.name,size:fmtSize(r.size),fid:r.id,dir:"out",state:"shared",peerId:m.id}});
-        invoke("send_chat",{peerId:m.id,text:"FILE|"+r.id+"|"+r.name+"|"+r.size}).then(res=>{
+        /* 图片扩展名自动升级为图片消息（IMG| 协议）：双方都渲染为可预览的图片气泡 */
+        const isImg=/\.(png|jpe?g|gif|webp|bmp)$/i.test(r.name);
+        s.messages.push({from:"me",type:isImg?"image":"file",time:nowTime(),
+          file:{img:isImg,name:r.name,size:fmtSize(r.size),fid:r.id,dir:"out",state:"shared",peerId:m.id}});
+        invoke("send_chat",{peerId:m.id,text:(isImg?"IMG|":"FILE|")+r.id+"|"+r.name+"|"+r.size}).then(res=>{
           if(!res.ok){
             s.messages.push({from:"sys",type:"sys",text:"通知发送失败："+(res.error||"未知原因"),time:nowTime()});
             if(state.page==="chat")renderChatRight();
@@ -1239,8 +1294,10 @@
     if((msg.type==="file"||msg.type==="image")&&msg.file&&msg.file.state==="shared"){
       const me=msg.from==="me";
       const f=msg.file;
+      /* 图片扩展名的文件消息也按图片气泡渲染（兼容 FILE| 协议发来的图片） */
+      const asImage=msg.type==="image"||/\.(png|jpe?g|gif|webp|bmp)$/i.test(f.name||"");
       const dlBtn=f.fid?'<button class="btn btn-primary btn-sm" onclick="downloadShared(\''+f.peerId+'\',\''+f.fid+'\',\''+String(f.name).replace(/'/g,"\\'")+'\')">下载</button>':"";
-      if(msg.type==="image"){
+      if(asImage){
         const url=stationURL(me?null:s.peer,f.fid);
         const nm=String(f.name).replace(/'/g,"\\'");
         return `<div class="msg-row ${me?"me":""}" style="max-width:70%"><div class="msg-col">${me?"":`<div class="msg-name">${esc((M(s.peer)||{}).name||"")}</div>`}
@@ -1372,6 +1429,182 @@
     }catch(e){showToast("设置失败："+e)}
   };
   try{window.installStateRefresh()}catch(e){}
+
+  /* ---- 8.6 应用自更新（局域网 NEEDUPD 拉取 / GitHub Releases / 自定义 latest.json 源） ---- */
+  window.__SELF_INFO__={version:"?",exePath:""};
+  try{window.__SELF_INFO__=await invoke("self_update_info")}catch(e){}
+  window.__AWAIT_UPDATE_PKG__=false;   // 已发 NEEDUPD，等对端回共享 exe
+  window.__UPDATE_DL_NAME__=null;      // 正在下载的更新包名（download-done 时匹配）
+  window.__LAST_UPDATE_RES__=null;
+
+  /* 与 core version_gt 同逻辑的语义化版本比较 */
+  function verGt(a,b){
+    const parse=s=>String(s||"").trim().replace(/^[vV]/,"").split(".").map(x=>parseInt(x,10)||0);
+    const va=parse(a),vb=parse(b),n=Math.max(va.length,vb.length);
+    for(let i=0;i<n;i++){
+      const sa=va[i]||0,sb=vb[i]||0;
+      if(sa!==sb)return sa>sb;
+    }
+    return false;
+  }
+
+  window.saveUpdateUrl=async function(){
+    const inp=document.getElementById("setUpdateUrl");if(!inp)return;
+    try{
+      await invoke("set_update_url",{url:inp.value});
+      showToast(inp.value.trim()?"更新源已保存":"更新源已清除");
+    }catch(e){showToast("保存失败："+e)}
+  };
+  (async()=>{try{
+    const u=await invoke("get_update_url");
+    const inp=document.getElementById("setUpdateUrl");
+    if(inp&&u)inp.value=u;
+  }catch(e){}})();
+
+  /* 检查更新：① 局域网邻居版本（始终可用）② GitHub Releases（5s 超时降级）③ 自定义源（优先级最高） */
+  window.checkForUpdate=async function(){
+    const txt=document.getElementById("updStateTxt");
+    const btn=document.getElementById("btnCheckUpdate");
+    const ctrl=document.getElementById("updCtrl");
+    if(btn){btn.disabled=true;btn.textContent="检查中…"}
+    if(txt)txt.textContent="正在检查更新…";
+    const my=window.__SELF_INFO__.version;
+    const res={latest:null,notes:"",url:"",sha:"",lanPeers:[]};
+    /* ① 局域网邻居 */
+    try{
+      const peers=await invoke("get_peers");
+      (peers||[]).forEach(p=>{
+        if(p.version&&verGt(p.version,my))res.lanPeers.push({id:p.id,name:p.user,ver:p.version});
+      });
+    }catch(e){}
+    /* ② GitHub Releases */
+    try{
+      const ctl=new AbortController();const t=setTimeout(()=>ctl.abort(),5000);
+      const r=await fetch("https://api.github.com/repos/macwx/LANMate/releases/latest",{signal:ctl.signal});
+      clearTimeout(t);
+      if(r.ok){
+        const j=await r.json();
+        const tag=String(j.tag_name||"").replace(/^v/,"");
+        if(tag&&verGt(tag,my)){
+          if(!res.latest||verGt(tag,res.latest)){
+            res.latest=tag;res.notes=String(j.body||"").slice(0,300);res.sha="";
+          }
+          if(!res.url){
+            const asset=(j.assets||[]).find(a=>/\.exe$/i.test(a.name||""));
+            res.url=asset?asset.browser_download_url:"https://github.com/macwx/LANMate/releases/latest";
+          }
+        }
+      }
+    }catch(e){/* 无外网：静默降级，局域网渠道兜底 */}
+    /* ③ 自定义更新源 latest.json（显式配置优先） */
+    try{
+      const u=await invoke("get_update_url");
+      if(u){
+        const ctl2=new AbortController();const t2=setTimeout(()=>ctl2.abort(),5000);
+        const r2=await fetch(u,{signal:ctl2.signal});
+        clearTimeout(t2);
+        if(r2.ok){
+          const j2=await r2.json();
+          if(j2&&j2.version&&verGt(j2.version,my)){
+            res.latest=String(j2.version);res.notes=String(j2.notes||"").slice(0,300);
+            res.url=String(j2.url||"");res.sha=String(j2.sha256||"");
+          }
+        }
+      }
+    }catch(e){/* 自定义源不可达：静默 */}
+    renderUpdateState(res);
+    if(btn){btn.disabled=false;btn.textContent="检查更新"}
+    return res;
+  };
+  function renderUpdateState(res){
+    window.__LAST_UPDATE_RES__=res;
+    const txt=document.getElementById("updStateTxt");
+    const ctrl=document.getElementById("updCtrl");
+    const my=window.__SELF_INFO__.version;
+    if(!txt)return;
+    if(!res.latest&&!res.lanPeers.length){
+      txt.textContent="当前已是最新版本（"+my+"）";
+      if(ctrl)ctrl.innerHTML='<button class="btn btn-secondary btn-sm" id="btnCheckUpdate" onclick="checkForUpdate()">检查更新</button>';
+      return;
+    }
+    let s="";
+    if(res.latest)s="发现新版本 "+res.latest+"（当前 "+my+"）"+(res.notes?"："+res.notes.split("\n")[0]:"");
+    if(res.lanPeers.length)s+=(s?" · ":"")+"局域网内 "+res.lanPeers.map(p=>p.name+"（"+p.ver+"）").join("、")+" 可直接获取";
+    txt.textContent=s;
+    if(ctrl){
+      let h='<button class="btn btn-secondary btn-sm" id="btnCheckUpdate" onclick="checkForUpdate()">检查更新</button>';
+      if(res.lanPeers.length)
+        h='<button class="btn btn-primary btn-sm" onclick="updateFromLan(\''+esc(res.lanPeers[0].id)+'\')">从 '+esc(res.lanPeers[0].name)+' 获取</button>'+h;
+      if(res.url)h+='<button class="btn btn-secondary btn-sm" onclick="openUpdateUrl()">下载页</button>';
+      ctrl.innerHTML=h;
+    }
+  }
+  window.openUpdateUrl=function(){
+    const u=window.__LAST_UPDATE_RES__&&window.__LAST_UPDATE_RES__.url;
+    if(!u){showToast("未配置下载地址");return}
+    invoke("open_url",{url:u}).catch(e=>showToast("打开失败："+e));
+  };
+  /* 从局域网获取：发 NEEDUPD，对端回共享自己的 exe，download-done 后提示安装 */
+  window.updateFromLan=async function(peerId){
+    const m=M(peerId)||{};
+    window.__AWAIT_UPDATE_PKG__=true;
+    showToast("已向 "+(m.name||"对方")+" 请求更新，等待共享新版本…");
+    try{
+      await invoke("request_update",{peerId});
+    }catch(e){
+      window.__AWAIT_UPDATE_PKG__=false;
+      showToast("请求更新失败："+e);
+    }
+  };
+  /* 更新包下载完成后弹横幅，点击即校验并置换重启 */
+  listen("download-done",ev=>{
+    const d=ev.payload||{};
+    if(!d.ok||!d.path)return;
+    const name=String(d.path).replace(/[\\/]/,"/").split("/").pop()||"";
+    const isUpd=/^LANMate-.+\.exe$/i.test(name);
+    if(isUpd){
+      const sha=(window.__LAST_UPDATE_RES__&&window.__LAST_UPDATE_RES__.sha)||null;
+      showBanner("新版本已下载","点击安装 "+name+" 并重启应用（旧版本自动备份）","success",()=>{
+        invoke("apply_self_update",{newPath:d.path,expectSha256:sha})
+          .catch(e=>showToast("更新失败："+e));
+      });
+    }
+  });
+
+  /* ---- 8.7 更新提醒（启动后台检查 + 邻居新版本横幅；每版本每天最多一次） ---- */
+  function updNotifyOnce(keyPrefix,title,body){
+    const today=new Date().toDateString();
+    try{
+      if(localStorage.getItem(keyPrefix)===today)return false;
+      localStorage.setItem(keyPrefix,today);
+    }catch(e){return false}
+    showBanner(title,body,"brand",()=>openModal("settingsModal"));
+    return true;
+  }
+  function lanUpdateNotify(){
+    if(!window.__SELF_INFO__||window.__SELF_INFO__.version==="?")return;
+    const my=window.__SELF_INFO__.version;
+    const newer=MACHINES.find(m=>m.version&&verGt(m.version,my));
+    if(newer)updNotifyOnce("upd-lan-"+newer.version,
+      "发现新版本 "+newer.version,
+      "局域网内 "+newer.name+" 正在运行新版本，可在 设置→关于 获取更新");
+  }
+  /* 自更新完成后首次启动：提示更新结果 */
+  if(window.__SELF_UPDATED__){
+    setTimeout(()=>showToast("已更新到 "+window.__SELF_INFO__.version+" ✓"),1200);
+  }
+  /* 启动 60 秒后后台静默检查（GitHub/自定义源 + 当前在线邻居），不打扰；
+     E2E 无头模式跳过（无外网时 fetch 白白挂起，且避免与执行器断言抢渲染） */
+  if(!window.__E2E_STEPS__){
+    setTimeout(async()=>{
+      try{
+        const res=await window.checkForUpdate();
+        if(res.latest&&!res.lanPeers.length)
+          updNotifyOnce("upd-gh-"+res.latest,"发现新版本 "+res.latest,
+            "可在 设置→关于 查看更新说明并下载（内网用户可从运行新版本的邻居获取）");
+      }catch(e){}
+    },60000);
+  }
 
   /* ---- 9. 工具箱：网段扫描 / 网络诊断 / 常用目录（真实实现，覆盖原型演示） ---- */
   let scanRunning=false;

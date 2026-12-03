@@ -126,6 +126,7 @@ Check "R4b drag-drop file delivered (probe got FILE)" (PollLog "FILE\|f-[^|]+\|e
 Assert-At $h "at-fs" "1\.png" "R5 file station shows probe shares"
 Assert-At $h "at-download" "传输完成|1\.png" "R6 download completes"
 Assert-At $h "at-transfers" "1\.png" "R9 transfers done list contains 1.png"
+Check "R9b done record carries local path" (Wait-Trace $h "v82-path:[A-Za-z]:\\" 20)
 Assert-At $h "at-dispatch" "已送达" "R7d dispatch page shows delivered"
 Assert-At $h "at-settings" "关于" "R8 settings modal renders (about)"
 Shot "v23-headless-final.png"
@@ -143,6 +144,14 @@ for($i=0;$i -lt 40;$i++){
     Start-Sleep -Seconds 2
 }
 Check "R13 chat export content correct" $okExp
+
+# ---- v0.7.1 fixes: phrase button wiring + png file renders as image ----
+# (v0.7.1 步骤在 v5 扫描/v6/v7 安装之后执行，前面可能耗时 60s+，等待窗口要足够长)
+Check "R16 phrase button opens rendered menu" (Wait-Trace $h "v71-phrase-menu-ok" 180)
+Check "R17 png file message renders as image bubble" (Wait-Trace $h "v71-imgfile-ok" 60)
+
+# ---- v0.8.0 update chain: probe sends NEEDUPD -> app shares own exe -> probe downloads ----
+Check "R18 NEEDUPD update package auto-downloaded to probe" (PollLog "\[upd\] 更新包下载完成：LANMate-[\d.]+\.exe" 90)
 
 # ---- session preview sanity + executor full run ----
 # (v0.5 executor 在导出后还有工具箱/便签步骤，聊天页在此期间隐藏，需轮询等待最终状态)

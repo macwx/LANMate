@@ -18,11 +18,51 @@ pub mod util;
 
 pub use assets::{AssetReport, DiskInfo};
 pub use config::{
-    app_config_dir, hostname, load_or_create_node_id, DISCOVERY_PORT, HTTP_PORT,
-    PEER_TIMEOUT_SECS, TCP_PORT,
+    app_config_dir, hostname, load_config, load_or_create_node_id, save_config_key,
+    DISCOVERY_PORT, HTTP_PORT, PEER_TIMEOUT_SECS, TCP_PORT,
 };
 pub use discovery::{self_info, decode_packet, encode_packet, DiscoveryHandle};
 pub use error::{LanError, Result};
 pub use nettools::ScanHost;
 pub use peer::PeerInfo;
 pub use transport::{Inbound, TransportHandle};
+
+/// 语义化版本比较（x.y.z 数字段）：a 是否严格大于 b。
+/// 非数字段按 0 处理，段数不足补 0（"0.8" 与 "0.8.0" 等价）；前导 v 忽略。
+pub fn version_gt(a: &str, b: &str) -> bool {
+    let parse = |s: &str| -> Vec<u64> {
+        s.trim()
+            .trim_start_matches(['v', 'V'])
+            .split('.')
+            .map(|seg| seg.trim().parse::<u64>().unwrap_or(0))
+            .collect::<Vec<_>>()
+    };
+    let (va, vb) = (parse(a), parse(b));
+    let n = va.len().max(vb.len());
+    for i in 0..n {
+        let sa = va.get(i).copied().unwrap_or(0);
+        let sb = vb.get(i).copied().unwrap_or(0);
+        if sa != sb {
+            return sa > sb;
+        }
+    }
+    false
+}
+
+#[cfg(test)]
+mod version_tests {
+    use super::version_gt;
+
+    #[test]
+    fn version_compare_basics() {
+        assert!(version_gt("0.8.0", "0.7.3"));
+        assert!(version_gt("0.10.0", "0.9.9"), "逐段数字比较，10 > 9");
+        assert!(version_gt("1.0", "0.9.9"));
+        assert!(!version_gt("0.8.0", "0.8.0"));
+        assert!(!version_gt("0.7.3", "0.8.0"));
+        assert!(!version_gt("0.8", "0.8.0"), "段数不足补 0，相等");
+        assert!(version_gt("v0.9.0", "0.8.1"), "前导 v 忽略");
+        assert!(!version_gt("unknown", "0.0.1"), "非数字段按 0");
+        assert!(!version_gt("unknown", "unknown"));
+    }
+}

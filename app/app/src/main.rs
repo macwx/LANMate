@@ -54,6 +54,172 @@ fn set_autostart(enable: bool) -> Result<(), String> {
     installer::set_autostart(enable)
 }
 
+// ---------- 应用自更新 ----------
+// 渠道：① 局域网内版本更新的机器（NEEDUPD → FILE| 回包 → 下载）；
+//      ② GitHub Releases（有外网时）；③ 自定义 latest.json 更新源（企业内网自建）。
+// 安装：改名置换（.old 备份 + .new 就位 + 拉起新进程 + 秒退回滚），见 stage_and_spawn_update。
+
+/// 本机应用版本与 exe 路径（前端检查更新/共享自身用）。
+#[derive(Serialize)]
+struct SelfUpdateInfo {
+    version: String,
+    exe_path: String,
+}
+
+#[tauri::command]
+fn self_update_info() -> SelfUpdateInfo {
+    let exe_path = std::env::current_exe()
+        .map(|p| p.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    SelfUpdateInfo {
+        version: env!("CARGO_PKG_VERSION").into(),
+        exe_path,
+    }
+}
+
+/// 向局域网内指定机器请求更新（NEEDUPD|我的版本，控制消息不经聊天落库）。
+#[tauri::command]
+fn request_update(state: State<AppState>, peer_id: String) -> Result<(), String> {
+    let peer = state
+        .discovery
+        .peers
+        .get(&peer_id)
+        .ok_or_else(|| "对方已离线".to_string())?;
+    let sp = state.self_peer.lock().unwrap().clone();
+    transport::send_chat(
+        &peer,
+        &format!("NEEDUPD|{}", env!("CARGO_PKG_VERSION")),
+        &sp.id,
+        &sp.user,
+    )
+    .map(|_| ())
+    .map_err(|e| e.to_string())
+}
+
+/// 用系统默认浏览器打开更新下载页（仅允许 http(s)）。
+#[tauri::command]
+fn open_url(url: String) -> Result<(), String> {
+    let u = url.trim().to_string();
+    if !u.starts_with("http://") && !u.starts_with("https://") {
+        return Err("仅支持 http(s) 链接".into());
+    }
+    std::process::Command::new("explorer")
+        .arg(&u)
+        .spawn()
+        .map(|_| ())
+        .map_err(|e| e.to_string())
+}
+
+/// 读取自定义更新源 URL（空串 = 未配置；latest.json 格式 {version, notes, url, sha256}）。
+#[tauri::command]
+fn get_update_url() -> String {
+    lanmate_core::config::load_config()
+        .get("update_url")
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .trim()
+        .trim_end_matches('/')
+        .to_string()
+}
+
+/// 保存自定义更新源 URL（空串清除）。
+#[tauri::command]
+fn set_update_url(url: String) -> Result<(), String> {
+    let u = url.trim().trim_end_matches('/').to_string();
+    if !u.is_empty() && !u.starts_with("http://") && !u.starts_with("https://") {
+        return Err("更新源必须是 http(s) URL".into());
+    }
+    lanmate_core::config::save_config_key("update_url", serde_json::json!(u))
+        .map_err(|e| format!("写入配置失败: {e}"))
+}
+
+/// 安装已下载的新版本：SHA-256 校验 → 改名置换 → 拉起新进程 → 本进程退出。
+#[tauri::command]
+fn apply_self_update(new_path: String, expect_sha256: Option<String>) -> Result<(), String> {
+    let cur = std::env::current_exe().map_err(|e| format!("定位自身失败: {e}"))?;
+    let new_p = PathBuf::from(&new_path);
+    if !new_p.is_file() {
+        return Err("更新文件不存在（可能下载中断）".into());
+    }
+    if cur == new_p {
+        return Err("更新文件不能是自身".into());
+    }
+    if let Some(expect) = expect_sha256.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        let got = lanmate_core::files::compute_sha256(&new_p).map_err(|e| e.to_string())?;
+        if !got.eq_ignore_ascii_case(expect) {
+            let _ = std::fs::remove_file(&new_p);
+            return Err(format!("SHA-256 校验失败，已删除可疑文件（期望 {expect}，实际 {got}）"));
+        }
+    }
+    stage_and_spawn_update(&cur, &new_p).map_err(|e| e.to_string())
+}
+
+/// 改名置换的纯文件步骤（不含拉起进程，可单测）：
+/// 备份 .bak → 新包挪到 .new → 当前 exe 改名 .old → .new 就位。
+fn stage_update_files(cur: &std::path::Path, new: &std::path::Path) -> std::io::Result<()> {
+    let cur_bak = cur.with_extension("exe.bak");
+    let cur_old = cur.with_extension("exe.old");
+    let cur_new = cur.with_extension("exe.new");
+
+    // 备份当前版本（运行中的 exe 允许复制，兜底回滚用）
+    let _ = std::fs::remove_file(&cur_bak);
+    std::fs::copy(cur, &cur_bak)?;
+
+    // 新包先挪到同目录临时名（跨盘 rename 失败则 copy 兜底）
+    let _ = std::fs::remove_file(&cur_new);
+    if std::fs::rename(new, &cur_new).is_err() {
+        std::fs::copy(new, &cur_new)?;
+        let _ = std::fs::remove_file(new);
+    }
+
+    // 运行中的 exe 允许改名；改名失败说明被占用，中止（原始文件未动）
+    let _ = std::fs::remove_file(&cur_old);
+    std::fs::rename(cur, &cur_old)?;
+
+    // 新包就位；失败则回滚旧版
+    if std::fs::rename(&cur_new, cur).is_err() {
+        std::fs::rename(&cur_old, cur)?;
+        let _ = std::fs::remove_file(&cur_bak);
+        return Err(std::io::Error::other("新版本写入失败，已回滚旧版本"));
+    }
+    Ok(())
+}
+
+/// 完整自更新：文件置换 → 拉起新进程 → 1.5s 存活确认（秒退则回滚）→ 退出旧进程。
+fn stage_and_spawn_update(cur: &std::path::Path, new: &std::path::Path) -> std::io::Result<()> {
+    let cur_bak = cur.with_extension("exe.bak");
+    stage_update_files(cur, new)?;
+
+    // 拉起新版本，1.5s 后确认存活
+    let mut child = std::process::Command::new(cur).arg("--self-updated").spawn()?;
+    std::thread::sleep(std::time::Duration::from_millis(1500));
+    if let Ok(Some(_)) = child.try_wait() {
+        // 新版本秒退：挪走新包便于排查，回滚备份并重启旧版本
+        let broken = cur.with_extension("exe.broken");
+        let _ = std::fs::remove_file(&broken);
+        let _ = std::fs::rename(cur, &broken);
+        let restored = std::fs::copy(&cur_bak, cur).is_ok();
+        if restored {
+            let _ = std::process::Command::new(cur).spawn();
+        }
+        return Err(std::io::Error::other(
+            "新版本启动异常，已回滚旧版本（损坏包保留为 .broken）",
+        ));
+    }
+
+    // 新版本已接管：退出旧进程
+    std::process::exit(0);
+}
+
+/// 清理上次自更新的残留（.old 旧版本 / .new 未竟更新包）；文件被占用则留待下次。
+fn cleanup_update_leftovers() {
+    if let Ok(cur) = std::env::current_exe() {
+        let _ = std::fs::remove_file(cur.with_extension("exe.old"));
+        let _ = std::fs::remove_file(cur.with_extension("exe.new"));
+        let _ = std::fs::remove_file(cur.with_extension("exe.bak"));
+    }
+}
+
 /// 全局应用状态。
 struct AppState {
     self_peer: std::sync::Mutex<PeerInfo>,
@@ -92,6 +258,198 @@ fn make_id(path: &std::path::Path, size: u64) -> String {
     path.hash(&mut h);
     size.hash(&mut h);
     format!("f-{:016x}", h.finish())
+}
+
+// ---------- 共享表持久化（shares.json）：重启后历史图片/文件仍可预览 ----------
+// FileOffer.path 带 skip_serializing（防止 /list 泄露本地路径），
+// 落盘走独立结构，只在本地 shares.json 中使用。
+
+#[derive(Serialize, Deserialize)]
+struct ShareRec {
+    id: String,
+    name: String,
+    size: u64,
+    path: String,
+}
+
+fn save_shares_to(path: &std::path::Path, offers: &files::OfferTable) {
+    let list: Vec<ShareRec> = offers
+        .read()
+        .unwrap()
+        .values()
+        .map(|o| ShareRec {
+            id: o.id.clone(),
+            name: o.name.clone(),
+            size: o.size,
+            path: o.path.to_string_lossy().into_owned(),
+        })
+        .collect();
+    if let Ok(json) = serde_json::to_string(&list) {
+        let _ = std::fs::write(path, json);
+    }
+}
+
+fn load_shares_from(path: &std::path::Path, offers: &files::OfferTable) {
+    let Ok(txt) = std::fs::read_to_string(path) else {
+        return;
+    };
+    let Ok(list) = serde_json::from_str::<Vec<ShareRec>>(&txt) else {
+        return;
+    };
+    let mut w = offers.write().unwrap();
+    for r in list {
+        let p = PathBuf::from(&r.path);
+        // 背后文件已不存在的（被清理/移动）跳过，避免 /file 服务报错
+        if p.is_file() {
+            w.insert(
+                r.id.clone(),
+                files::FileOffer {
+                    id: r.id,
+                    name: r.name,
+                    size: r.size,
+                    path: p,
+                },
+            );
+        }
+    }
+}
+
+/// 扫描粘贴图片目录，按 make_id（path+size 确定性哈希）重建共享映射。
+/// 历史版本共享表未持久化，粘贴图文件一直留在磁盘，这里能把旧 fid 全部救回。
+fn restore_paste_shares(offers: &files::OfferTable) {
+    let dir = lanmate_core::app_config_dir().join("paste");
+    let Ok(rd) = std::fs::read_dir(&dir) else {
+        return;
+    };
+    let mut w = offers.write().unwrap();
+    for e in rd.flatten() {
+        let p = e.path();
+        let Ok(meta) = e.metadata() else {
+            continue;
+        };
+        if !meta.is_file() {
+            continue;
+        }
+        let name = p
+            .file_name()
+            .map(|s| s.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        let id = make_id(&p, meta.len());
+        w.entry(id.clone()).or_insert(files::FileOffer {
+            id,
+            name,
+            size: meta.len(),
+            path: p,
+        });
+    }
+}
+
+fn shares_json_path() -> PathBuf {
+    lanmate_core::app_config_dir().join("shares.json")
+}
+
+#[cfg(test)]
+mod shares_tests {
+    use super::*;
+
+    fn temp_table() -> files::OfferTable {
+        files::new_table()
+    }
+
+    #[test]
+    fn shares_roundtrip_and_missing_file_skipped() {
+        let dir = std::env::temp_dir().join(format!("lanmate-shares-test-{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&dir);
+        let json_path = dir.join("shares.json");
+
+        let real = dir.join("keep.png");
+        std::fs::write(&real, b"hello").unwrap();
+        let gone = dir.join("gone.png"); // 不创建：模拟背后文件已被清理
+
+        let t = temp_table();
+        {
+            let mut w = t.write().unwrap();
+            for (name, p, size) in [
+                ("keep.png", real.clone(), std::fs::metadata(&real).unwrap().len()),
+                ("gone.png", gone.clone(), 12345),
+            ] {
+                let id = make_id(&p, size);
+                w.insert(
+                    id.clone(),
+                    files::FileOffer { id, name: name.into(), size, path: p },
+                );
+            }
+        }
+        save_shares_to(&json_path, &t);
+
+        let t2 = temp_table();
+        load_shares_from(&json_path, &t2);
+        let n = t2.read().unwrap().len();
+        assert_eq!(n, 1, "背后文件已删除的共享不应恢复");
+        let kept = t2.read().unwrap().values().next().unwrap().clone();
+        assert_eq!(kept.name, "keep.png");
+        assert!(kept.path.is_file());
+
+        // 再存一次内容应稳定（幂等）
+        save_shares_to(&json_path, &t2);
+        let t3 = temp_table();
+        load_shares_from(&json_path, &t3);
+        assert_eq!(t3.read().unwrap().len(), 1);
+
+        let _ = std::fs::remove_file(&json_path);
+        let _ = std::fs::remove_file(&real);
+        let _ = std::fs::remove_dir(&dir);
+    }
+
+    #[test]
+    fn restore_paste_shares_rebuilds_deterministic_fid() {
+        let dir = lanmate_core::app_config_dir().join("paste");
+        let _ = std::fs::create_dir_all(&dir);
+        let probe = dir.join("lanmate-test-paste-{}.png".replace("{}", &std::process::id().to_string()));
+        std::fs::write(&probe, b"pngbytes").unwrap();
+        let size = std::fs::metadata(&probe).unwrap().len();
+        let expect_id = make_id(&probe, size);
+
+        let t = temp_table();
+        restore_paste_shares(&t);
+        let got = t.read().unwrap().get(&expect_id).cloned();
+        assert!(got.is_some(), "paste 目录文件应按确定性 fid 恢复");
+        assert_eq!(got.unwrap().path, probe);
+
+        let _ = std::fs::remove_file(&probe);
+    }
+
+    #[test]
+    fn stage_update_files_swaps_and_keeps_backup() {
+        let dir = std::env::temp_dir().join(format!("lanmate-stage-test-{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&dir);
+        let cur = dir.join("app.exe");
+        let new = dir.join("downloaded.exe");
+        std::fs::write(&cur, b"OLD-VERSION").unwrap();
+        std::fs::write(&new, b"NEW-VERSION").unwrap();
+
+        stage_update_files(&cur, &new).unwrap();
+
+        assert_eq!(std::fs::read(&cur).unwrap(), b"NEW-VERSION", "原路径应为新版本");
+        assert_eq!(
+            std::fs::read(cur.with_extension("exe.old")).unwrap(),
+            b"OLD-VERSION",
+            "旧版本应保留为 .old"
+        );
+        assert_eq!(
+            std::fs::read(cur.with_extension("exe.bak")).unwrap(),
+            b"OLD-VERSION",
+            "回滚备份应保留为 .bak"
+        );
+        assert!(!new.exists(), "新包应被挪走（.new 已就位为原路径）");
+        assert!(!cur.with_extension("exe.new").exists());
+
+        // 清理假 exe，防止残留被误执行
+        for f in ["app.exe", "app.exe.old", "app.exe.bak"] {
+            let _ = std::fs::remove_file(dir.join(f));
+        }
+        let _ = std::fs::remove_dir(&dir);
+    }
 }
 
 /// 读取持久化身份配置：(昵称, 状态, 签名)。
@@ -212,12 +570,14 @@ fn offer_add(state: State<AppState>, path: String) -> Result<FileOffer, String> 
         .write()
         .unwrap()
         .insert(offer.id.clone(), offer.clone());
+    save_shares_to(&shares_json_path(), &state.offers);
     Ok(offer)
 }
 
 #[tauri::command]
 fn offer_remove(state: State<AppState>, id: String) {
     state.offers.write().unwrap().remove(&id);
+    save_shares_to(&shares_json_path(), &state.offers);
 }
 
 #[tauri::command]
@@ -283,7 +643,14 @@ fn download_file(
                 serde_json::json!({"id": file_id, "received": r, "total": t}),
             );
         }, Some(&cancel));
-        downloads.lock().unwrap().remove(&file_id);
+        {
+            // 只清理属于自己的表项：暂停→继续的场景里，旧线程退出时
+            // 新线程可能已把表项换成了自己的 flag，误删会导致并发下载同一文件
+            let mut m = downloads.lock().unwrap();
+            if m.get(&file_id).map(|f| Arc::ptr_eq(f, &cancel)).unwrap_or(false) {
+                m.remove(&file_id);
+            }
+        }
         let done = match result {
             Ok(p) => DownloadDone {
                 id: file_id,
@@ -391,6 +758,7 @@ fn img_finish(state: State<AppState>, sid: String) -> Result<FileOffer, String> 
         .write()
         .unwrap()
         .insert(offer.id.clone(), offer.clone());
+    save_shares_to(&shares_json_path(), &state.offers);
     Ok(offer)
 }
 
@@ -404,7 +772,7 @@ fn recv_dir(state: State<AppState>) -> String {
         .into_owned()
 }
 
-/// 更改接收目录（本次运行内生效；持久化在后续版本实现）。
+/// 更改接收目录（持久化到配置，重启后仍生效）。
 #[tauri::command]
 fn set_recv_dir(state: State<AppState>, path: String) -> Result<String, String> {
     let p = PathBuf::from(&path);
@@ -417,7 +785,27 @@ fn set_recv_dir(state: State<AppState>, path: String) -> Result<String, String> 
     let _ = std::fs::create_dir_all(&abs);
     let s = abs.to_string_lossy().trim_start_matches(r"\\?\").to_string();
     *state.recv_dir.lock().unwrap() = abs;
+    let _ = lanmate_core::save_config_key("recv_dir", serde_json::json!(s));
     Ok(s)
+}
+
+/// 在接收目录按文件名查找（“打开文件夹”兜底：历史记录缺本地路径时用）。
+#[tauri::command]
+fn find_received(state: State<AppState>, name: String) -> Option<String> {
+    let root = state.recv_dir.lock().unwrap().clone();
+    let direct = root.join(&name);
+    if direct.is_file() {
+        return Some(direct.to_string_lossy().into_owned());
+    }
+    if let Ok(rd) = std::fs::read_dir(&root) {
+        for e in rd.flatten() {
+            let p = e.path().join(&name);
+            if p.is_file() {
+                return Some(p.to_string_lossy().into_owned());
+            }
+        }
+    }
+    None
 }
 
 /// 用资源管理器打开本地文件夹（传输记录“打开文件夹”按钮）。
@@ -929,6 +1317,7 @@ fn flash_window(w: &tauri::WebviewWindow) {
 }
 
 fn main() {
+    cleanup_update_leftovers();
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_notification::init())
@@ -954,6 +1343,7 @@ fn main() {
             recv_dir,
             set_recv_dir,
             open_path,
+            find_received,
             set_nickname,
             cancel_download,
             img_begin,
@@ -983,7 +1373,13 @@ fn main() {
             install_app,
             uninstall_app,
             get_install_state,
-            set_autostart
+            set_autostart,
+            self_update_info,
+            request_update,
+            apply_self_update,
+            get_update_url,
+            set_update_url,
+            open_url
         ])
         // 演示模式：--demo [--page=xxx] 启动参数 → 页面加载后注入（README 截图用）
         // E2E：--e2e-autodispatch=path1|path2 → 注入自动分发任务（无需对话框，供自动化测试）
@@ -1017,6 +1413,9 @@ fn main() {
             }
             if args.iter().any(|a| a == "--e2e-steps") {
                 let _ = webview.eval("window.__E2E_STEPS__=true");
+            }
+            if args.iter().any(|a| a == "--self-updated") {
+                let _ = webview.eval("window.__SELF_UPDATED__=true");
             }
         })
         // 关闭按钮 = 隐藏到托盘（退出走托盘菜单）；拖入文件 → 发给当前聊天会话
@@ -1104,6 +1503,59 @@ fn main() {
                     for (_addr, inbound) in rx {
                         match inbound {
                             Inbound::Chat(chat) => {
+                                // 更新请求控制消息（NEEDUPD|对方版本）：不落库、不进聊天。
+                                // 版本比自己的旧 → 把自己的 exe 共享进文件站，按 FILE| 协议回包，
+                                // 对方走现有下载管线拉取（断点续传/进度/校验全复用）。
+                                if let Some(their_ver) = chat.text.strip_prefix("NEEDUPD|") {
+                                    let my_ver = env!("CARGO_PKG_VERSION");
+                                    if lanmate_core::version_gt(my_ver, their_ver.trim()) {
+                                        if let Some(st) = handle.try_state::<AppState>() {
+                                            if let Ok(exe) = std::env::current_exe() {
+                                                if let Ok(meta) = std::fs::metadata(&exe) {
+                                                    let name =
+                                                        format!("LANMate-{my_ver}.exe");
+                                                    let offer = files::FileOffer {
+                                                        id: make_id(&exe, meta.len()),
+                                                        name: name.clone(),
+                                                        size: meta.len(),
+                                                        path: exe,
+                                                    };
+                                                    let fresh = st
+                                                        .offers
+                                                        .write()
+                                                        .unwrap()
+                                                        .insert(
+                                                            offer.id.clone(),
+                                                            offer.clone(),
+                                                        )
+                                                        .is_none();
+                                                    if fresh {
+                                                        save_shares_to(
+                                                            &shares_json_path(),
+                                                            &st.offers,
+                                                        );
+                                                    }
+                                                    if let Some(peer) =
+                                                        st.discovery.peers.get(&chat.from)
+                                                    {
+                                                        let sp =
+                                                            st.self_peer.lock().unwrap().clone();
+                                                        let _ = transport::send_chat(
+                                                            &peer,
+                                                            &format!(
+                                                                "FILE|{}|{}|{}",
+                                                                offer.id, offer.name, offer.size
+                                                            ),
+                                                            &sp.id,
+                                                            &sp.user,
+                                                        );
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                    continue;
+                                }
                                 pump_store.insert(&chat.from, "peer", &chat.text);
                                 let _ = handle.emit("chat-inbound", &chat);
                                 // 未聚焦/隐藏时：闪任务栏 + 系统通知
@@ -1140,8 +1592,21 @@ fn main() {
             let station = files::start_station(lanmate_core::HTTP_PORT, offers.clone())
                 .map_err(|e| format!("启动文件站失败（端口 43112 占用）: {e}"))?;
 
-            // 接收目录
-            let recv_dir = lanmate_core::app_config_dir().join("received");
+            // 恢复共享表：shares.json + 粘贴图片目录重建（重启后历史图片仍可预览）
+            load_shares_from(&shares_json_path(), &offers);
+            restore_paste_shares(&offers);
+
+            // 接收目录：配置里存过就用配置值；否则默认「用户的下载目录\LANMate」
+            // （不再藏进 AppData，用户能在资源管理器里直接找到下载的文件）
+            let recv_dir = match lanmate_core::load_config()
+                .get("recv_dir")
+                .and_then(|v| v.as_str())
+            {
+                Some(p) if !p.is_empty() => PathBuf::from(p),
+                _ => dirs::download_dir()
+                    .unwrap_or_else(|| dirs::home_dir().unwrap_or_else(|| PathBuf::from(".")))
+                    .join("LANMate"),
+            };
             let _ = std::fs::create_dir_all(&recv_dir);
 
             app.manage(AppState {

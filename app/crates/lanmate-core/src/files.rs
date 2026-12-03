@@ -198,6 +198,7 @@ fn parse_range(header: &str, size: u64) -> std::result::Result<(u64, u64), &'sta
 fn http_error(stream: &mut TcpStream, code: u16, msg: &str, extra: Option<String>) -> std::io::Result<()> {
     let reason = match code {
         404 => "Not Found",
+        410 => "Gone",
         416 => "Range Not Satisfiable",
         405 => "Method Not Allowed",
         _ => "Bad Request",
@@ -251,7 +252,20 @@ fn handle_conn(mut stream: TcpStream, offers: &OfferTable) -> Result<()> {
 }
 
 fn serve_file(stream: &mut TcpStream, offer: &FileOffer, range: Option<&str>) -> Result<()> {
-    let mut file = std::fs::File::open(&offer.path)?;
+    // 源文件打不开（被移动/删除）时回规范 410，而不是裸断连——
+    // 否则客户端只会看到"响应头未完成即断开"这种不知所云的错误
+    let mut file = match std::fs::File::open(&offer.path) {
+        Ok(f) => f,
+        Err(_) => {
+            return http_error(
+                stream,
+                410,
+                "文件已不可用（共享方本地文件已被移动或删除）",
+                None,
+            )
+            .map_err(LanError::from);
+        }
+    };
     let size = offer.size;
     let (status, start, end) = match range {
         Some(r) => match parse_range(r, size) {
@@ -417,6 +431,8 @@ pub fn download(
             have = 0;
         }
         if have >= size {
+            // Windows rename 目标已存在会失败，先清掉旧文件
+            let _ = std::fs::remove_file(&final_path);
             std::fs::rename(&part_path, &final_path)?;
             progress(size, size);
             return Ok(final_path);
@@ -426,24 +442,51 @@ pub fn download(
         }
         let before = have;
 
-        let mut s = connect_http(addr)?;
-        // 读超时：10 秒无数据视为连接异常，走续传（避免永久卡死）
-        s.set_read_timeout(Some(Duration::from_secs(10)))?;
-        let req = if have > 0 {
-            format!(
-                "GET /file/{} HTTP/1.1\r\nHost: {}\r\nRange: bytes={have}-\r\nConnection: close\r\n\r\n",
-                percent_encode(id),
-                addr
-            )
-        } else {
-            format!(
-                "GET /file/{} HTTP/1.1\r\nHost: {}\r\nConnection: close\r\n\r\n",
-                percent_encode(id),
-                addr
-            )
+        // 连接 + 请求 + 响应头阶段：任何抖动都按可重试处理（大文件传输动辄几十分钟，
+        // 网络闪断不该让整个任务前功尽弃；.part 断点始终保留，重试从 have 续传）
+        let attempt = (|| -> Result<(TcpStream, u16, std::collections::BTreeMap<String, String>, Vec<u8>)> {
+            if let Some(c) = cancel {
+                if c.load(Ordering::SeqCst) {
+                    return Err(LanError::Other("已取消".into()));
+                }
+            }
+            let mut s = connect_http(addr)?;
+            // 读超时：10 秒无数据视为连接异常，走续传（避免永久卡死）
+            s.set_read_timeout(Some(Duration::from_secs(10)))?;
+            let req = if have > 0 {
+                format!(
+                    "GET /file/{} HTTP/1.1\r\nHost: {}\r\nRange: bytes={have}-\r\nConnection: close\r\n\r\n",
+                    percent_encode(id),
+                    addr
+                )
+            } else {
+                format!(
+                    "GET /file/{} HTTP/1.1\r\nHost: {}\r\nConnection: close\r\n\r\n",
+                    percent_encode(id),
+                    addr
+                )
+            };
+            s.write_all(req.as_bytes())?;
+            let (status, headers, body) = parse_response(&mut s, false)?;
+            Ok((s, status, headers, body))
+        })();
+        let (mut s, status, headers, mut body) = match attempt {
+            Ok(v) => v,
+            Err(LanError::Other(ref m)) if m == "已取消" => {
+                return Err(LanError::Other("已取消".into()));
+            }
+            Err(e) => {
+                // 头阶段失败：本尝试没有收到任何字节，累计重试计数
+                retries += 1;
+                if retries >= 100 {
+                    return Err(LanError::Other(format!(
+                        "多次重试仍连不上（最后一次错误：{e}）"
+                    )));
+                }
+                std::thread::sleep(Duration::from_millis(400));
+                continue;
+            }
         };
-        s.write_all(req.as_bytes())?;
-        let (status, headers, mut body) = parse_response(&mut s, false)?;
 
         let total = match status {
             200 => {
@@ -466,10 +509,19 @@ pub fn download(
             }
             416 => {
                 // 已下载满（有 .part 但 size 已满足），收尾
+                let _ = std::fs::remove_file(&final_path);
                 std::fs::rename(&part_path, &final_path)?;
                 return Ok(final_path);
             }
-            code => return Err(LanError::BadFrame(format!("/file 返回 {code}"))),
+            code => {
+                // 4xx/5xx：正文就是错误说明，直接透传给用户看
+                let msg = String::from_utf8_lossy(&body).trim().to_string();
+                return Err(LanError::Other(if msg.is_empty() {
+                    format!("/file 返回 {code}")
+                } else {
+                    msg
+                }));
+            }
         };
         if total != size {
             return Err(LanError::Other("对端文件大小与列表不符".into()));
@@ -519,6 +571,7 @@ pub fn download(
         progress(received, size);
 
         if received >= size {
+            let _ = std::fs::remove_file(&final_path);
             std::fs::rename(&part_path, &final_path)?;
             return Ok(final_path);
         }
