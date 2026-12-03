@@ -2,8 +2,7 @@
 app/target/
 app/target2/
 app/target3/
-app/target2/
-app/target3/
+app/target4/
 **/*.rs.bk
 
 # 编译产物与安装器（不入库）
