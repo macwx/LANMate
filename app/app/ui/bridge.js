@@ -417,6 +417,43 @@
     on("btnWinClose",()=>win.close());
   }catch(e){console.error("window controls",e)}
 
+  /* ---- 机器详情：对方电脑公开的共享文件夹（Windows 的 net view；点击即可打开） ---- */
+  const SMB_CACHE={};   // 机器 id -> {loading, shares, error}
+  {
+    const base=window.renderMachineDetail;
+    window.renderMachineDetail=function(){
+      base();
+      const box=document.getElementById("machineDetail");
+      const m=state.selectedMachine?M(state.selectedMachine):null;
+      if(!box||!m)return;
+      let host=document.getElementById("smbSection");
+      if(!host){
+        host=document.createElement("div");
+        host.id="smbSection";
+        host.style.cssText="margin-top:14px;padding-top:12px;border-top:1px solid var(--border-default)";
+        box.appendChild(host);
+      }
+      const c=SMB_CACHE[m.id]||{loading:false,shares:null,error:""};
+      let inner='<div style="font-size:12px;font-weight:600;color:var(--text-secondary);margin-bottom:8px;display:flex;align-items:center;gap:8px">共享文件夹'
+        +'<button class="btn btn-text btn-sm" style="margin-left:auto" onclick="loadSmbShares(\''+esc(m.id)+'\')">'+((c.shares||c.error)?"刷新":"查看")+'</button></div>';
+      if(c.loading)inner+='<div style="font-size:12px;color:var(--text-tertiary)">正在读取…</div>';
+      else if(c.error)inner+='<div style="font-size:12px;color:var(--text-tertiary)">'+esc(c.error)+'</div>';
+      else if(c.shares)inner+=c.shares.length
+        ?c.shares.map(x=>'<div style="display:flex;align-items:center;gap:8px;padding:5px 0;font-size:13px"><span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="'+esc(x.comment||"")+'">📁 '+esc(x.name)+(x.comment?' <span style="opacity:.55;font-size:12px">'+esc(x.comment)+'</span>':"")+'</span><button class="btn btn-text btn-sm" onclick="openSmbShare(\''+esc(m.ip)+'\',\''+esc(x.name)+'\')">打开</button></div>').join("")
+        :'<div style="font-size:12px;color:var(--text-tertiary)">对方没有公开的共享文件夹</div>';
+      host.innerHTML=inner;
+    };
+    window.loadSmbShares=async function(id){
+      const m=M(id);if(!m)return;
+      SMB_CACHE[id]={loading:true,shares:null,error:""};
+      renderMachineDetail();
+      try{SMB_CACHE[id]={loading:false,shares:await invoke("net_smb_shares",{host:m.ip}),error:""}}
+      catch(e){SMB_CACHE[id]={loading:false,shares:null,error:String(e&&e.message||e)}}
+      if(state.selectedMachine===id)renderMachineDetail();
+    };
+    window.openSmbShare=function(ip,name){invoke("open_path",{path:"\\\\"+ip+"\\"+name}).catch(e=>showToast("打开失败："+e))};
+  }
+
   /* ---- 1. 在线对端（2s 轮询） ---- */
   /* 接收策略：confirm=true 时对方分发的文件需手动确认（信任的设备 trusted 除外）。
      声明在前、稍后再从后端读取，避免启动初期收到消息时变量还未初始化 */
@@ -522,11 +559,22 @@
       mass.messages.push({from:"me",type:"mass",text,time:nowTime(),massCount:ids.length});
       renderChatRight();
       showBanner("群发已提交","正在发送给 "+ids.length+" 台在线机器","success",()=>showPage("chat"));
-      ids.forEach(id=>{
-        invoke("send_chat",{peerId:id,text}).then(r=>{
-          if(!r.ok)showToast("发往 "+((M(id)||{name:id}).name)+" 失败："+r.error);
-        }).catch(e=>showToast("发往 "+((M(id)||{name:id}).name)+" 失败："+e));
-      });
+      /* 逐台送达状态：全部发完后在群发记录里汇总（成功几台、哪几台失败及原因） */
+      (async()=>{
+        const results=await Promise.all(ids.map(async id=>{
+          const name=(M(id)||{name:id}).name;
+          try{
+            const r=await invoke("send_chat",{peerId:id,text});
+            return {name,ok:!!r.ok,error:r.ok?"":(r.error||"未知原因")};
+          }catch(e){return {name,ok:false,error:String(e&&e.message||e)}}
+        }));
+        const ok=results.filter(r=>r.ok),bad=results.filter(r=>!r.ok);
+        let summary="已送达 "+ok.length+" 台";
+        if(bad.length)summary+="；未送达 "+bad.length+" 台："+bad.map(r=>r.name+"（"+r.error+"）").join("、");
+        mass.messages.push({from:"sys",type:"sys",text:summary,time:nowTime()});
+        if(state.activeSession===mass.id&&state.page==="chat")renderChatRight();
+        if(bad.length)showToast(summary);else showBanner("群发完成",summary,"success",()=>openChatMass(ids));
+      })();
       return;
     }
     const s=activeSessionObj();if(!s)return;
@@ -607,21 +655,45 @@
   const NOTICES=[];
   window.renderNoticeBar=function(){
     const bar=document.getElementById("noticeBar");if(!bar)return;
-    const n=NOTICES[0];
-    if(!n){bar.style.display="none";bar.innerHTML="";return}
+    const n=NOTICES.find(x=>!x.read);
+    const unread=NOTICES.filter(x=>!x.read).length;
+    const style="margin-bottom:12px;padding:8px 14px;background:var(--brand-100);border:1px solid var(--brand-500);border-radius:10px;font-size:13px;display:flex;align-items:center;gap:8px";
+    if(!n){
+      bar.style.display=NOTICES.length?"":"none";
+      bar.innerHTML=NOTICES.length
+        ?'<div style="'+style+'">📢 <span style="opacity:.7">公告已全部读过</span><button class="btn btn-text btn-sm" style="margin-left:auto" onclick="openNoticeCenter()">全部公告（'+NOTICES.length+'）</button></div>'
+        :"";
+      return;
+    }
     bar.style.display="";
-    bar.innerHTML='<div style="margin-bottom:12px;padding:8px 14px;background:var(--brand-100);border:1px solid var(--brand-500);border-radius:10px;font-size:13px;display:flex;align-items:center;gap:8px">'
-      +'📢 <b>'+esc(n.from_name)+'</b> 发布公告：'+esc(n.text)
+    bar.innerHTML='<div style="'+style+'">📢 <b>'+esc(n.from_name)+'</b> 发布公告：'+esc(n.text)
       +' <span style="opacity:.55;font-size:12px">'+esc(n.time||"")+'</span>'
-      +'<button class="btn btn-text btn-sm" style="margin-left:auto" onclick="dismissNotice()">关闭</button></div>';
+      +'<button class="btn btn-text btn-sm" style="margin-left:auto" onclick="openNoticeCenter()">全部公告（'+NOTICES.length+(unread>1?"，未读 "+unread:"")+'）</button>'
+      +'<button class="btn btn-text btn-sm" onclick="dismissNotice()">关闭</button></div>';
   };
-  window.dismissNotice=function(){NOTICES.shift();renderNoticeBar()};
+  /* 关闭横幅 = 把当前这条标为已读；下一条未读的公告接着显示 */
+  window.dismissNotice=function(){
+    const n=NOTICES.find(x=>!x.read);if(n)n.read=true;
+    renderNoticeBar();
+  };
+  window.openNoticeCenter=function(){
+    NOTICES.forEach(n=>n.read=true);
+    renderNoticeBar();
+    const body=document.getElementById("noticeCenterBody");
+    if(body){
+      body.innerHTML=NOTICES.length
+        ?NOTICES.map(n=>'<div style="padding:10px 0;border-top:1px solid var(--border-default)"><div style="font-size:12px;color:var(--text-tertiary)">'+esc(n.from_name)+' · '+esc(n.time||"")+'</div><div style="margin-top:2px;white-space:pre-wrap">'+esc(n.text)+'</div></div>').join("")
+        :'<div class="empty-state">还没有收到过公告</div>';
+    }
+    openModal("noticeCenterModal");
+  };
+  window.clearNotices=function(){NOTICES.length=0;renderNoticeBar();closeModal("noticeCenterModal");showToast("已清空公告")};
   listen("notice-inbound",ev=>{
     const n=ev.payload||{};
-    NOTICES.unshift({from_name:n.from_name||"对方",text:n.text||"",time:nowTime()});
-    if(NOTICES.length>5)NOTICES.length=5;
+    NOTICES.unshift({from_name:n.from_name||"对方",text:n.text||"",time:nowTime(),read:false});
+    if(NOTICES.length>50)NOTICES.length=50;
     renderNoticeBar();
-    showBanner((n.from_name||"对方")+" 发布了公告",(n.text||"").slice(0,60),"brand");
+    showBanner((n.from_name||"对方")+" 发布了公告",(n.text||"").slice(0,60),"brand",()=>window.openNoticeCenter());
   });
   window.openNoticeModal=function(){
     openModal("noticeModal");
@@ -1124,9 +1196,25 @@
     }else{
       html+=`<div style="font-size:12px;color:var(--text-tertiary);margin-top:16px">局域网内暂无其他在线机器</div>`;
     }
+    // 网卡实时流量（独立卡片，每 2 秒刷新一次）
+    html+=`<div class="asset-card wide" id="netTrafficCard"><h4>📈 网卡实时流量<span class="sub">每 2 秒采样</span></h4><div id="netTraffic" class="mono" style="font-size:12px">采样中…</div></div>`;
     body.innerHTML=html;
+    refreshNetTraffic();
   }
   window.renderAssets=renderAssets;
+  async function refreshNetTraffic(){
+    const box=document.getElementById("netTraffic");
+    if(!box)return;
+    try{
+      const list=await invoke("net_traffic");
+      if(!document.getElementById("netTraffic"))return;
+      const fmt=b=>b<1024?b+" B/s":b<1048576?(b/1024).toFixed(1)+" KB/s":(b/1048576).toFixed(2)+" MB/s";
+      box.innerHTML=(list||[]).length
+        ?list.map(n=>'<div style="display:flex;gap:16px;padding:3px 0"><span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">'+esc(n.name)+'</span><span style="width:90px;text-align:right">↓ '+fmt(n.rx_bps)+'</span><span style="width:90px;text-align:right">↑ '+fmt(n.tx_bps)+'</span></div>').join("")
+        :'<span style="color:var(--text-tertiary)">没有可用的网卡</span>';
+    }catch(e){box.innerHTML='<span style="color:var(--text-tertiary)">读取失败</span>'}
+  }
+  setInterval(()=>{if(document.getElementById("netTraffic"))refreshNetTraffic()},2000);
   async function loadLocalAsset(){
     if(ASSET.local||ASSET.localLoading)return;
     ASSET.localLoading=true;renderAssets();

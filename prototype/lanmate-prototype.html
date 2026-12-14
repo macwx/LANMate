@@ -1024,6 +1024,13 @@ svg.ic-s{width:16px;height:16px}
   </div>
 
   <!-- 他人资产详情模态 -->
+  <div class="modal-mask" id="noticeCenterModal">
+    <div class="modal">
+      <div class="modal-head"><span>公告中心</span><button class="btn btn-text btn-sm" style="margin-left:auto" onclick="clearNotices()">清空</button><button class="icon-btn" onclick="closeModal('noticeCenterModal')"><svg class="ic ic-s"><use href="#ic-x"/></svg></button></div>
+      <div style="padding:16px 20px;overflow:auto;max-height:60vh" id="noticeCenterBody"></div>
+    </div>
+  </div>
+
   <div class="modal-mask" id="assetModal">
     <div class="modal">
       <div class="modal-head"><span id="assetModalTitle">资产详情</span><button class="icon-btn" style="margin-left:auto" onclick="closeModal('assetModal')"><svg class="ic ic-s"><use href="#ic-x"/></svg></button></div>

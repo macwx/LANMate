@@ -177,6 +177,9 @@
     "收到": "Got it", "好的": "OK", "稍等": "One moment", "今天": "Today", "昨天": "Yesterday",
     "聊天记录": "Chat history", "文本文件": "Text file", "图片": "Image", "文件": "File",
     "发送": "Send", "在线": "Online", "离线": "Offline", "台（离线": "(", "台）": "offline)",
+    "公告中心": "Notices", "全部公告": "All notices", "已清空公告": "Notices cleared", "清空": "Clear",
+    "共享文件夹": "Shared folders", "查看": "View", "打开": "Open", "网卡实时流量": "Network traffic", "每 2 秒采样": "sampled every 2 s",
+    "对方没有公开的共享文件夹": "This computer exposes no shared folders", "正在读取…": "Loading…", "还没有收到过公告": "No notices yet", "公告已全部读过": "All notices read", "没有可用的网卡": "No network interfaces", "群发完成": "Mass message sent",
     "删除": "Delete", "编辑": "Edit", "确定": "OK", "是": "Yes", "否": "No", "全部": "All", "无": "None",
   };
 
@@ -245,6 +248,10 @@
     [/^（含 (\d+) 个文件夹打包）$/, " ($1 folders zipped)"],
     [/^正在 Ping (.+)…$/, "Pinging $1…"],
     [/^共 (\d+) 项 · (.+)$/, "$1 items · $2"],
+    [/^全部公告（(\d+)）$/, "All notices ($1)"],
+    [/^全部公告（(\d+)，未读 (\d+)）$/, "All notices ($1, $2 unread)"],
+    [/^已送达 (\d+) 台；未送达 (\d+) 台：(.+)$/, "Delivered to $1; not delivered to $2: $3"],
+    [/^已送达 (\d+) 台$/, "Delivered to $1"],
   ];
 
   let lang = 'zh';

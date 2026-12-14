@@ -101,3 +101,47 @@ pub fn collect(query_id: String) -> AssetReport {
         lanmate_version: env!("CARGO_PKG_VERSION").into(),
     }
 }
+
+/// 一块网卡的实时收发速率。
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct NetRate {
+    /// 网卡名
+    pub name: String,
+    /// 下行速率（字节 / 秒）
+    pub rx_bps: u64,
+    /// 上行速率（字节 / 秒）
+    pub tx_bps: u64,
+}
+
+/// 采样各网卡的收发速率。连续两次调用之间做差得到速率；
+/// 第一次调用没有上一次的采样，速率记为 0。
+pub fn net_traffic() -> Vec<NetRate> {
+    use std::sync::{Mutex, OnceLock};
+    static LAST: OnceLock<Mutex<std::collections::HashMap<String, (u64, u64, std::time::Instant)>>> =
+        OnceLock::new();
+    let last = LAST.get_or_init(|| Mutex::new(std::collections::HashMap::new()));
+
+    let nets = sysinfo::Networks::new_with_refreshed_list();
+    let now = std::time::Instant::now();
+    let mut out = Vec::new();
+    for (name, data) in &nets {
+        let rx = data.received();
+        let tx = data.transmitted();
+        let (rx_bps, tx_bps) = match last.lock().unwrap().get(name) {
+            Some((prx, ptx, at)) => {
+                let secs = now.duration_since(*at).as_secs_f64().max(0.001);
+                let rate = |now: u64, prev: u64| ((now.saturating_sub(prev)) as f64 / secs) as u64;
+                (rate(rx, *prx), rate(tx, *ptx))
+            }
+            None => (0, 0),
+        };
+        out.push(NetRate { name: name.to_string(), rx_bps, tx_bps });
+    }
+    let mut map = last.lock().unwrap();
+    map.clear();
+    for (name, data) in &nets {
+        map.insert(name.to_string(), (data.received(), data.transmitted(), now));
+    }
+    out.sort_by(|a, b| b.rx_bps.cmp(&a.rx_bps));
+    out
+}

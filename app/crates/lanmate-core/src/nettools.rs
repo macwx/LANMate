@@ -320,6 +320,57 @@ fn ping_args(host: &str, count: u32) -> Vec<String> {
     }
 }
 
+/// 对方电脑公开的共享文件夹。
+#[derive(Serialize, Clone)]
+pub struct SmbShare {
+    /// 共享名，如 "public"
+    pub name: String,
+    /// 备注（没有则为空）
+    pub comment: String,
+}
+
+/// 列出对方电脑公开的共享文件夹（Windows 用 `net view \\主机`；其它平台没有等价的系统命令，返回空表）。
+/// 管理用的隐藏共享（名字以 $ 结尾）和打印机不列出。
+pub fn smb_shares(host: &str) -> Result<Vec<SmbShare>, String> {
+    if !valid_host(host) {
+        return Err("目标地址含非法字符".into());
+    }
+    if !cfg!(windows) {
+        return Ok(Vec::new());
+    }
+    let out = system_command("net")
+        .args(["view", &format!("\\\\{host}")])
+        .no_window()
+        .output()
+        .map_err(|e| e.to_string())?;
+    if !out.status.success() {
+        return Err("无法列出共享，可能对方未开启文件共享或需要凭据".into());
+    }
+    Ok(parse_net_view_output(&decode_output(&out.stdout)))
+}
+
+/// 解析 `net view` 的输出：中英文表头下的「共享名 类型 使用为 注释」，只取磁盘共享。
+pub fn parse_net_view_output(text: &str) -> Vec<SmbShare> {
+    let mut out = Vec::new();
+    for line in text.lines() {
+        let words: Vec<&str> = line.split_whitespace().collect();
+        if words.len() < 2 {
+            continue;
+        }
+        let name = words[0];
+        let is_disk = matches!(words[1], "磁盘" | "Disk" | "disk");
+        if !is_disk || name.ends_with('$') {
+            continue;
+        }
+        out.push(SmbShare {
+            name: name.to_string(),
+            // 磁盘共享的「使用为」一列为空，类型之后的内容都是注释
+            comment: words.iter().skip(2).cloned().collect::<Vec<_>>().join(" "),
+        });
+    }
+    out
+}
+
 /// TCP 端口探测：true = 可连通。
 pub fn port_check(host: &str, port: u16, timeout_ms: u64) -> Result<bool, String> {
     let addrs: Vec<SocketAddr> = (host, port)
@@ -784,6 +835,20 @@ mod tests {
         assert!(parse_mac_loose("0:11:22:33:44:55:66").is_none(), "多于 6 段");
         assert!(parse_mac_loose("aa:bb:cc:dd:ee").is_none(), "少于 6 段");
         assert!(parse_mac_loose("aa:bb:cc:dd:ee:gg").is_none(), "非十六进制");
+    }
+
+    #[test]
+    fn net_view_output_parses_cn_and_en() {
+        let cn = "共享名       类型                使用为  注释\r\n-------------------------------------------------------------------------------\r\nC$           磁盘                默认共享\r\nIPC$         IPC                 远程 IPC\r\npublic       磁盘                公共资料 2024\r\n打印共享     打印                打印机\r\n命令成功完成。\r\n";
+        let v = parse_net_view_output(cn);
+        assert_eq!(v.len(), 1, "隐藏共享和打印机不列出");
+        assert_eq!(v[0].name, "public");
+        assert_eq!(v[0].comment, "公共资料 2024");
+        let en = "Share name  Type  Used as  Comment\r\n---------------------------------\r\npublic     Disk            Shared docs\r\nThe command completed successfully.\r\n";
+        let v2 = parse_net_view_output(en);
+        assert_eq!(v2.len(), 1);
+        assert_eq!(v2[0].name, "public");
+        assert_eq!(v2[0].comment, "Shared docs");
     }
 
     #[test]

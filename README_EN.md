@@ -59,6 +59,10 @@ Typical scenarios:
 | 🌙 Dark Theme | Choose light, dark or follow the system in Settings |
 | ✂️ Screenshot Sending | Click "Screenshot", drag over any screen region; it is attached to the input as an image (Windows and macOS; not available in the Linux build) |
 | 📦 Software Deployment | Push installers (exe, msi) to several computers; recipients enable "Allow remote deployment" and decide themselves whether to install silently |
+| 🔔 Notice Center | All received notices in one place with an unread count on the banner; clear them with one click |
+| ✅ Mass Message Delivery | After a mass message, the record lists how many devices received it and which failed, with reasons |
+| 📁 Shared Folder Discovery | Select a Windows machine to see and open its shared folders |
+| 📈 Network Traffic | Live upload and download rates per network interface on the Assets page |
 
 ### Office Collaboration
 
@@ -236,7 +240,8 @@ On Linux and macOS, make the downloaded CLI executable first: `chmod +x lanmate-
 - [x] macOS (Intel / Apple silicon) and Linux (x86_64 / arm64) support
 - [x] v0.10 Browser transfer, command line tool, optional encrypted transfer, block incoming files, portable mode and silent start
 - [x] v0.11 Dark theme, screenshot sending, software deployment page
-- [ ] macOS notarized signing, mobile apps (Android / iOS), i18n (later)
+- [x] v0.12 Notice center, mass message delivery status, shared folder discovery, network traffic
+- [ ] macOS notarized signing, mobile apps (Android / iOS), mDNS discovery (need external prerequisites)
 
 ## Author
 

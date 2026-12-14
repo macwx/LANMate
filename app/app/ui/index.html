@@ -970,7 +970,7 @@ svg.ic-s{width:16px;height:16px}
             <h4>关于</h4>
             <div style="display:flex;align-items:center;gap:12px;padding:8px 0">
               <svg viewBox="0 0 32 26" width="42" height="34"><path d="M9 13 L6.5 4.5 L14.5 8.5 Z" fill="#F2762E"/><path d="M23 13 L25.5 4.5 L17.5 8.5 Z" fill="#F2762E"/><path d="M3.5 24 C3.5 17.5 9 13.5 16 13.5 C23 13.5 28.5 17.5 28.5 24 Z" fill="#F2762E"/><circle cx="13" cy="18.6" r="1.3" fill="#4A2E15"/><circle cx="19" cy="18.6" r="1.3" fill="#4A2E15"/></svg>
-              <div><div style="font-size:15px;font-weight:600">蓝莓特 LANMate</div><div class="mono">版本 0.11.0 · Tauri 2 · Windows / macOS / Linux</div></div>
+              <div><div style="font-size:15px;font-weight:600">蓝莓特 LANMate</div><div class="mono">版本 0.12.0 · Tauri 2 · Windows / macOS / Linux</div></div>
             </div>
             <div class="set-row"><div class="s-ico"><svg class="ic ic-s"><use href="#ic-refresh"/></svg></div><div class="s-main"><div class="s-name">检查更新</div><div class="s-desc" id="updStateTxt">当前已是最新版本</div></div><div class="s-ctrl" id="updCtrl"><button class="btn btn-secondary btn-sm" id="btnCheckUpdate" onclick="checkForUpdate()">检查更新</button></div></div>
             <div class="set-row"><div class="s-ico"><svg class="ic ic-s"><use href="#ic-deploy"/></svg></div><div class="s-main"><div class="s-name">自定义更新源</div><div class="s-desc">可选。指向 latest.json（{version, notes, url, sha256}），企业内网可自建更新服务器</div></div><div class="s-ctrl"><input class="select" id="setUpdateUrl" placeholder="https://…" style="width:170px"><button class="btn btn-secondary btn-sm" onclick="saveUpdateUrl()">保存</button></div></div>
@@ -1016,6 +1016,13 @@ svg.ic-s{width:16px;height:16px}
   </div>
 
   <!-- 他人资产详情模态 -->
+  <div class="modal-mask" id="noticeCenterModal">
+    <div class="modal">
+      <div class="modal-head"><span>公告中心</span><button class="btn btn-text btn-sm" style="margin-left:auto" onclick="clearNotices()">清空</button><button class="icon-btn" onclick="closeModal('noticeCenterModal')"><svg class="ic ic-s"><use href="#ic-x"/></svg></button></div>
+      <div style="padding:16px 20px;overflow:auto;max-height:60vh" id="noticeCenterBody"></div>
+    </div>
+  </div>
+
   <div class="modal-mask" id="assetModal">
     <div class="modal">
       <div class="modal-head"><span id="assetModalTitle">资产详情</span><button class="icon-btn" style="margin-left:auto" onclick="closeModal('assetModal')"><svg class="ic ic-s"><use href="#ic-x"/></svg></button></div>

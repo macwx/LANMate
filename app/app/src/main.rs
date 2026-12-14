@@ -1339,6 +1339,20 @@ async fn arp_table() -> Result<Vec<lanmate_core::nettools::ArpEntry>, String> {
         .map_err(|e| format!("内部错误：{e}"))?
 }
 
+/// 列出对方电脑公开的共享文件夹（Windows 用 net view；其它平台返回空）。
+#[tauri::command]
+async fn net_smb_shares(host: String) -> Result<Vec<lanmate_core::nettools::SmbShare>, String> {
+    tauri::async_runtime::spawn_blocking(move || lanmate_core::nettools::smb_shares(&host))
+        .await
+        .map_err(|e| format!("内部错误：{e}"))?
+}
+
+/// 各网卡的实时收发速率（字节 / 秒），每 2 秒采样一次。
+#[tauri::command]
+fn net_traffic() -> Vec<lanmate_core::assets::NetRate> {
+    lanmate_core::assets::net_traffic()
+}
+
 /// 单次 ping（供持续监控循环调用），返回 RTT 毫秒；超时/失败为 null。
 #[tauri::command]
 async fn ping_once(host: String) -> Result<Option<u64>, String> {
@@ -1725,7 +1739,9 @@ fn main() {
             scan_subnet,
             net_ping,
             net_tracert,
-            net_port_check,
+            net_port_check,
+            net_smb_shares,
+            net_traffic,
             wol_send,
             arp_table,
             ping_once,
