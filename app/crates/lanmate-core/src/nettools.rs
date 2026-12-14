@@ -269,14 +269,22 @@ fn netbios_name(host: &str) -> Option<String> {
 #[cfg(unix)]
 fn reverse_dns_name(host: &str) -> Option<String> {
     let ip: Ipv4Addr = host.parse().ok()?;
-    let sa = libc::sockaddr_in {
-        sin_family: libc::AF_INET as libc::sa_family_t,
-        sin_port: 0,
-        sin_addr: libc::in_addr {
-            s_addr: u32::from(ip).to_be(),
-        },
-        sin_zero: [0; 8],
-    };
+    // 逐字段赋值而不是结构体字面量：macOS / BSD 的 sockaddr_in 比 Linux 多一个 sin_len 字段
+    let mut sa: libc::sockaddr_in = unsafe { std::mem::zeroed() };
+    sa.sin_family = libc::AF_INET as libc::sa_family_t;
+    sa.sin_port = 0;
+    sa.sin_addr.s_addr = u32::from(ip).to_be();
+    #[cfg(any(
+        target_os = "macos",
+        target_os = "ios",
+        target_os = "freebsd",
+        target_os = "netbsd",
+        target_os = "openbsd",
+        target_os = "dragonfly"
+    ))]
+    {
+        sa.sin_len = std::mem::size_of::<libc::sockaddr_in>() as u8;
+    }
     let mut node = [0 as libc::c_char; 256];
     // NI_NAMEREQD：必须有名字才返回，不回退成数字地址
     let rc = unsafe {
