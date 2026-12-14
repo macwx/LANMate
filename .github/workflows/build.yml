@@ -108,6 +108,9 @@ jobs:
       # 汇总产物到 dist/：包管理器安装包 + 免安装可执行文件 + 校验值
       - name: Collect artifacts
         shell: bash
+        env:
+          # Windows 控制台默认 cp1252，打印含中文的文件名会报 UnicodeEncodeError
+          PYTHONUTF8: "1"
         run: |
           set -euo pipefail
           out="app/target/${{ matrix.target }}/release"
