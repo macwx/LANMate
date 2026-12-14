@@ -141,7 +141,19 @@ lanMate/
 
 ### 方式一：下载安装包
 
-安装包由 GitHub Actions 自动构建，在 [Releases](https://github.com/macwx/LANMate/releases) 按系统选择：
+安装包由 GitHub Actions 自动构建，在 [Releases](https://github.com/macwx/LANMate/releases) 按系统选择，也可以用包管理器安装：
+
+```sh
+brew install --cask macwx/tap/lanmate        # macOS（Homebrew）
+```
+
+```powershell
+scoop bucket add lanmate https://github.com/macwx/scoop-bucket
+scoop install lanmate                        # Windows（Scoop，安装免安装版）
+winget install macwx.LANMate                 # Windows（winget，合并请求审核中）
+```
+
+各平台的安装包如下：
 
 | 系统 | 下载 | 使用方式 |
 |---|---|---|

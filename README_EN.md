@@ -140,7 +140,19 @@ lanMate/
 
 ### Option 1: Download
 
-Installers are built by GitHub Actions; pick the one for your OS on the [Releases](https://github.com/macwx/LANMate/releases) page:
+Installers are built by GitHub Actions; pick the one for your OS on the [Releases](https://github.com/macwx/LANMate/releases) page, or use a package manager:
+
+```sh
+brew install --cask macwx/tap/lanmate        # macOS (Homebrew)
+```
+
+```powershell
+scoop bucket add lanmate https://github.com/macwx/scoop-bucket
+scoop install lanmate                        # Windows (Scoop, installs the portable exe)
+winget install macwx.LANMate                 # Windows (winget, pull request pending)
+```
+
+The installers per platform:
 
 | OS | Download | How to use |
 |---|---|---|
