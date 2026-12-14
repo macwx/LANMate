@@ -1013,6 +1013,41 @@ mod speed_tests {
     }
 }
 
+/// 把一段文字画成二维码（SVG）：文件站页面上用手机扫一扫，不用手输地址。
+#[tauri::command]
+fn qr_svg(text: String) -> Result<String, String> {
+    use qrcode::render::svg;
+    use qrcode::QrCode;
+    let code = QrCode::new(text.as_bytes()).map_err(|e| format!("内容太长，无法生成二维码：{e}"))?;
+    let mut render = code.render::<svg::Color>();
+    render.quiet_zone(true);
+    render.module_dimensions(4, 4);
+    render.dark_color(svg::Color("#4A2E15"));
+    render.light_color(svg::Color("#ffffff"));
+    let svg = render.build();
+    // 去掉开头的 XML 声明，只留 <svg>…，直接放进页面即可
+    let start = svg.find("<svg").unwrap_or(0);
+    Ok(svg[start..].to_string())
+}
+
+#[cfg(test)]
+mod qr_tests {
+    #[test]
+    fn renders_an_svg_for_a_url() {
+        let svg = super::qr_svg("http://192.168.1.5:43112/".into()).unwrap();
+        assert!(
+            svg.starts_with("<svg") && svg.contains("<rect") && svg.contains("<path") && !svg.contains("<?xml"),
+            "应为 SVG 二维码，实际开头：{}",
+            &svg[..svg.len().min(240)]
+        );
+    }
+
+    #[test]
+    fn too_long_text_is_an_error_not_a_panic() {
+        assert!(super::qr_svg("x".repeat(5000)).is_err());
+    }
+}
+
 #[tauri::command]
 fn recv_dir(state: State<AppState>) -> String {
     state
@@ -1860,7 +1895,8 @@ fn main() {
             power::power_off,
             speed_probe_create,
             speed_probe_remove,
-            speed_file_delete
+            speed_file_delete,
+            qr_svg
         ])
         // 演示模式：--demo [--page=xxx] 启动参数 → 页面加载后注入（README 截图用）
         // E2E：--e2e-autodispatch=path1|path2 → 注入自动分发任务（无需对话框，供自动化测试）

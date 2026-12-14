@@ -224,6 +224,7 @@
     "已复制到剪贴板，可以直接粘贴": "Copied to the clipboard — paste anywhere",
     "复制失败，请点一下窗口后再试": "Copy failed — click the window and try again",
     "🗺 测速": "🗺 Speed test", "测速结果": "Speed test result", "测速正在进行中": "A speed test is already running",
+    "手机扫码打开": "Scan with your phone",
     "测速没有完成：对方没有响应": "Speed test did not finish: no response from the other computer",
     "测速没有完成：下载超时": "Speed test did not finish: the download timed out",
   };

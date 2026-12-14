@@ -125,6 +125,7 @@ Check "H11 lock and shutdown requests reach probe" ((PollLog "CTL\|POWER\|lock" 
 Check "H24 speed test request reaches probe (CTL|SPEED)" (PollLog "\[in\] 收到消息：CTL\|SPEED\s" 30)
 Check "H25 app downloads the test data and reports a measured speed" (PollWin $h "E2E:iv-speed:[0-9]+\.[0-9]" 90)
 Check "H26 temporary speed data is cleaned up on both sides" ((PollLog "\[speed\] 测速结束" 30) -and (-not (Get-ChildItem $RECVDIR -Filter "测速数据*" -ErrorAction SilentlyContinue)))
+Check "H27 file station shows a QR code for the browser address" (PollWin $h "E2E:iv-qr:true" 20)
 Check "H12 room message reaches probe (CTL|ROOM|)" (PollLog "CTL\|ROOM\|房间消息联测" 15)
 Check "H13 poll is broadcast to probe" (PollLog "CTL\|POLL\|.*午饭吃什么" 15)
 Check "H14 probe vote returns to the organizer" (PollLog "\[ctl\] 已投票" 30)

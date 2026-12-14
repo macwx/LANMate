@@ -19,6 +19,8 @@ base64 = { workspace = true }
 lanmate-core = { path = "../crates/lanmate-core" }
 zip = { workspace = true }
 dirs = { workspace = true }
+# 「手机扫码取文件」：把文件站的浏览器地址画成二维码（只要 SVG 输出，不引入图像库）
+qrcode = { version = "0.14", default-features = false, features = ["svg"] }
 
 # 截图发送：抓取屏幕并编码为 PNG。只在 Windows / macOS 编译——Linux 上的截图库依赖 PipeWire，
 # 会让 AppImage / deb 在没有安装 PipeWire 的系统上无法启动

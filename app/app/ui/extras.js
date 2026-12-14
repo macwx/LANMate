@@ -46,6 +46,7 @@
 .poll-foot{display:flex;gap:6px;align-items:center;margin-top:8px}
 .poll-foot span{font-size:11px;color:var(--text-tertiary);margin-right:auto}
 .clip-text{max-height:120px;overflow:auto;font-size:12px;white-space:pre-wrap;background:var(--bg-app);border-radius:8px;padding:8px 10px}
+#qrBox svg{width:100%;height:100%;display:block}
 `;
   document.head.appendChild(style);
 
@@ -450,6 +451,28 @@
     invoke("speed_probe_remove").catch(()=>{});
   }
 
+  /* ---- 手机扫码取文件：把文件站的浏览器地址画成二维码，地址变了跟着换 ---- */
+  let qrLast="";
+  function renderQr(){
+    const el=byId("browserUrl"),box=byId("qrBox");
+    const url=(el&&el.textContent||"").trim();
+    if(!box||!url||url===qrLast||url==="—")return;
+    qrLast=url;
+    invoke("qr_svg",{text:url}).then(svg=>{if(qrLast===url)box.innerHTML=svg}).catch(()=>{});
+  }
+  (function(){
+    const hint=byId("browserHint");
+    if(!hint)return;
+    const box=document.createElement("div");
+    box.id="qrBox";
+    box.title="手机扫码打开";
+    box.style.cssText="width:96px;height:96px;flex:0 0 auto;margin-left:auto;background:#fff;border:1px solid var(--border-default);border-radius:8px;padding:4px";
+    hint.appendChild(box);
+    const el=byId("browserUrl");
+    if(el)new MutationObserver(renderQr).observe(el,{childList:true,characterData:true,subtree:true});
+    renderQr();
+  })();
+
   /* ---- 统一接收控制消息 ---- */
   listen("ctl-inbound",ev=>{
     const p=ev.payload||{};
@@ -573,6 +596,11 @@
         askPower(p.id,"lock");await sleep(300);
         askPower(p.id,"off");await sleep(400);
         speedTest(p.id);await sleep(400);
+        /* 文件站页面的二维码：地址变成可用值后应画出二维码 */
+        showPage("files");await sleep(1200);
+        const qr=byId("qrBox");
+        trace("iv-qr:"+!!(qr&&qr.querySelector("svg")));
+        showPage("machines");await sleep(200);
         trace("iv-card:"+sent);
         /* 公共聊天室 + 投票 */
         showPage("room");await sleep(300);
