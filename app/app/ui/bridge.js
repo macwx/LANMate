@@ -433,6 +433,7 @@
       if(state.activeSession&&!SESSIONS.some(s=>s.id===state.activeSession))
         state.activeSession=SESSIONS[0]?SESSIONS[0].id:null;
       renderMachines();renderChat();updateStatusbar();
+      fillBrowserUrl();
       if(state.page==="files")renderFileStation();
       try{lanUpdateNotify()}catch(e){}
       if(state.page==="assets")renderAssets();
@@ -542,6 +543,13 @@
        接收策略设为「需确认」且对方不是信任设备时，只出文件卡片、不自动下载，由用户点击接收 */
     const pull=c.text.match(/^AUTOPULL\|([^|]+)\|([^|]+)\|(\d+)$/);
     if(pull){
+      /* 「不接收文件」：不下载，在会话里留一条记录，并告诉对方 */
+      if(recvPolicy.block){
+        s.messages.push({from:"sys",type:"sys",text:"已拒收「"+pull[2]+"」（已开启不接收文件）",time:nowTime()});
+        invoke("send_chat",{peerId:c.from,text:"「"+pull[2]+"」没有被接收：对方开启了「不接收文件」。需要接收时，请让对方在 设置 → 接收策略 里关闭。"}).catch(()=>{});
+        showToast("已拒收 "+(c.from_name||"对方")+" 发来的「"+pull[2]+"」");
+        return;
+      }
       const needConfirm=!!recvPolicy.confirm&&!(recvPolicy.trusted||[]).includes(c.from);
       s.messages.push({from:"peer",type:"file",time:nowTime(),
         file:{name:pull[2],size:fmtSize(+pull[3]),fid:pull[1],dir:"in",state:"shared",peerId:c.from,auto:true,pending:needConfirm}});
@@ -1401,7 +1409,77 @@
   };
 
   /* ---- 8.4b 接收策略：自动接收分发文件 / 信任的设备（默认自动接收，与旧版一致） ---- */
+  /* 本机版本与运行平台（接收策略、安装、自更新几节都依赖） */
+  window.__SELF_INFO__={version:"?",exePath:"",os:"",arch:""};
+  try{window.__SELF_INFO__=await invoke("self_update_info")}catch(e){}
+  const SELF_OS=window.__SELF_INFO__.os, SELF_ARCH=window.__SELF_INFO__.arch;
+  const IS_MAC=SELF_OS==="macos";
+  /* 其它布尔开关（「不接收文件」「启动时不显示窗口」）：开关上标 data-bool="配置键"，
+     状态与保存都走后端 config；Linux 关闭即退出、没有可靠的托盘，「启动时不显示窗口」没有意义，隐藏 */
+  const BOOL_SWITCH_TIPS={
+    block_incoming:["已开启：不接收对方发来的文件","已关闭：恢复接收文件"],
+    start_hidden:["已开启：启动后不显示窗口，驻留托盘","已关闭：启动时显示主窗口"]
+  };
+  if(SELF_OS==="linux"){const el=document.getElementById("setStartHidden");if(el)el.closest(".set-row").style.display="none"}
   try{recvPolicy=await invoke("recv_policy_get")}catch(e){}
+  $$("[data-bool]").forEach(async el=>{
+    const key=el.dataset.bool;
+    try{el.classList.toggle("on",await invoke("bool_setting_get",{key}))}catch(e){}
+    el.addEventListener("click",async()=>{
+      const on=!el.classList.contains("on");
+      try{
+        await invoke("bool_setting_set",{key,value:on});
+        el.classList.toggle("on",on);
+        if(key==="block_incoming")recvPolicy.block=on;
+        const tip=BOOL_SWITCH_TIPS[key];showToast(tip?(on?tip[0]:tip[1]):"已保存");
+      }catch(e){showToast("设置失败："+e)}
+    });
+  });
+  /* ---- 8.4c 浏览器访问文件站：手机等设备用浏览器打开地址，即可下载共享文件、上传到接收目录 ---- */
+  function stationBaseUrl(){return "http://"+((selfInfo&&selfInfo.addr)||"127.0.0.1")+":43112"}
+  function fillBrowserUrl(){
+    const url=stationBaseUrl();
+    ["browserUrl","myStationAddr"].forEach(id=>{const el=document.getElementById(id);if(el)el.textContent=url});
+  }
+  fillBrowserUrl();
+  window.copyStationUrl=function(){
+    const url=stationBaseUrl();
+    const done=()=>showToast("已复制 "+url+"，在手机或其它设备的浏览器里打开即可");
+    if(navigator.clipboard&&navigator.clipboard.writeText){
+      navigator.clipboard.writeText(url).then(done,()=>fallbackCopy(url,done));
+    }else fallbackCopy(url,done);
+  };
+  function fallbackCopy(text,done){
+    const ta=document.createElement("textarea");ta.value=text;document.body.appendChild(ta);ta.select();
+    try{document.execCommand("copy");done()}catch(e){showToast("复制失败，请手动输入："+text)}
+    ta.remove();
+  }
+  listen("browser-upload",ev=>{
+    const d=ev.payload||{};
+    showBanner("收到浏览器上传的文件","「"+(d.name||"文件")+"」（"+fmtSize(+(d.size||0))+"）已保存到接收目录","success",
+      ()=>{invoke("open_path",{path:d.dir}).catch(()=>{})});
+  });
+  /* ---- 加密传输：开关即时生效（首次开启会生成证书）；显示本机证书指纹 ---- */
+  async function refreshTls(){
+    try{
+      const t=await invoke("tls_info");
+      const sw=document.getElementById("setTls");if(sw)sw.classList.toggle("on",!!t.enabled);
+      const fp=document.getElementById("tlsFp");
+      if(fp)fp.textContent=t.enabled?"本机证书指纹："+String(t.fingerprint||"").replace(/(.{16})(?=.)/g,"$1 "):"";
+    }catch(e){}
+  }
+  refreshTls();
+  {
+    const sw=document.getElementById("setTls");
+    if(sw)sw.addEventListener("click",async()=>{
+      const on=!sw.classList.contains("on");
+      try{
+        await invoke("tls_set",{enable:on});
+        await refreshTls();
+        showToast(on?"已开启加密传输，几秒内对其他人生效":"已关闭加密传输");
+      }catch(e){showToast("设置失败："+e)}
+    });
+  }
   function renderTrustedPeers(){
     const box=document.getElementById("trustedPeers");if(!box)return;
     const chips=(recvPolicy.trusted||[]).map(id=>{
@@ -1438,11 +1516,6 @@
   /* ---- 8.5 安装与自启（各平台机制不同，后端 installer.rs 按平台实现；
           Windows：复制 exe + 桌面/开始菜单快捷方式 + 注册表自启；
           macOS：复制 .app 到「应用程序」+ LaunchAgent 自启；Linux：仅 XDG 自启，无「安装」） ---- */
-  /* 本机版本与运行平台（安装、自更新两节都依赖） */
-  window.__SELF_INFO__={version:"?",exePath:"",os:"",arch:""};
-  try{window.__SELF_INFO__=await invoke("self_update_info")}catch(e){}
-  const SELF_OS=window.__SELF_INFO__.os, SELF_ARCH=window.__SELF_INFO__.arch;
-  const IS_MAC=SELF_OS==="macos";
   window.installStateRefresh=async function(){
     try{
       const st=await invoke("get_install_state");

@@ -42,6 +42,45 @@ fn uninstall_app() -> Result<InstallState, String> {
     installer::uninstall_app()
 }
 
+// ---------- 加密传输 ----------
+
+/// 加密传输状态。`fingerprint` 是本机证书的 SHA-256 指纹（未开启时为 None）。
+#[derive(Serialize, Clone)]
+struct TlsInfo {
+    enabled: bool,
+    fingerprint: Option<String>,
+}
+
+#[tauri::command]
+fn tls_info(state: State<AppState>) -> TlsInfo {
+    let enabled = state.tls.enabled();
+    TlsInfo {
+        enabled,
+        fingerprint: state.tls.fingerprint(),
+    }
+}
+
+/// 开关加密传输。开启时首次会生成自签名证书；对端通过广播里的指纹校验本机身份，
+/// 指纹随下一轮广播（2 秒内）同步给其他人。关闭后恢复全部明文。
+#[tauri::command]
+fn tls_set(state: State<AppState>, enable: bool) -> Result<TlsInfo, String> {
+    if enable {
+        state
+            .tls
+            .enable(&lanmate_core::app_config_dir())
+            .map_err(|e| format!("开启加密传输失败：{e}"))?;
+    } else {
+        state.tls.disable();
+    }
+    state.self_peer.lock().unwrap().tls = state.tls.fingerprint();
+    lanmate_core::save_config_key("tls_enabled", serde_json::json!(enable))
+        .map_err(|e| format!("写入配置失败: {e}"))?;
+    Ok(TlsInfo {
+        enabled: state.tls.enabled(),
+        fingerprint: state.tls.fingerprint(),
+    })
+}
+
 /// 当前安装状态（是否已安装 / 是否开机自启；快捷方式仅 Windows 有）。
 #[tauri::command]
 fn get_install_state() -> InstallState {
@@ -243,13 +282,15 @@ struct AppState {
     #[allow(dead_code)]
     station: files::StationHandle,
     offers: OfferTable,
-    recv_dir: std::sync::Mutex<PathBuf>,
+    recv_dir: Arc<std::sync::Mutex<PathBuf>>,
     /// 进行中的下载任务：file_id -> 取消标记（防重复发起 + 支持取消）
     downloads: Arc<Mutex<HashMap<String, Arc<AtomicBool>>>>,
     /// 粘贴图片分片暂存：session_id -> (文件名, 累计字节)
     paste: Arc<Mutex<HashMap<String, (String, Vec<u8>)>>>,
     /// 聊天消息持久化（SQLite）
     store: Arc<Store>,
+    /// 加密传输状态（可在设置里随时开关）
+    tls: Arc<lanmate_core::tls::TlsState>,
 }
 
 #[derive(Serialize)]
@@ -603,7 +644,7 @@ fn fetch_peer_files(state: State<AppState>, peer_id: String) -> Result<Vec<FileO
         .get(&peer_id)
         .ok_or_else(|| "对方已离线".to_string())?;
     let addr = SocketAddr::new(peer.addr, peer.http_port);
-    files::fetch_list(addr).map_err(|e| e.to_string())
+    files::fetch_list(addr, peer.tls.as_deref()).map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -652,12 +693,13 @@ fn download_file(
     let downloads = state.downloads.clone();
     std::thread::spawn(move || {
         let addr = SocketAddr::new(peer.addr, peer.http_port);
+        let tls = peer.tls.clone();
         let result = files::download(addr, &file_id, &recv_dir, &|r, t| {
             let _ = app2.emit(
                 "download-progress",
                 serde_json::json!({"id": file_id, "received": r, "total": t}),
             );
-        }, Some(&cancel));
+        }, Some(&cancel), tls.as_deref());
         {
             // 只清理属于自己的表项：暂停→继续的场景里，旧线程退出时
             // 新线程可能已把表项换成了自己的 flag，误删会导致并发下载同一文件
@@ -833,6 +875,8 @@ struct RecvPolicy {
     pub confirm: bool,
     /// 信任的设备（节点 ID），它们发来的文件直接接收
     pub trusted: Vec<String>,
+    /// 「不接收文件」：拒收对方分发的文件和浏览器上传
+    pub block: bool,
 }
 
 fn load_recv_policy() -> RecvPolicy {
@@ -852,7 +896,11 @@ fn load_recv_policy() -> RecvPolicy {
                 .collect()
         })
         .unwrap_or_default();
-    RecvPolicy { confirm, trusted }
+    RecvPolicy {
+        confirm,
+        trusted,
+        block: lanmate_core::config::incoming_blocked(),
+    }
 }
 
 #[tauri::command]
@@ -864,6 +912,27 @@ fn recv_policy_get() -> RecvPolicy {
 #[tauri::command]
 fn recv_policy_set(confirm: bool) -> Result<(), String> {
     lanmate_core::save_config_key("dispatch_confirm", serde_json::json!(confirm))
+        .map_err(|e| format!("写入配置失败: {e}"))
+}
+
+/// 设置页可以直接开关的布尔项（保存在 config.json 顶层）：
+/// `start_hidden` 启动时不显示窗口；`block_incoming` 不接收文件。
+const BOOL_SETTINGS: [&str; 2] = ["start_hidden", "block_incoming"];
+
+#[tauri::command]
+fn bool_setting_get(key: String) -> Result<bool, String> {
+    if !BOOL_SETTINGS.contains(&key.as_str()) {
+        return Err("未知的设置项".into());
+    }
+    Ok(lanmate_core::config::bool_setting(&key))
+}
+
+#[tauri::command]
+fn bool_setting_set(key: String, value: bool) -> Result<(), String> {
+    if !BOOL_SETTINGS.contains(&key.as_str()) {
+        return Err("未知的设置项".into());
+    }
+    lanmate_core::save_config_key(&key, serde_json::json!(value))
         .map_err(|e| format!("写入配置失败: {e}"))
 }
 
@@ -1371,6 +1440,22 @@ fn flash_window(w: &tauri::WebviewWindow) {
     }
 }
 
+/// 默认接收目录：便携模式在程序目录的 data/received，否则「下载目录\LANMate」。
+fn default_recv_dir() -> PathBuf {
+    if let Some(data) = lanmate_core::platform::portable_dir() {
+        return data.join("received");
+    }
+    dirs::download_dir()
+        .unwrap_or_else(|| dirs::home_dir().unwrap_or_else(|| PathBuf::from(".")))
+        .join("LANMate")
+}
+
+/// 是否静默启动（不显示主窗口，驻留托盘）：启动参数带 `--hidden`，或打开了「启动时不显示窗口」。
+fn start_hidden() -> bool {
+    std::env::args().any(|a| a == "--hidden")
+        || lanmate_core::config::bool_setting("start_hidden")
+}
+
 /// 关闭按钮的行为。Windows / macOS：隐藏到托盘（退出走托盘菜单）；
 /// Linux 的托盘图标依赖桌面环境扩展（如 GNOME 默认不显示），隐藏后可能找不回窗口，所以关闭即退出。
 const HIDE_ON_CLOSE: bool = !cfg!(target_os = "linux");
@@ -1470,6 +1555,10 @@ fn main() {
             recv_policy_get,
             recv_policy_set,
             trusted_peer_set,
+            bool_setting_get,
+            bool_setting_set,
+            tls_info,
+            tls_set,
             open_path,
             find_received,
             set_nickname,
@@ -1623,7 +1712,15 @@ fn main() {
 
             // 2. TCP 消息服务 → 入站消息推给前端
             let (tx, rx) = mpsc::channel::<(SocketAddr, Inbound)>();
-            let transport = transport::start(tx)
+            // 加密传输：设置里打开过就加载证书开启（文件站与消息服务同时生效）
+            let tls = Arc::new(lanmate_core::tls::TlsState::new());
+            if lanmate_core::config::bool_setting("tls_enabled") {
+                if let Err(e) = tls.enable(&lanmate_core::app_config_dir()) {
+                    eprintln!("开启加密传输失败: {e}");
+                }
+                self_peer.lock().unwrap().tls = tls.fingerprint();
+            }
+            let transport = transport::start_with_tls(tx, lanmate_core::TCP_PORT, Some(tls.clone()))
                 .map_err(|e| format!("启动消息服务失败（端口 43111 占用）: {e}"))?;
 
             let handle = app.handle().clone();
@@ -1673,35 +1770,44 @@ fn main() {
                 })
                 .map_err(|e| format!("启动消息泵失败: {e}"))?;
 
-            // 3. HTTP 文件站（句柄存入 AppState 保活，随进程退出）
+            // 3. 接收目录：配置里存过就用配置值；便携模式默认在程序目录下；
+            // 否则默认「用户的下载目录\LANMate」（不藏进 AppData，用户能直接找到下载的文件）
+            let recv_dir: Arc<std::sync::Mutex<PathBuf>> =
+                Arc::new(std::sync::Mutex::new(match lanmate_core::load_config()
+                    .get("recv_dir")
+                    .and_then(|v| v.as_str())
+                {
+                    Some(p) if !p.is_empty() => PathBuf::from(p),
+                    _ => default_recv_dir(),
+                }));
+            let _ = std::fs::create_dir_all(&*recv_dir.lock().unwrap());
+
+            // 4. HTTP 文件站：共享文件、身份接口（/info、/announce，供兜底发现使用），
+            //    以及给手机等设备用的浏览器页面（下载共享文件、上传到接收目录）
             let offers = files::new_table();
-            // 文件站同时提供身份接口（/info、/announce），供广播不通时的兜底发现使用
-            let station = files::start_station(
-                lanmate_core::HTTP_PORT,
-                offers.clone(),
-                Some(files::StationIdentity {
-                    self_peer: self_peer.clone(),
-                    peers: discovery.peers.clone(),
-                }),
-            )
+            let mut identity =
+                files::StationIdentity::new(self_peer.clone(), discovery.peers.clone());
+            identity.tls = Some(tls.clone());
+            identity.upload_dir = Some(recv_dir.clone());
+            {
+                let handle = app.handle().clone();
+                identity.on_upload = Some(Arc::new(move |path, size| {
+                    let _ = handle.emit(
+                        "browser-upload",
+                        serde_json::json!({
+                            "name": path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(),
+                            "size": size,
+                            "dir": path.parent().map(|p| p.to_string_lossy().into_owned()).unwrap_or_default(),
+                        }),
+                    );
+                }));
+            }
+            let station = files::start_station(lanmate_core::HTTP_PORT, offers.clone(), Some(identity))
                 .map_err(|e| format!("启动文件站失败（端口 43112 占用）: {e}"))?;
 
             // 恢复共享表：shares.json + 粘贴图片目录重建（重启后历史图片仍可预览）
             load_shares_from(&shares_json_path(), &offers);
             restore_paste_shares(&offers);
-
-            // 接收目录：配置里存过就用配置值；否则默认「用户的下载目录\LANMate」
-            // （不再藏进 AppData，用户能在资源管理器里直接找到下载的文件）
-            let recv_dir = match lanmate_core::load_config()
-                .get("recv_dir")
-                .and_then(|v| v.as_str())
-            {
-                Some(p) if !p.is_empty() => PathBuf::from(p),
-                _ => dirs::download_dir()
-                    .unwrap_or_else(|| dirs::home_dir().unwrap_or_else(|| PathBuf::from(".")))
-                    .join("LANMate"),
-            };
-            let _ = std::fs::create_dir_all(&recv_dir);
 
             app.manage(AppState {
                 self_peer,
@@ -1709,14 +1815,32 @@ fn main() {
                 transport,
                 station,
                 offers,
-                recv_dir: std::sync::Mutex::new(recv_dir),
+                recv_dir,
                 downloads: Arc::new(Mutex::new(HashMap::new())),
                 paste: Arc::new(Mutex::new(HashMap::new())),
                 store,
+                tls,
             });
+
+            // 静默启动：开机自启带 --hidden，或在设置里打开了「启动时不显示窗口」。
+            // Linux 关闭即退出、托盘不一定可用，隐藏后可能找不回窗口，所以不处理。
+            if start_hidden() && HIDE_ON_CLOSE {
+                if let Some(w) = app.get_webview_window("main") {
+                    let _ = w.hide();
+                }
+            }
             Ok(())
         })
-        .build(tauri::generate_context!())
+        .build({
+            // 便携模式（程序旁有 lanmate.portable）：WebView 缓存等由 Tauri 管理的目录
+            // 也放进程序目录下的 data，整个程序目录可以随 U 盘带走
+            let mut context = tauri::generate_context!();
+            if lanmate_core::platform::portable_dir().is_some() {
+                context.config_mut().app.app_directories_override =
+                    Some(tauri::utils::config::AppDirectoriesOverride::Root("data".into()));
+            }
+            context
+        })
         .expect("大橘 LANMate 启动失败")
         .run(|app, event| {
             // macOS：关闭按钮只是隐藏窗口，点击 Dock 图标时把主窗口调回前台

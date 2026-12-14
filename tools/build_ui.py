@@ -210,9 +210,16 @@ if gi > 0:
 # 端口：显示真实端口（只读）
 html = html.replace('<input class="pkg-param" style="width:80px" value="9500"><input class="pkg-param" style="width:80px" value="9501"><input class="pkg-param" style="width:80px" value="8899">',
                     '<input class="pkg-param" style="width:80px" value="43110" readonly><input class="pkg-param" style="width:80px" value="43111" readonly><input class="pkg-param" style="width:80px" value="43112" readonly>')
-html = html.replace("版本 1.0.0 · Tauri 2 · Windows / macOS / Linux", "版本 0.9.0 · Tauri 2 · Windows / macOS / Linux")
+html = html.replace("版本 1.0.0 · Tauri 2 · Windows / macOS / Linux", "版本 0.10.0 · Tauri 2 · Windows / macOS / Linux")
 # 接收策略：自动接收开关接真实命令（信任设备列表由 bridge.js 渲染）
 html = html.replace('onclick="showToast(\'原型演示：切换自动接收\')"', 'onclick="toggleAutoRecv(this)"')
+# 「不接收文件」「启动时不显示窗口」两个开关：去掉演示 onclick，由 bridge.js 按 data-bool 绑定真实读写
+html = html.replace(' onclick="showToast(\'原型演示：切换不接收文件\')"', "")
+html = html.replace(' onclick="showToast(\'原型演示：切换启动时不显示窗口\')"', "")
+# 加密传输开关：去掉演示 onclick，由 bridge.js 绑定（需要生成证书并显示指纹）
+html = html.replace(' onclick="showToast(\'原型演示：切换加密传输\')"', "")
+# 文件站：复制地址按钮接真实实现
+html = html.replace('onclick="showToast(\'已复制 http://192.168.1.23:8899 到剪贴板\')"', 'onclick="copyStationUrl()"')
 
 # 4b. 掏空全部演示数据常量（运行时数据一律由 bridge.js 注入，杜绝任何原型残留）
 html = re.sub(r"const GROUPS = \[.*?\];", 'const GROUPS = ["局域网"];', html, count=1, flags=re.S)
@@ -392,8 +399,11 @@ checks = {
     "ARP已接线": "arp_table" in js and "arpRefresh" in js,
     "Ping监控页已加": 'id="toolsPingmon"' in html and 'id="pmChart"' in html and 'id="btnPmToggle"' in html,
     "Ping监控已接线": "ping_once" in js and "pmToggle" in js and "pmDraw" in js,
-    "版本已升0.9.0": "版本 0.9.0" in html,
+    "版本已升0.10.0": "版本 0.10.0" in html,
     "接收策略已接": "toggleAutoRecv(this)" in html and 'id="trustedPeers"' in html,
+    "布尔开关已接": 'data-bool="block_incoming"' in html and 'data-bool="start_hidden"' in html and "原型演示：切换不接收文件" not in html,
+    "加密开关已接": 'id="setTls"' in html and 'id="tlsFp"' in html and "原型演示：切换加密传输" not in html,
+    "浏览器地址已接": "copyStationUrl()" in html and 'id="browserUrl"' in html and "192.168.1.23:8899" not in html,
     "传输行文字槽位固定宽": ".tr-line2 .t-rate{min-width:88px}" in html and "tr-txt" in js,
     "检查更新已接线": 'id="updStateTxt"' in html and "checkForUpdate" in js and "request_update" in js and "apply_self_update" in js,
     "更新源已接线": 'id="setUpdateUrl"' in html and "get_update_url" in js and "set_update_url" in js,

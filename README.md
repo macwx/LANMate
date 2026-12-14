@@ -52,6 +52,11 @@
 | 🖼️ 图片消息 | 截图后 Ctrl+V 直接粘贴发送（先挂附件条，随消息一起发出），对方聊天框内直接预览、点击放大；通过「📎 文件」发送的图片（png/jpg/gif/webp/bmp）同样以图片气泡预览 |
 | 📢 批量分发 | 一次选文件、勾选多台机器，逐台推送并自动接收（离线机器排队，可重试）；接收方可在设置里改为「需确认」，信任的设备仍然自动接收 |
 | ⏯️ 传输管理 | 进度实时显示速度/剩余时间，支持暂停、继续（断点续传）、取消；默认保存目录为「下载\LANMate」，可在设置中更改（持久化） |
+| 🌐 浏览器互传 | 手机、平板或其它电脑不用装软件，用浏览器打开本机地址即可下载共享文件，也能把文件上传到本机的接收目录 |
+| 🔐 加密传输 | 可选开启：设备之间用证书指纹互相校验，文件和消息走加密通道；旧版本设备和浏览器访问仍用普通连接，保持互通 |
+| 🖥️ 命令行 | `lanmate-cli` 一条命令把文件、文件夹或文字发到局域网里的电脑，可以在脚本和没有桌面的服务器上使用 |
+| 🚫 不接收文件 | 一键拒收对方发来的文件和浏览器上传，对方会收到提示；聊天和手动下载不受影响 |
+| 💼 便携与静默启动 | 在程序旁放一个 `lanmate.portable` 文件即变成绿色版，数据全部保存在程序目录；开机自启不再弹出窗口，也可以设置启动后只驻留托盘 |
 
 ### 办公协同
 
@@ -133,9 +138,9 @@ lanMate/
 
 | 系统 | 下载 | 使用方式 |
 |---|---|---|
-| Windows 10 及以上 | `lanmate-app.exe`（免安装）或 `蓝莓特LANMate_<版本>_x64-setup.exe` | 免安装版拷到任意电脑双击即用；也可在 设置 → 安装到本机 创建快捷方式 |
-| macOS 10.15 及以上 | Apple 芯片：`蓝莓特LANMate_<版本>_aarch64.dmg`；Intel：`蓝莓特LANMate_<版本>_x64.dmg` | 打开 dmg，把应用拖进「应用程序」 |
-| Linux x86_64 / arm64 | `LANMate_<版本>_amd64.deb`、`LANMate_<版本>_aarch64.deb`，或同名 `.AppImage` | `sudo apt install ./LANMate_<版本>_xxx.deb`；AppImage 加可执行权限后直接运行 |
+| Windows 10 及以上 | `lanmate-app.exe`（免安装）或 `LANMate_<版本>_x64-setup.exe` | 免安装版拷到任意电脑双击即用；也可在 设置 → 安装到本机 创建快捷方式 |
+| macOS 10.15 及以上 | Apple 芯片：`LANMate_<版本>_aarch64.dmg`；Intel：`LANMate_<版本>_x64.dmg` | 打开 dmg，把应用拖进「应用程序」 |
+| Linux x86_64 / arm64 | `LANMate_<版本>_amd64.deb`、`LANMate_<版本>_arm64.deb`，或同名 `.AppImage` | `sudo apt install ./LANMate_<版本>_xxx.deb`；AppImage 加可执行权限后直接运行 |
 
 各系统之间可以直接互发消息和文件。首次运行需要放行两项系统授权，否则发现不了其它电脑：
 
@@ -162,12 +167,14 @@ cargo run
 # 正式版（target/release/lanmate-app，Windows 为 lanmate-app.exe；单文件可直接运行）
 cargo build --release
 
-# 核心库测试（38 项，含发现/消息/文件传输/兜底登记端到端与网络工具单测）
+# 核心库测试（43 项，含发现/消息/文件传输/兜底登记/浏览器上传/加密传输端到端与网络工具单测）
 cargo test -p lanmate-core
 
 # 打安装包（.dmg / .deb / .AppImage / NSIS 安装器），与 GitHub Actions 用的是同一份配置
 npm install -g @tauri-apps/cli@^2
 cd app && tauri build
+# 命令行工具 lanmate-cli（可选）
+cargo build --release -p lanmate-cli
 ```
 
 Linux 的包名只接受英文，本地打 Linux 安装包时加上 `--config '{"productName":"LANMate"}'`。
@@ -189,9 +196,23 @@ Linux 的包名只接受英文，本地打 Linux 安装包时加上 `--config '{
 - **远程开机机房电脑**：工具箱 → 远程唤醒 → 输入目标 MAC 发送（目标机需 BIOS 开启 WoL；MAC 可先在 ARP 邻居里查）
 - **盯住网关是否稳定**：工具箱 → Ping 监控 → 输入网关 IP 开始，丢包与延迟曲线实时可见
 
+## 命令行工具
+
+`lanmate-cli` 用在终端、脚本和没有桌面的服务器上，把文件或文字发到局域网里运行蓝莓特的电脑；对方电脑上的效果与「批量分发」一致，默认自动接收。
+
+```bash
+lanmate-cli devices                              # 列出在线设备
+lanmate-cli send --to 张三 报告.pdf ./照片        # 发送文件；文件夹会打包成 zip
+lanmate-cli send --to 192.168.1.20 a.txt         # 不知道昵称时可以直接写地址
+lanmate-cli text --to 张三 "今晚八点开会"          # 发送一段文字，出现在对方的聊天里
+```
+
+Linux 和 macOS 的版本从 Release 下载后需要先加上可执行权限：`chmod +x lanmate-cli-*`。
+
+## 测试体系
 ## 测试体系
 
-- **核心库单测**（38 项）：发现/消息/文件站/兜底登记端到端、协议编解码、网段扫描、各平台 ping 参数与 ARP 输出解析、MAC 解析、magic packet、OUI 识别、对端平台兼容判定等
+- **核心库单测**（43 项）：发现/消息/文件站/兜底登记/浏览器上传/加密传输端到端、协议编解码、网段扫描、各平台 ping 参数与 ARP 输出解析、MAC 解析、magic packet、OUI 识别、对端平台兼容判定等
 - **应用单测**（10 项）：快捷方式 .lnk 生成、注册表读写删、安装状态结构、.app 包路径推导、macOS / Linux 自启文件内容、目录整包复制、共享表持久化、自更新文件置换
 - **UI 静态检查**（69 项）：构建时校验死引用、空集合防护、功能接线、版本号一致性
 - **无头 E2E**（64 项：v0.8 更新链路 1 项 + v0.7 安装专项 9 项 + v0.6 专项 12 项 + v0.5 专项 10 项 + v0.4 专项 9 项 + 回归 23 项）：锁屏可用，通过注入执行器按时间线调用与用户点击完全相同的产品函数，里程碑 trace 同步断言（trace 累积保留全量历史），覆盖双机发现、消息收发、拖拽发送、文件站下载、批量分发、公告、群发图片、导出、网段扫描、便签、WoL、ARP、ping_once、短语按钮接线、图片文件气泡渲染、安装/自启、NEEDUPD 更新链路全流程
@@ -213,7 +234,8 @@ Linux 的包名只接受英文，本地打 Linux 安装包时加上 `--config '{
 - [ ] 截图直接发送、深色主题、多语言
 - [x] NSIS 安装包，以及 macOS .dmg、Linux .deb / .AppImage（GitHub Actions 五平台自动构建）
 - [x] macOS（Intel / Apple 芯片）与 Linux（x86_64 / arm64）支持
-- [ ] 传输加密、macOS 公证签名（v2.0 规划）
+- [x] v0.10 浏览器互传、命令行工具、加密传输（可选）、不接收文件、便携模式与静默启动
+- [ ] macOS 公证签名、手机端（Android / iOS）、深色主题与多语言（后续规划）
 
 ## 作者
 

@@ -73,8 +73,8 @@ pub fn encode_frame(payload: &[u8]) -> Vec<u8> {
     out
 }
 
-/// 读一帧；返回 None 表示流已关（EOF 且无残留数据）。
-pub fn read_frame(stream: &mut TcpStream) -> Result<Option<Vec<u8>>> {
+/// 读一帧；返回 None 表示流已关（EOF 且无残留数据）。明文连接与加密连接通用。
+pub fn read_frame<S: Read>(stream: &mut S) -> Result<Option<Vec<u8>>> {
     let mut header = [0u8; 8];
     match stream.read_exact(&mut header) {
         Ok(()) => {}
@@ -123,6 +123,16 @@ pub fn start(tx: mpsc::Sender<(SocketAddr, Inbound)>) -> Result<TransportHandle>
 
 /// 指定端口启动接收服务（同机多实例/探针联测时用非常见端口，端口随 announce 广播告知对端）。
 pub fn start_on(tx: mpsc::Sender<(SocketAddr, Inbound)>, port: u16) -> Result<TransportHandle> {
+    start_with_tls(tx, port, None)
+}
+
+/// 同 [`start_on`]，并带上本机的加密状态：开启后，以 TLS 握手开头的入站连接按加密连接处理，
+/// 其余按明文（旧版本对端走明文，保证互通）。
+pub fn start_with_tls(
+    tx: mpsc::Sender<(SocketAddr, Inbound)>,
+    port: u16,
+    tls: Option<Arc<crate::tls::TlsState>>,
+) -> Result<TransportHandle> {
     let listener = TcpListener::bind(("0.0.0.0", port))?;
     listener.set_nonblocking(true)?;
     let stop = Arc::new(AtomicBool::new(false));
@@ -136,44 +146,28 @@ pub fn start_on(tx: mpsc::Sender<(SocketAddr, Inbound)>, port: u16) -> Result<Tr
                     break;
                 }
                 match listener.accept() {
-                    Ok((mut stream, addr)) => {
+                    Ok((stream, addr)) => {
                         let tx = tx.clone();
+                        let tls = tls.clone();
                         std::thread::spawn(move || {
+                            // 先设读超时（监听套接字是非阻塞的，这一步会让连接变成带超时的阻塞模式），
+                            // 再看第一个字节：否则握手数据可能还没到，会被误判成明文连接
+                            let _ = stream.set_nonblocking(false);
                             let _ = stream.set_read_timeout(Some(Duration::from_secs(10)));
-                            if let Ok(Some(payload)) = read_frame(&mut stream) {
-                                if let Ok(msg) = serde_json::from_slice::<Inbound>(&payload) {
-                                    match msg {
-                                        Inbound::Chat(ref chat) => {
-                                            // 同连接应答 ACK（请求-响应）
-                                            if let Ok(ack) = serde_json::to_vec(&Inbound::Ack {
-                                                msg_id: chat.msg_id.clone(),
-                                            }) {
-                                                let _ = stream.write_all(&encode_frame(&ack));
-                                                let _ = stream.flush();
-                                            }
-                                            let _ = tx.send((addr, msg));
-                                        }
-                                        Inbound::AssetQuery { query_id: ref q, .. } => {
-                                            // 同连接回资产报告（采集在响应线程内完成，查询低频可接受）
-                                            let report =
-                                                crate::assets::collect(q.clone());
-                                            if let Ok(rep) =
-                                                serde_json::to_vec(&Inbound::AssetReport(report))
-                                            {
-                                                let _ =
-                                                    stream.write_all(&encode_frame(&rep));
-                                                let _ = stream.flush();
-                                            }
-                                            // 通知 UI：有人查看了本机资产
-                                            let _ = tx.send((addr, msg));
-                                        }
-                                        other => {
-                                            let _ = tx.send((addr, other));
-                                        }
+                            let tls = tls
+                                .filter(|_| crate::tls::starts_with_tls_hello(&stream))
+                                .and_then(|t| t.server_config());
+                          match tls {
+                                Some(config) => {
+                                    if let Ok(mut s) = crate::tls::accept_server(stream, config) {
+                                        serve_conn(&mut s, addr, &tx);
                                     }
                                 }
+                                None => {
+                                    let mut stream = stream;
+                                    serve_conn(&mut stream, addr, &tx);
+                                }
                             }
-                            let _ = stream.shutdown(std::net::Shutdown::Both);
                         });
                     }
                     Err(ref e)
@@ -195,7 +189,53 @@ pub fn start_on(tx: mpsc::Sender<(SocketAddr, Inbound)>, port: u16) -> Result<Tr
     })
 }
 
+/// 处理一条入站连接：读一帧，按类型应答，并把消息推给 channel。
+fn serve_conn<S: Read + Write>(stream: &mut S, addr: SocketAddr, tx: &mpsc::Sender<(SocketAddr, Inbound)>) {
+    if let Ok(Some(payload)) = read_frame(stream) {
+        if let Ok(msg) = serde_json::from_slice::<Inbound>(&payload) {
+            match msg {
+                Inbound::Chat(ref chat) => {
+                    // 同连接应答 ACK（请求-响应）
+                    if let Ok(ack) = serde_json::to_vec(&Inbound::Ack {
+                        msg_id: chat.msg_id.clone(),
+                    }) {
+                        let _ = stream.write_all(&encode_frame(&ack));
+                        let _ = stream.flush();
+                    }
+                    let _ = tx.send((addr, msg));
+                }
+                Inbound::AssetQuery { query_id: ref q, .. } => {
+                    // 同连接回资产报告（采集在响应线程内完成，查询低频可接受）
+                    let report = crate::assets::collect(q.clone());
+                    if let Ok(rep) = serde_json::to_vec(&Inbound::AssetReport(report)) {
+                        let _ = stream.write_all(&encode_frame(&rep));
+                        let _ = stream.flush();
+                    }
+                    // 通知 UI：有人查看了本机资产
+                    let _ = tx.send((addr, msg));
+                }
+                other => {
+                    let _ = tx.send((addr, other));
+                }
+            }
+        }
+    }
+    let _ = stream.flush();
+}
+
 // ---------- 发送 ----------
+
+/// 连接对端消息服务。对端公布了证书指纹时走加密通道并校验指纹，否则明文。
+fn connect_peer(peer: &PeerInfo, read_timeout: Duration) -> Result<crate::tls::BoxIo> {
+    let addr = SocketAddr::new(peer.addr, peer.tcp_port);
+    let stream = TcpStream::connect_timeout(&addr, Duration::from_secs(3))
+        .map_err(|e| LanError::PeerUnreachable(format!("{addr}: {e}")))?;
+    stream.set_read_timeout(Some(read_timeout))?;
+    match peer.tls.as_deref() {
+        Some(fp) => crate::tls::connect_client(stream, fp),
+        None => Ok(Box::new(stream)),
+    }
+}
 
 /// 发送文本消息并等待回执；未收到回执视为失败（消息不静默丢失）。
 pub fn send_chat(peer: &PeerInfo, text: &str, from: &str, from_name: &str) -> Result<String> {
@@ -206,10 +246,7 @@ pub fn send_chat(peer: &PeerInfo, text: &str, from: &str, from_name: &str) -> Re
         text: text.into(),
         ts: now_ms(),
     };
-    let addr = SocketAddr::new(peer.addr, peer.tcp_port);
-    let mut stream = TcpStream::connect_timeout(&addr, Duration::from_secs(3))
-        .map_err(|e| LanError::PeerUnreachable(format!("{addr}: {e}")))?;
-    stream.set_read_timeout(Some(ACK_TIMEOUT))?;
+    let mut stream = connect_peer(peer, ACK_TIMEOUT)?;
 
     let payload = serde_json::to_vec(&Inbound::Chat(msg.clone()))?;
     stream.write_all(&encode_frame(&payload))?;
@@ -230,13 +267,10 @@ pub fn send_notice(peer: &PeerInfo, text: &str, from: &str, from_name: &str) -> 
         text: text.into(),
         ts: now_ms(),
     };
-    let addr = SocketAddr::new(peer.addr, peer.tcp_port);
-    let mut stream = TcpStream::connect_timeout(&addr, Duration::from_secs(3))
-        .map_err(|e| LanError::PeerUnreachable(format!("{addr}: {e}")))?;
+    let mut stream = connect_peer(peer, ACK_TIMEOUT)?;
     let payload = serde_json::to_vec(&msg)?;
     stream.write_all(&encode_frame(&payload))?;
-    let _ = stream.flush();
-    let _ = stream.shutdown(std::net::Shutdown::Both);
+    stream.flush()?;
     Ok(())
 }
 
@@ -244,10 +278,7 @@ pub fn send_notice(peer: &PeerInfo, text: &str, from: &str, from_name: &str) -> 
 /// 采集需要时间，读超时放宽到 8 秒。
 pub fn query_asset(peer: &PeerInfo, from: &str, from_name: &str) -> Result<crate::assets::AssetReport> {
     let query_id = format!("aq-{}-{}", now_ms(), std::process::id());
-    let addr = SocketAddr::new(peer.addr, peer.tcp_port);
-    let mut stream = TcpStream::connect_timeout(&addr, Duration::from_secs(3))
-        .map_err(|e| LanError::PeerUnreachable(format!("{addr}: {e}")))?;
-    stream.set_read_timeout(Some(Duration::from_secs(8)))?;
+    let mut stream = connect_peer(peer, Duration::from_secs(8))?;
 
     let payload = serde_json::to_vec(&Inbound::AssetQuery {
         query_id: query_id.clone(),
@@ -268,6 +299,59 @@ pub fn query_asset(peer: &PeerInfo, from: &str, from_name: &str) -> Result<crate
 mod tests {
     use super::*;
     use crate::HTTP_PORT;
+
+    /// 加密传输：开启后同一个消息服务同时接受明文连接和加密连接；对端公布了指纹时走加密通道。
+    #[test]
+    fn chat_over_tls_and_plaintext() {
+        let state = Arc::new(crate::tls::TlsState::new());
+        let dir = std::env::temp_dir().join(format!("lanmate-tls-msg-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        state.enable(&dir).unwrap();
+        let port = crate::TCP_PORT + 40;
+        let (tx, rx) = mpsc::channel();
+        let rx = std::sync::Arc::new(std::sync::Mutex::new(rx));
+        let mut h = start_with_tls(tx, port, Some(state.clone())).expect("启动 TCP 服务");
+        std::thread::sleep(Duration::from_millis(200));
+
+        let base = PeerInfo {
+            id: "tls-peer".into(),
+            device: "lo".into(),
+            user: "测试".into(),
+            os: "windows".into(),
+            arch: None,
+            tls: None,
+            version: "0.1.0".into(),
+            addr: "127.0.0.1".parse().unwrap(),
+            tcp_port: port,
+            http_port: crate::HTTP_PORT,
+            status: None,
+            signature: None,
+        };
+
+        // 明文对端（旧版本）
+        let rx_plain = rx.clone();
+        let receiver = std::thread::spawn(move || rx_plain.lock().unwrap().recv_timeout(Duration::from_secs(5)).expect("应收到入站消息"));
+        let id_plain = send_chat(&base, "明文消息", "id-a", "张三").expect("明文发送应成功");
+        let (_addr, inbound) = receiver.join().expect("接收线程 panic");
+        assert!(matches!(inbound, Inbound::Chat(ref c) if c.msg_id == id_plain));
+
+        // 加密对端：指纹正确
+        let mut secure = base.clone();
+        secure.tls = state.fingerprint();
+        let rx_tls = rx.clone();
+        let receiver = std::thread::spawn(move || rx_tls.lock().unwrap().recv_timeout(Duration::from_secs(5)).expect("应收到入站消息"));
+        let id_tls = send_chat(&secure, "加密消息", "id-b", "李四").expect("加密发送应成功");
+        let (_addr, inbound) = receiver.join().expect("接收线程 panic");
+        assert!(matches!(inbound, Inbound::Chat(ref c) if c.msg_id == id_tls));
+
+        // 加密对端：指纹不符，握手失败
+        let mut bogus = base.clone();
+        bogus.tls = Some("0".repeat(64));
+        assert!(send_chat(&bogus, "不应送达", "id-c", "王五").is_err());
+
+        h.stop();
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn frame_roundtrip() {
@@ -300,6 +384,7 @@ mod tests {
             user: "自己".into(),
             os: "windows".into(),
             arch: Some("x86_64".into()),
+            tls: None,
             version: "0.1.0".into(),
             addr: "127.0.0.1".parse().unwrap(),
             tcp_port: TCP_PORT,

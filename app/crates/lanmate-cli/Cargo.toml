@@ -1,0 +1,15 @@
+[package]
+name = "lanmate-cli"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "蓝莓特 LANMate 命令行：向局域网里运行蓝莓特的电脑发送文件、文件夹或文字"
+
+[[bin]]
+name = "lanmate-cli"
+path = "src/main.rs"
+
+[dependencies]
+lanmate-core = { path = "../lanmate-core" }
+clap = { version = "4", features = ["derive"] }
+zip = { workspace = true }

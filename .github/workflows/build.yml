@@ -1,9 +1,9 @@
 name: Build
 
-# 五个平台各出一套安装包：
+# 五个平台各出一套安装包，外加命令行工具 lanmate-cli：
 #   Windows x86_64   → NSIS 安装器 + 免安装 lanmate-app.exe
-#   macOS Intel      → .dmg（蓝莓特LANMate_<版本>_x64.dmg）
-#   macOS Apple 芯片 → .dmg（蓝莓特LANMate_<版本>_aarch64.dmg）
+#   macOS Intel      → .dmg（LANMate_<版本>_x64.dmg）
+#   macOS Apple 芯片 → .dmg（LANMate_<版本>_aarch64.dmg）
 #   Linux x86_64     → .deb + .AppImage
 #   Linux arm64      → .deb + .AppImage
 # 推送 v* 标签时，产物会挂到对应的 GitHub Release；其余情况只作为工作流产物保留 14 天。
@@ -105,7 +105,13 @@ jobs:
           if [ -n "$EXTRA_CONFIG" ]; then args+=(--config "$EXTRA_CONFIG"); fi
           tauri build "${args[@]}"
 
-      # 汇总产物到 dist/：包管理器安装包 + 免安装可执行文件 + 校验值
+      # 命令行工具（在脚本、服务器上向局域网里的电脑发送文件或文字）
+      - name: Build CLI
+        working-directory: app
+        shell: bash
+        run: cargo build --release -p lanmate-cli --target ${{ matrix.target }}
+
+      # 汇总产物到 dist/：包管理器安装包 + 免安装可执行文件 + 命令行工具 + 校验值
       - name: Collect artifacts
         shell: bash
         env:
@@ -123,6 +129,10 @@ jobs:
           if [ "${{ runner.os }}" = "Windows" ]; then
             cp "$out/lanmate-app.exe" dist/lanmate-app.exe
           fi
+          # 五个平台的命令行工具都叫 lanmate-cli，加平台后缀以免在 Release 里同名
+          cli="$out/lanmate-cli"
+          if [ "${{ runner.os }}" = "Windows" ]; then cli="$cli.exe"; fi
+          cp "$cli" "dist/lanmate-cli-${{ matrix.name }}${cli##*lanmate-cli}"
           # 用 Python 计算校验值：Windows 上的 openssl 打不开含中文的文件名（蓝莓特LANMate_…）
           python - <<'EOF'
           import hashlib, os

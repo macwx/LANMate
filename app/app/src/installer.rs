@@ -68,7 +68,7 @@ pub fn app_bundle_dir(exe: &Path) -> Option<PathBuf> {
         .map(|_| bundle.to_path_buf())
 }
 
-/// LaunchAgent 配置：登录后拉起 exe。
+/// LaunchAgent 配置：登录后静默拉起 exe（带 `--hidden`，不弹窗口）。
 #[cfg(any(target_os = "macos", test))]
 pub fn launch_agent_plist(label: &str, exe: &Path) -> String {
     format!(
@@ -77,7 +77,7 @@ pub fn launch_agent_plist(label: &str, exe: &Path) -> String {
          <plist version=\"1.0\">\n\
          <dict>\n\
          \t<key>Label</key>\n\t<string>{}</string>\n\
-         \t<key>ProgramArguments</key>\n\t<array>\n\t\t<string>{}</string>\n\t</array>\n\
+         \t<key>ProgramArguments</key>\n\t<array>\n\t\t<string>{}</string>\n\t\t<string>--hidden</string>\n\t</array>\n\
          \t<key>RunAtLoad</key>\n\t<true/>\n\
          </dict>\n\
          </plist>\n",
@@ -258,8 +258,12 @@ mod imp {
         let key = run_key()?;
         if enable {
             let exe = effective_exe();
-            key.set_value(AUTOSTART_VALUE, &exe.to_string_lossy().to_string())
-                .map_err(|e| format!("写入自启失败：{e}"))
+            // 开机自启不弹窗口，驻留托盘
+            key.set_value(
+                AUTOSTART_VALUE,
+                &format!("\"{}\" --hidden", exe.to_string_lossy()),
+            )
+            .map_err(|e| format!("写入自启失败：{e}"))
         } else {
             match key.delete_value(AUTOSTART_VALUE) {
                 Ok(()) => Ok(()),
@@ -592,6 +596,7 @@ mod tests {
         assert!(plist.contains("<key>Label</key>\n\t<string>com.lanmate.app</string>"));
         assert!(plist.contains("<string>/Applications/A&amp;B.app/Contents/MacOS/lanmate-app</string>"), "路径中的 & 需转义");
         assert!(plist.contains("<key>RunAtLoad</key>\n\t<true/>"));
+        assert!(plist.contains("<string>--hidden</string>"), "开机自启应静默启动");
     }
 
     #[test]

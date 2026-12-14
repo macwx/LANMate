@@ -26,7 +26,7 @@ fn main() {
     std::thread::sleep(Duration::from_millis(200));
 
     let addr: SocketAddr = "127.0.0.1:43999".parse().unwrap();
-    match files::fetch_list(addr) {
+    match files::fetch_list(addr, None) {
         Ok(list) => println!("FETCH_LIST OK: {list:?}"),
         Err(e) => println!("FETCH_LIST ERR: {e:?}"),
     }

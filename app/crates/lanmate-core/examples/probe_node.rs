@@ -72,10 +72,7 @@ fn main() {
     let station = files::start_station(
         PROBE_HTTP_PORT,
         offers.clone(),
-        Some(files::StationIdentity {
-            self_peer: probe_shared,
-            peers: disc.peers.clone(),
-        }),
+        Some(files::StationIdentity::new(probe_shared, disc.peers.clone())),
     )
     .expect("probe 文件站启动失败");
     log(&format!("[0] probe 文件站已启动（端口 {PROBE_HTTP_PORT}），共享 {shared} 个文件"));
@@ -122,7 +119,7 @@ fn main() {
 
     // 4. 文件站：读 app 的 /list
     let addr = std::net::SocketAddr::new(app.addr, app.http_port);
-    match files::fetch_list(addr) {
+    match files::fetch_list(addr, None) {
         Ok(list) => {
             if list.is_empty() {
                 println!("[4] 文件站 /list 可访问，当前共享 0 个文件（HTTP 服务正常）✓");
@@ -187,6 +184,7 @@ fn main() {
                             &recv_dir,
                             &|_rec, _tot| {},
                             Some(&no_cancel),
+                            None,
                         ) {
                             Ok(path) => log(&format!(
                                 "[upd] 更新包下载完成：{} → {} ✓",
@@ -216,6 +214,7 @@ fn main() {
                                     }
                                 },
                                 Some(&no_cancel),
+                                None,
                             ) {
                                 Ok(path) => log(&format!(
                                     "[pull] 自动接收完成：{} → {} ✓",

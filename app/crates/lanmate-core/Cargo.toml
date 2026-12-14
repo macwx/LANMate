@@ -19,3 +19,15 @@ dirs = { workspace = true }
 # macOS / Linux：地址反解主机名直接调用 libc 的 getnameinfo（Windows 用系统自带的 nbtstat）
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
+
+# 加密传输：自签名证书（rcgen）+ TLS（rustls，ring 提供算法实现）
+[dependencies.rustls]
+version = "0.23"
+default-features = false
+features = ["ring", "std", "tls12"]
+
+[dependencies.rcgen]
+version = "0.13"
+
+[dependencies.rustls-pki-types]
+version = "1"

@@ -73,6 +73,20 @@ pub fn save_config_key(key: &str, value: serde_json::Value) -> std::io::Result<(
     std::fs::write(config_path(), serde_json::to_string_pretty(&cfg).unwrap())
 }
 
+/// 读取一个布尔配置项（不存在或不是布尔值时为 false）。
+pub fn bool_setting(key: &str) -> bool {
+    load_config()
+        .get(key)
+        .and_then(|v| v.as_bool())
+        .unwrap_or(false)
+}
+
+/// 「不接收文件」开关（config.json 的 `block_incoming`，默认关闭）。
+/// 打开后，对方批量分发的文件和浏览器上传都不接收。
+pub fn incoming_blocked() -> bool {
+    bool_setting("block_incoming")
+}
+
 fn config_path() -> PathBuf {
     app_config_dir().join("config.json")
 }

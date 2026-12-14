@@ -51,6 +51,11 @@ Typical scenarios:
 | 🖼️ Image Messages | Paste screenshots with Ctrl+V (attached to the input box first, sent with your message); the recipient sees the image inline with click-to-zoom |
 | 📢 Batch Dispatch | Pick files, check multiple machines, push to all — recipients auto-accept; offline machines are queued and can be retried. Recipients can switch to "ask first" in Settings; trusted devices still auto-accept |
 | ⏯️ Transfer Manager | Live speed/ETA display; pause, resume (from breakpoint), and cancel supported |
+| 🌐 Browser Transfer | Phones, tablets and other computers need no app: open this computer's address in a browser to download shared files or upload files into its receive folder |
+| 🔐 Encrypted Transfer | Optional: devices verify each other by certificate fingerprint and exchange files and messages over an encrypted channel; older versions and browsers still connect in plain mode |
+| 🖥️ Command Line | `lanmate-cli` sends files, folders or a text message to a computer on the LAN from a terminal, script or headless server |
+| 🚫 Block Incoming Files | Refuse files sent by others and browser uploads with one switch; the sender is told, chat and manual downloads keep working |
+| 💼 Portable & Silent Start | Drop a `lanmate.portable` file next to the program to keep all data in the program folder; launch at startup no longer opens a window, and the app can start hidden in the tray |
 
 ### Office Collaboration
 
@@ -132,9 +137,9 @@ Installers are built by GitHub Actions; pick the one for your OS on the [Release
 
 | OS | Download | How to use |
 |---|---|---|
-| Windows 10+ | `lanmate-app.exe` (portable) or `蓝莓特LANMate_<version>_x64-setup.exe` | Copy the portable exe anywhere and double-click; or create shortcuts via Settings → Install |
-| macOS 10.15+ | Apple silicon: `蓝莓特LANMate_<version>_aarch64.dmg`; Intel: `蓝莓特LANMate_<version>_x64.dmg` | Open the dmg and drag the app to Applications |
-| Linux x86_64 / arm64 | `LANMate_<version>_amd64.deb`, `LANMate_<version>_aarch64.deb`, or the matching `.AppImage` | `sudo apt install ./LANMate_<version>_xxx.deb`; make the AppImage executable and run it |
+| Windows 10+ | `lanmate-app.exe` (portable) or `LANMate_<version>_x64-setup.exe` | Copy the portable exe anywhere and double-click; or create shortcuts via Settings → Install |
+| macOS 10.15+ | Apple silicon: `LANMate_<version>_aarch64.dmg`; Intel: `LANMate_<version>_x64.dmg` | Open the dmg and drag the app to Applications |
+| Linux x86_64 / arm64 | `LANMate_<version>_amd64.deb`, `LANMate_<version>_arm64.deb`, or the matching `.AppImage` | `sudo apt install ./LANMate_<version>_xxx.deb`; make the AppImage executable and run it |
 
 Machines on different systems can message each other and exchange files directly. Two system prompts must be allowed on first run, otherwise peers cannot be discovered:
 
@@ -161,12 +166,14 @@ cargo run
 # Release build (target/release/lanmate-app, or lanmate-app.exe on Windows; single-file, directly runnable)
 cargo build --release
 
-# Run core library tests (38 tests, incl. discovery/messaging/file-transfer/fallback-registration e2e and network tools)
+# Run core library tests (43 tests, incl. discovery/messaging/file transfer/fallback registration/browser upload/encrypted transfer e2e and network tools)
 cargo test -p lanmate-core
 
 # Build installers (.dmg / .deb / .AppImage / NSIS) with the same configuration GitHub Actions uses
 npm install -g @tauri-apps/cli@^2
 cd app && tauri build
+# Command line tool lanmate-cli (optional)
+cargo build --release -p lanmate-cli
 ```
 
 Linux package names must be ASCII; add `--config '{"productName":"LANMate"}'` when bundling for Linux locally.
@@ -188,9 +195,23 @@ Linux package names must be ASCII; add `--config '{"productName":"LANMate"}'` wh
 - **Wake a lab machine remotely**: Toolbox → Wake-on-LAN → enter the target MAC (WoL must be enabled in BIOS; look the MAC up in ARP Neighbors first)
 - **Watch the gateway's stability**: Toolbox → Ping Monitor → enter the gateway IP and start; loss and latency curves update live
 
+## Command Line Tool
+
+`lanmate-cli` sends files or a text message to a computer on the LAN running LANMate, from a terminal, a script or a headless server. On the recipient it behaves like "Batch Dispatch": files are accepted automatically by default.
+
+```bash
+lanmate-cli devices                              # list online devices
+lanmate-cli send --to "Alice" report.pdf ./photos   # send files; folders are zipped
+lanmate-cli send --to 192.168.1.20 a.txt         # an IP address works when the alias is unknown
+lanmate-cli text --to "Alice" "Meeting at 8"     # send a text message to the recipient's chat
+```
+
+On Linux and macOS, make the downloaded CLI executable first: `chmod +x lanmate-cli-*`.
+
+## Test Suite
 ## Test Suite
 
-- **Core unit tests** (38): discovery/messaging/file-station/fallback-registration e2e, protocol codecs, subnet scanning, ping decoding, MAC parsing, magic packet, ARP parsing & OUI lookup, etc.
+- **Core unit tests** (43): discovery/messaging/file-station/fallback-registration/browser-upload/encrypted-transfer e2e, protocol codecs, subnet scanning, ping decoding, MAC parsing, magic packet, ARP parsing & OUI lookup, etc.
 - **App unit tests** (3): shortcut (.lnk) creation, registry write/read/delete, install-state shape
 - **UI static checks** (69): dead references, empty-collection guards, feature wiring, version consistency
 - **Headless E2E** (61 total: v0.7 install: 9 + v0.6: 12 + v0.5: 10 + v0.4: 9 + regression: 21): works on locked screens; an injected executor drives the exact same product functions a user would click, with milestone-trace assertions covering dual-machine discovery, messaging, drag-drop send, file station download, batch dispatch, notices, mass image send, export, subnet scan, notes, WoL, ARP, ping_once and install/autostart end-to-end
@@ -210,7 +231,8 @@ Linux package names must be ASCII; add `--config '{"productName":"LANMate"}'` wh
 - [ ] Direct screenshot sending, dark theme, i18n
 - [x] NSIS installer, plus macOS .dmg and Linux .deb / .AppImage (built automatically on five targets by GitHub Actions)
 - [x] macOS (Intel / Apple silicon) and Linux (x86_64 / arm64) support
-- [ ] Encrypted transfer, macOS notarized signing (planned for v2.0)
+- [x] v0.10 Browser transfer, command line tool, optional encrypted transfer, block incoming files, portable mode and silent start
+- [ ] macOS notarized signing, mobile apps (Android / iOS), dark theme and i18n (later)
 
 ## Author
 

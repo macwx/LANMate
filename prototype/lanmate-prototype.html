@@ -613,8 +613,11 @@ svg.ic-s{width:16px;height:16px}
         <div class="page-head">
           <h2>文件站</h2>
           <div class="head-actions">
-            <button class="btn btn-primary" onclick="showToast('已复制 http://192.168.1.23:8899 到剪贴板')">复制我的地址</button>
+            <button class="btn btn-primary" onclick="copyStationUrl()">复制我的地址</button>
           </div>
+        </div>
+        <div id="browserHint" style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:0 0 12px;padding:8px 12px;background:var(--brand-100,#fff3e8);border:1px solid var(--brand-500,#f3c9a6);border-radius:10px;font-size:13px">
+          <span>手机或其它设备在同一局域网内，用浏览器打开 <b class="mono" id="browserUrl">—</b>，即可下载下面的共享文件，或把文件上传到本机的接收目录。</span>
         </div>
         <div class="tabbar" id="fsTabs">
           <button class="active" data-ftab="mine">我的共享</button>
@@ -823,12 +826,22 @@ svg.ic-s{width:16px;height:16px}
               <div class="s-ctrl"><button class="switch on" id="setAutoRecv" onclick="showToast('原型演示：切换自动接收')"></button></div>
             </div>
             <div class="set-row">
+              <div class="s-ico"><svg class="ic ic-s"><use href="#ic-x"/></svg></div>
+              <div class="s-main"><div class="s-name">不接收文件</div><div class="s-desc">拒收对方批量分发的文件和浏览器上传，对方会收到提示；聊天和手动下载不受影响</div></div>
+              <div class="s-ctrl"><button class="switch" id="setBlockIncoming" data-bool="block_incoming" onclick="showToast('原型演示：切换不接收文件')"></button></div>
+            </div>
+            <div class="set-row">
               <div class="s-ico"><svg class="ic ic-s"><use href="#ic-shield"/></svg></div>
               <div class="s-main"><div class="s-name">信任的设备</div><div class="s-desc">这些设备发来的文件无需确认，直接接收</div><div id="trustedPeers" style="display:flex;flex-wrap:wrap;gap:6px;margin-top:6px"></div></div>
             </div>
           </div>
           <div class="set-group" id="set-transfer">
-            <h4>传输</h4>
+<div class="set-row">
+              <div class="s-ico"><svg class="ic ic-s"><use href="#ic-shield"/></svg></div>
+              <div class="s-main"><div class="s-name">加密传输</div><div class="s-desc">与同样开启了加密的蓝莓特之间，文件和消息走加密通道；旧版本设备和浏览器访问仍用普通连接</div><div class="mono" id="tlsFp" style="font-size:11px;margin-top:4px;color:var(--text-tertiary)"></div></div>
+              <div class="s-ctrl"><button class="switch" id="setTls" onclick="showToast('原型演示：切换加密传输')"></button></div>
+            </div>
+                        <h4>传输</h4>
             <div class="set-row">
               <div class="s-ico"><svg class="ic ic-s"><use href="#ic-folder"/></svg></div>
               <div class="s-main"><div class="s-name">默认保存目录</div><div class="s-desc">接收文件保存位置</div></div>
@@ -879,6 +892,11 @@ svg.ic-s{width:16px;height:16px}
               <div class="s-ico"><svg class="ic ic-s"><use href="#ic-monitor"/></svg></div>
               <div class="s-main"><div class="s-name">开机自动启动</div><div class="s-desc">登录系统后自动在后台运行（建议安装后开启）</div></div>
               <div class="s-ctrl"><button class="switch" id="setAutostart" onclick="showToast('原型演示：切换开机自启')"></button></div>
+            </div>
+            <div class="set-row">
+              <div class="s-ico"><svg class="ic ic-s"><use href="#ic-monitor"/></svg></div>
+              <div class="s-main"><div class="s-name">启动时不显示窗口</div><div class="s-desc">启动后直接驻留托盘，点击托盘图标或按 Alt+Z 呼出主窗口</div></div>
+              <div class="s-ctrl"><button class="switch" id="setStartHidden" data-bool="start_hidden" onclick="showToast('原型演示：切换启动时不显示窗口')"></button></div>
             </div>
             <div class="set-row">
               <div class="s-ico"><svg class="ic ic-s"><use href="#ic-x"/></svg></div>
@@ -2034,7 +2052,7 @@ function renderFileStation(){
     mine.style.display="";others.style.display="none";
     mine.innerHTML=`
       <div class="addr-card">
-        <div style="flex:1"><div class="addr">http://192.168.1.23:8899</div>
+        <div style="flex:1"><div class="addr" id="myStationAddr">http://127.0.0.1:43112</div>
         <div class="addr-sub">同网段任何人可在浏览器打开 · FTP 已关闭</div></div>
         <button class="btn btn-secondary btn-sm" onclick="showToast('已复制到剪贴板')">复制</button>
       </div>

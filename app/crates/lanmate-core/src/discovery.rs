@@ -99,6 +99,7 @@ pub fn self_info(user: Option<String>) -> PeerInfo {
         user: user.unwrap_or_else(display_user),
         os: os_id().into(),
         arch: Some(arch_id().into()),
+        tls: None,
         version: env!("CARGO_PKG_VERSION").into(),
         addr: "0.0.0.0".parse().unwrap(),
         tcp_port: crate::TCP_PORT,
@@ -269,6 +270,36 @@ pub fn scan_register(hosts: &[Ipv4Addr], self_peer: &PeerInfo, peers: &PeerTable
     found.into_inner().unwrap()
 }
 
+/// 被动监听 `duration` 这么久，返回期间听到广播的在线设备（不发送任何数据包）。
+/// 供命令行等一次性场景使用。端口被占用或系统不允许复用端口时返回空表。
+pub fn listen(duration: Duration) -> Vec<PeerInfo> {
+    use socket2::{Domain, Protocol, Socket, Type};
+    let table = PeerTable::new();
+    let Ok(sock2) = Socket::new(Domain::IPV4, Type::DGRAM, Some(Protocol::UDP)) else {
+        return Vec::new();
+    };
+    let _ = sock2.set_reuse_address(true);
+    let _ = sock2.set_read_timeout(Some(Duration::from_millis(300)));
+    if sock2
+        .bind(&SocketAddr::from(([0, 0, 0, 0], DISCOVERY_PORT)).into())
+        .is_err()
+    {
+        return Vec::new();
+    }
+    let sock = UdpSocket::from(sock2);
+    let deadline = Instant::now() + duration;
+    let mut buf = [0u8; 2048];
+    while Instant::now() < deadline {
+        if let Ok((n, src)) = sock.recv_from(&mut buf) {
+            if let Some(mut p) = decode_packet(&buf[..n]) {
+                p.addr = src.ip();
+                table.upsert(p);
+            }
+        }
+    }
+    table.snapshot()
+}
+
 /// HTTP 兜底发现线程，节奏见模块文档。
 fn spawn_fallback(
     stop: Arc<AtomicBool>,
@@ -424,14 +455,15 @@ mod tests {
         let mut other = self_info(Some("对端".into()));
         other.id = format!("{}-other", other.id);
         let other_peers = Arc::new(PeerTable::new());
-        let port = crate::HTTP_PORT + 22;
+        // 与其它测试用的端口错开（files.rs 的测试占用 HTTP_PORT+20..+24）
+        let port = crate::HTTP_PORT + 40;
         let mut station = crate::files::start_station(
             port,
             crate::files::new_table(),
-            Some(crate::files::StationIdentity {
-                self_peer: Arc::new(Mutex::new(other.clone())),
-                peers: other_peers.clone(),
-            }),
+            Some(crate::files::StationIdentity::new(
+                Arc::new(Mutex::new(other.clone())),
+                other_peers.clone(),
+            )),
         )
         .expect("起站");
         std::thread::sleep(Duration::from_millis(200));

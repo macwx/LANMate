@@ -23,6 +23,10 @@ pub struct PeerInfo {
     /// CPU 架构："x86_64" / "aarch64"；旧版本广播无此字段 → None
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub arch: Option<String>,
+    /// 开启了加密传输时为本机证书的 SHA-256 指纹；对端据此走加密通道并校验。
+    /// 未开启或旧版本 → None（对端按明文连接）
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tls: Option<String>,
     /// 应用版本
     pub version: String,
     /// 对端主 IP（以发现包来源地址为准）
@@ -113,6 +117,7 @@ mod tests {
             user: "张三".into(),
             os: "windows".into(),
             arch: Some("x86_64".into()),
+            tls: None,
             version: "0.1.0".into(),
             addr: IpAddr::V4(Ipv4Addr::new(192, 168, 1, 10)),
             tcp_port: crate::TCP_PORT,
