@@ -126,14 +126,15 @@ jobs:
           lines = []
           for f in sorted(os.listdir('dist')):
               p = os.path.join('dist', f)
-              if not os.path.isfile(p) or f == 'SHA256SUMS.txt':
+              if not os.path.isfile(p) or f.startswith('SHA256SUMS'):
                   continue
               h = hashlib.sha256()
               with open(p, 'rb') as fh:
                   for chunk in iter(lambda: fh.read(1 << 20), b''):
                       h.update(chunk)
               lines.append(f"{h.hexdigest()} *{f}")
-          with open(os.path.join('dist', 'SHA256SUMS.txt'), 'w', encoding='utf-8', newline='\n') as out:
+          # 每个平台一份校验文件：五个作业往同一个 Release 上传，同名文件会互相覆盖
+          with open(os.path.join('dist', 'SHA256SUMS-${{ matrix.name }}.txt'), 'w', encoding='utf-8', newline='\n') as out:
               out.write("\n".join(lines) + "\n")
           print("\n".join(lines))
           EOF
