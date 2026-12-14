@@ -92,16 +92,17 @@ jobs:
       - name: Install Tauri CLI
         run: npm install -g @tauri-apps/cli@^2
 
-      # TAURI_CONFIG：Tauri CLI 在构建时并入 tauri.conf.json 的配置片段
+      # 需要覆盖配置的平台（Linux 用英文产品名）通过 --config 传入；
+      # 不能直接设 TAURI_CONFIG 环境变量——它为空字符串时 Tauri 会按 JSON 解析而报错
       - name: Build bundles
         working-directory: app/app
         shell: bash
         env:
-          TAURI_CONFIG: ${{ matrix.config }}
+          EXTRA_CONFIG: ${{ matrix.config }}
         run: |
           set -euo pipefail
           args=(--target "${{ matrix.target }}" --bundles "${{ matrix.bundles }}")
-          if [ -n "$TAURI_CONFIG" ]; then args+=(--config "$TAURI_CONFIG"); fi
+          if [ -n "$EXTRA_CONFIG" ]; then args+=(--config "$EXTRA_CONFIG"); fi
           tauri build "${args[@]}"
 
       # 汇总产物到 dist/：包管理器安装包 + 免安装可执行文件 + 校验值
