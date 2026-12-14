@@ -12,7 +12,6 @@ use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 
-use crate::config::TCP_PORT;
 use crate::error::{LanError, Result};
 use crate::peer::PeerInfo;
 
@@ -118,7 +117,7 @@ impl Drop for TransportHandle {
 
 /// 启动消息接收服务（监听 43111）：收到 Chat 自动回 Ack，并把入站消息推给 channel。
 pub fn start(tx: mpsc::Sender<(SocketAddr, Inbound)>) -> Result<TransportHandle> {
-    start_on(tx, TCP_PORT)
+    start_on(tx, crate::tcp_port())
 }
 
 /// 指定端口启动接收服务（同机多实例/探针联测时用非常见端口，端口随 announce 广播告知对端）。
@@ -298,6 +297,7 @@ pub fn query_asset(peer: &PeerInfo, from: &str, from_name: &str) -> Result<crate
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::config::TCP_PORT;
     use crate::HTTP_PORT;
 
     /// 加密传输：开启后同一个消息服务同时接受明文连接和加密连接；对端公布了指纹时走加密通道。

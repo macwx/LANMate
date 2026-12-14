@@ -2,7 +2,7 @@
 # chat export / mass image send / folder drag-drop (auto zip).
 # One phase (injected executor) + one restart round for persistence of identity config.
 $ErrorActionPreference = "Continue"
-$ROOT  = "C:\Users\46712\WorkBuddy\lanMate"
+$ROOT  = if($env:LANMATE_ROOT){ $env:LANMATE_ROOT } else { "C:\Users\46712\WorkBuddy\lanMate" }
 $EXE   = "$ROOT\app\target\release\lanmate-app.exe"
 $PROBE = "$ROOT\app\target\release\examples\probe_node.exe"
 $LOG   = "$ROOT\tools\probe.log"

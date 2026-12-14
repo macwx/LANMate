@@ -28,6 +28,7 @@ use lanmate_core::{
 };
 
 mod installer;
+mod power;
 mod screenshot;
 use installer::InstallState;
 
@@ -711,7 +712,8 @@ async fn send_chat(
     })
     .await;
     let out = res.map_err(|e| format!("内部错误：{e}"))?;
-    if out.ok {
+    // 控制消息（CTL|…）是互动功能的信令，不属于聊天内容，不进聊天记录
+    if out.ok && !text2.starts_with("CTL|") {
         store.insert(&peer_id, "me", &text2);
     }
     Ok(out)
@@ -1566,6 +1568,12 @@ fn friendly_body(text: &str) -> String {
     if text.starts_with("IMG|") {
         return if en { "sent an image" } else { "发来了一张图片" }.into();
     }
+    if text == "NUDGE|" {
+        return if en { "nudged you" } else { "向你发送了一个抖动" }.into();
+    }
+    if text.starts_with("VOICE|") {
+        return if en { "sent a voice message — open the chat to play it" } else { "发来一段语音，点击聊天播放" }.into();
+    }
     let t = text.trim();
     if t.chars().count() > 80 {
         format!("{}…", t.chars().take(80).collect::<String>())
@@ -1573,6 +1581,24 @@ fn friendly_body(text: &str) -> String {
         t.to_string()
     }
 }
+
+#[cfg(test)]
+mod friendly_body_tests {
+    use super::friendly_body;
+
+    #[test]
+    fn protocol_strings_become_readable_notice() {
+        assert!(matches!(friendly_body("NUDGE|").as_str(), "向你发送了一个抖动" | "nudged you"));
+        let voice = friendly_body("VOICE|f-1|语音_19_30_00.webm|20480|3200");
+        assert!(voice.contains("语音") || voice.contains("voice message"));
+        let image = friendly_body("IMG|f-1|a.png|10");
+        assert!(image.contains("图片") || image.contains("image"));
+        assert_eq!(friendly_body("  你好  "), "你好");
+    }
+}
+
+/// 抖一抖的冷却时间：同一发送方在此期间的重复抖动直接丢弃，不进聊天也不提醒。
+const NUDGE_COOLDOWN: std::time::Duration = std::time::Duration::from_secs(5);
 
 /// 未聚焦/隐藏时闪任务栏图标（FlashWindowEx）。
 #[cfg(windows)]
@@ -1685,6 +1711,12 @@ fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_notification::init())
+        // 「按住说话」需要麦克风：页面只在本机用户按下按钮时才会申请，这里直接放行，
+        // 不依赖各平台表现不一致的权限弹窗（Windows 的浏览器弹窗、Linux 的桌面门户）
+        .on_permission_request(|_, kind| match kind {
+            tauri::webview::PermissionKind::Microphone => tauri::webview::PermissionResponse::Allow,
+            _ => tauri::webview::PermissionResponse::Default,
+        })
         .plugin(
             tauri_plugin_global_shortcut::Builder::new()
                 .with_handler(|app, _shortcut, event| {
@@ -1713,8 +1745,8 @@ fn main() {
             bool_setting_set,
             tls_info,
             tls_set,
-            lang_get,
-            lang_set,
+            lang_get,
+            lang_set,
             theme_get,
             theme_set,
             screenshot::screen_capture,
@@ -1739,8 +1771,8 @@ fn main() {
             scan_subnet,
             net_ping,
             net_tracert,
-            net_port_check,
-            net_smb_shares,
+            net_port_check,
+            net_smb_shares,
             net_traffic,
             wol_send,
             arp_table,
@@ -1759,7 +1791,9 @@ fn main() {
             apply_self_update,
             get_update_url,
             set_update_url,
-            open_url
+            open_url,
+            power::lock_screen,
+            power::power_off
         ])
         // 演示模式：--demo [--page=xxx] 启动参数 → 页面加载后注入（README 截图用）
         // E2E：--e2e-autodispatch=path1|path2 → 注入自动分发任务（无需对话框，供自动化测试）
@@ -1793,6 +1827,11 @@ fn main() {
             }
             if args.iter().any(|a| a == "--e2e-steps") {
                 let _ = webview.eval("window.__E2E_STEPS__=true");
+            }
+            // 互动功能联测（抖一抖 / 语音 / 聊天室 / 投票 / 收取文件 / 找电脑 / 锁屏请求）：锁屏时鼠标点不了窗口，
+            // 由页面直接调用与点击相同的产品函数（实现在 extras.js）
+            if args.iter().any(|a| a == "--e2e-interactive") {
+                let _ = webview.eval("window.__E2E_INTERACTIVE__=true");
             }
             if args.iter().any(|a| a == "--self-updated") {
                 let _ = webview.eval("window.__SELF_UPDATED__=true");
@@ -1836,10 +1875,10 @@ fn main() {
                     .map_err(|e| format!("打开聊天历史库失败: {e}"))?,
             );
 
-            // 0.1 全局热键 Alt+Z 呼出主窗口
-            app.global_shortcut()
-                .register("Alt+Z")
-                .map_err(|e| format!("注册全局热键 Alt+Z 失败: {e}"))?;
+            // 0.1 全局热键 Alt+Z 呼出主窗口（被别的程序占用时不影响启动，只是这个快捷键用不了）
+            if let Err(e) = app.global_shortcut().register("Alt+Z") {
+                eprintln!("注册全局热键 Alt+Z 失败（可能已被其它程序占用）: {e}");
+            }
 
             // 0.2 托盘图标（左键显示，右键菜单）
             let en = lang_get() == "en";
@@ -1895,7 +1934,7 @@ fn main() {
                 }
                 self_peer.lock().unwrap().tls = tls.fingerprint();
             }
-            let transport = transport::start_with_tls(tx, lanmate_core::TCP_PORT, Some(tls.clone()))
+            let transport = transport::start_with_tls(tx, lanmate_core::tcp_port(), Some(tls.clone()))
                 .map_err(|e| format!("启动消息服务失败（端口 43111 占用）: {e}"))?;
 
             let handle = app.handle().clone();
@@ -1903,6 +1942,7 @@ fn main() {
             std::thread::Builder::new()
                 .name("lanmate-inbox-pump".into())
                 .spawn(move || {
+                    let mut nudge_at: HashMap<String, std::time::Instant> = HashMap::new();
                     for (_addr, inbound) in rx {
                         match inbound {
                             Inbound::Chat(chat) => {
@@ -1921,6 +1961,34 @@ fn main() {
                                 if chat.text.starts_with("DEPLOY-RESULT|") {
                                     let _ = handle.emit("deploy-result", &chat);
                                     continue;
+                                }
+                                // 控制消息（CTL|…）：找电脑、公共聊天室、投票、收取文件、剪贴板接力、
+                                // 远程锁屏关机等互动功能的信令。不进聊天记录，单独转发给前端；
+                                // 送达回执仍由消息服务在同一条连接上自动应答。
+                                if let Some(ctl) = chat.text.strip_prefix("CTL|") {
+                                    // 「找电脑」：窗口藏在托盘里也要亮出来，否则对方看不到屏幕提示
+                                    if ctl == "RING" {
+                                        show_main(&handle);
+                                    }
+                                    let _ = handle.emit(
+                                        "ctl-inbound",
+                                        &serde_json::json!({
+                                            "from": chat.from,
+                                            "from_name": chat.from_name,
+                                            "text": ctl,
+                                        }),
+                                    );
+                                    continue;
+                                }
+                                if chat.text == "NUDGE|" {
+                                    let now = std::time::Instant::now();
+                                    let spammed = nudge_at
+                                        .get(&chat.from)
+                                        .is_some_and(|t| now.duration_since(*t) < NUDGE_COOLDOWN);
+                                    nudge_at.insert(chat.from.clone(), now);
+                                    if spammed {
+                                        continue;
+                                    }
                                 }
                                 pump_store.insert(&chat.from, "peer", &chat.text);
                                 let _ = handle.emit("chat-inbound", &chat);
@@ -1986,7 +2054,7 @@ fn main() {
                     );
                 }));
             }
-            let station = files::start_station(lanmate_core::HTTP_PORT, offers.clone(), Some(identity))
+            let station = files::start_station(lanmate_core::http_port(), offers.clone(), Some(identity))
                 .map_err(|e| format!("启动文件站失败（端口 43112 占用）: {e}"))?;
 
             // 恢复共享表：shares.json + 粘贴图片目录重建（重启后历史图片仍可预览）

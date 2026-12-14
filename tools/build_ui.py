@@ -112,6 +112,13 @@ html = html.replace(
                 <span style="flex:1"></span>
                 <button class="btn btn-primary btn-sm" onclick="sendChatMessage()">发送</button>''')
 
+# 8b. 聊天工具栏：抖一抖 + 按住说话（语音消息）；逻辑在 bridge.js
+html = html.replace(
+    '''<button class="emoji-btn" onclick="showToast('原型演示：按住说话，松开后发送语音')">🎙 语音</button>
+                <button class="emoji-btn" onclick="showToast('原型演示：抖一抖')">👋 抖一抖</button>''',
+    '''<button class="emoji-btn" id="voiceBtn" title="按住说话，松开后发送；按 Esc 取消（最长 60 秒）">🎙 按住说话</button>
+                <button class="emoji-btn" id="nudgeBtn" onclick="sendNudge()" title="抖一抖：对方的窗口会抖动并响铃">👋 抖一抖</button>''')
+
 # 9. 机器详情卡片精简
 html = html.replace('${m.online?"在线 · 5 分钟前活跃":"离线"}', '${m.online?"在线":"离线"}')
 html = html.replace(
@@ -290,6 +297,24 @@ html = html.replace("</style>", """
 .chat-input{position:relative}
 .img-msg{max-width:280px;max-height:220px;border-radius:10px;display:block;cursor:zoom-in}
 .img-fallback{font-size:12px;color:var(--text-tertiary);padding:4px 2px}
+/* 抖一抖 + 语音消息 */
+html{background:var(--bg-panel)}
+.chat-tools{flex-wrap:wrap}
+@keyframes lanNudge{0%,100%{transform:translateX(0)}10%,50%,90%{transform:translateX(-9px)}30%,70%{transform:translateX(9px)}}
+body.nudge-shake{animation:lanNudge .7s ease-in-out}
+#voiceBtn{user-select:none;-webkit-user-select:none;touch-action:none;white-space:nowrap}
+#voiceBtn.rec{background:#FDECEC;color:#C62A2A}
+.voice-msg{display:flex;align-items:center;gap:10px;min-width:170px}
+.voice-play{width:30px;height:30px;border-radius:50%;border:none;background:var(--brand-500);color:#fff;font-size:12px;cursor:pointer;flex-shrink:0;display:flex;align-items:center;justify-content:center}
+.voice-play:hover{background:var(--brand-600)}
+.voice-wave{flex:1;height:18px;background:repeating-linear-gradient(90deg,currentColor 0 2px,transparent 2px 5px);opacity:.3;border-radius:2px;min-width:60px}
+.voice-msg.playing .voice-wave{opacity:.8;animation:voiceBar .5s ease-in-out infinite alternate}
+@keyframes voiceBar{from{transform:scaleX(.55);transform-origin:left}to{transform:scaleX(1);transform-origin:left}}
+.voice-dur{font-size:12px;color:inherit;opacity:.75;font-variant-numeric:tabular-nums}
+/* 导航多了一项「聊天室」：窗口很矮时侧栏自己滚动，不挤掉底部的「设置」 */
+.sidenav{overflow-y:auto}
+/* ---- 互动功能（找电脑 / 聊天室 / 投票接龙），样式随 extras.js 一并生效 ---- */
+.op-label{font-size:11px;color:var(--text-tertiary);margin:12px 0 6px}
 </style>""", 1)
 
 # 18. 品牌更名：大橘 → 蓝莓特（LANMate 谐音）
@@ -327,7 +352,7 @@ if os.path.isdir(emoji_dir):
         manifest[pack] = sorted(files, key=_nat_key)
 
 MANIFEST_JS = '<script>window.__EMOJI_MANIFEST__=' + json.dumps(manifest, ensure_ascii=False) + ';</script>'
-TAIL = ('</script>\n' + MANIFEST_JS + '\n<script src="bridge.js"></script>\n<script src="i18n.js"></script>\n</body>\n</html>\n')
+TAIL = ('</script>\n' + MANIFEST_JS + '\n<script src="bridge.js"></script>\n<script src="extras.js"></script>\n<script src="i18n.js"></script>\n</body>\n</html>\n')
 demo_start = html.find("/* 开场演示")
 if demo_start > 0:
     html = html[:demo_start].rstrip() + "\n" + TAIL
@@ -430,6 +455,14 @@ checks = {
     "卸载已接线": "uninstall_app" in js and "doUninstallApp" in js,
     "自启已接线": "set_autostart" in js and "toggleAutostart" in js,
     "设置页安装区块": "set-install" in html and "installStateTxt" in html and "setAutostart" in html,
+    "抖一抖已接线": 'onclick="sendNudge()"' in html and "sendNudge" in js and "NUDGE|" in js,
+    "语音按钮已加": 'id="voiceBtn"' in html and 'id="nudgeBtn"' in html,
+    "语音已接线": "voiceStart" in js and "VOICE|" in js and "MediaRecorder" in js,
+    "语音消息样式": "voice-msg" in html and "lanNudge" in html,
+    "聊天室页已加": 'id="page-room"' in html and 'data-page="room"' in html and "navBadgeRoom" in html,
+    "互动功能入口已加": "findMachine('${m.id}')" in html and "requestFiles('${m.id}')" in html,
+    "互动脚本已挂": 'src="extras.js"' in html
+    and os.path.isfile(os.path.join(os.path.dirname(DST), "extras.js")),
 }
 print("index.html 构建完成: %d -> %d 字符" % (n0, len(html)))
 fails = 0

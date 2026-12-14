@@ -1,6 +1,6 @@
 # Test paste-to-attach: put image into clipboard, focus input, Ctrl+V, snap result
 param([string]$MachineName = "", [string]$ChatBtn = "")
-$ROOT = "C:\Users\46712\WorkBuddy\lanMate"
+$ROOT = if($env:LANMATE_ROOT){ $env:LANMATE_ROOT } else { "C:\Users\46712\WorkBuddy\lanMate" }
 $APP  = "$ROOT\app\target\release\lanmate-app.exe"
 
 Add-Type -AssemblyName System.Windows.Forms

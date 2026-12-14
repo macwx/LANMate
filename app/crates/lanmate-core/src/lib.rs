@@ -21,7 +21,7 @@ pub mod util;
 pub use assets::{AssetReport, DiskInfo};
 pub use config::{
     app_config_dir, hostname, load_config, load_or_create_node_id, save_config_key,
-    DISCOVERY_PORT, HTTP_PORT, PEER_TIMEOUT_SECS, TCP_PORT,
+    DISCOVERY_PORT, HTTP_PORT, PEER_TIMEOUT_SECS, TCP_PORT, http_port, tcp_port, udp_port,
 };
 pub use discovery::{self_info, decode_packet, encode_packet, DiscoveryHandle};
 pub use error::{LanError, Result};

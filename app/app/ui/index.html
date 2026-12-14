@@ -463,6 +463,24 @@ svg.ic-s{width:16px;height:16px}
 .chat-input{position:relative}
 .img-msg{max-width:280px;max-height:220px;border-radius:10px;display:block;cursor:zoom-in}
 .img-fallback{font-size:12px;color:var(--text-tertiary);padding:4px 2px}
+/* 抖一抖 + 语音消息 */
+html{background:var(--bg-panel)}
+.chat-tools{flex-wrap:wrap}
+@keyframes lanNudge{0%,100%{transform:translateX(0)}10%,50%,90%{transform:translateX(-9px)}30%,70%{transform:translateX(9px)}}
+body.nudge-shake{animation:lanNudge .7s ease-in-out}
+#voiceBtn{user-select:none;-webkit-user-select:none;touch-action:none;white-space:nowrap}
+#voiceBtn.rec{background:#FDECEC;color:#C62A2A}
+.voice-msg{display:flex;align-items:center;gap:10px;min-width:170px}
+.voice-play{width:30px;height:30px;border-radius:50%;border:none;background:var(--brand-500);color:#fff;font-size:12px;cursor:pointer;flex-shrink:0;display:flex;align-items:center;justify-content:center}
+.voice-play:hover{background:var(--brand-600)}
+.voice-wave{flex:1;height:18px;background:repeating-linear-gradient(90deg,currentColor 0 2px,transparent 2px 5px);opacity:.3;border-radius:2px;min-width:60px}
+.voice-msg.playing .voice-wave{opacity:.8;animation:voiceBar .5s ease-in-out infinite alternate}
+@keyframes voiceBar{from{transform:scaleX(.55);transform-origin:left}to{transform:scaleX(1);transform-origin:left}}
+.voice-dur{font-size:12px;color:inherit;opacity:.75;font-variant-numeric:tabular-nums}
+/* 导航多了一项「聊天室」：窗口很矮时侧栏自己滚动，不挤掉底部的「设置」 */
+.sidenav{overflow-y:auto}
+/* ---- 互动功能（找电脑 / 聊天室 / 投票接龙），样式随 extras.js 一并生效 ---- */
+.op-label{font-size:11px;color:var(--text-tertiary);margin:12px 0 6px}
 </style>
 </head>
 <body>
@@ -534,6 +552,7 @@ svg.ic-s{width:16px;height:16px}
     <nav class="sidenav">
       <button class="nav-item active" data-page="machines" title="机器列表"><svg class="ic"><use href="#ic-monitor"/></svg><span class="lbl">机器列表</span></button>
       <button class="nav-item" data-page="chat" title="聊天"><svg class="ic"><use href="#ic-chat"/></svg><span class="lbl">聊天</span><span class="nav-badge" id="navBadgeChat">2</span></button>
+      <button class="nav-item" data-page="room" title="公共聊天室"><svg class="ic"><use href="#ic-user"/></svg><span class="lbl">聊天室</span><span class="nav-badge" id="navBadgeRoom">1</span></button>
       <button class="nav-item" data-page="transfers" title="传输管理"><svg class="ic"><use href="#ic-transfer"/></svg><span class="lbl">传输管理</span><span class="nav-badge warn" id="navBadgeTransfer">1</span></button>
       <button class="nav-item" data-page="dispatch" title="批量分发"><svg class="ic"><use href="#ic-dispatch"/></svg><span class="lbl">批量分发</span></button>
       <button class="nav-item" data-page="deploy" title="软件部署"><svg class="ic"><use href="#ic-deploy"/></svg><span class="lbl">软件部署</span></button>
@@ -600,6 +619,8 @@ svg.ic-s{width:16px;height:16px}
                 <span style="flex:1"></span>
                 <button class="btn btn-primary btn-sm" onclick="sendChatMessage()">发送</button>
                 <button class="emoji-btn" onclick="startScreenshot()">✂ 截图</button>
+                <button class="emoji-btn" id="voiceBtn" title="按住说话，松开后发送；按 Esc 取消（最长 60 秒）">🎙 按住说话</button>
+                <button class="emoji-btn" id="nudgeBtn" onclick="sendNudge()" title="抖一抖：对方的窗口会抖动并响铃">👋 抖一抖</button>
                 <div class="dropdown" id="quickMenuWrap" style="margin-left:2px">
                   <button class="emoji-btn" onclick="toggleQuickMenu(event)">⚡ 短语 ▾</button>
                   <div class="dropdown-menu" id="quickMenu" style="left:0;right:auto;min-width:200px"></div>
@@ -607,6 +628,31 @@ svg.ic-s{width:16px;height:16px}
               </div>
               <textarea id="chatInput" rows="2" placeholder="输入消息，Enter 发送，Shift+Enter 换行"></textarea>
             </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 2b. 公共聊天室：当前在线的同事共用一个频道，投票与接龙也在这里 -->
+      <section class="page" id="page-room">
+        <div class="page-head">
+          <h2>公共聊天室</h2>
+          <span class="crumb" id="roomMembers">在线 0 人</span>
+          <div class="head-actions">
+            <button class="btn btn-secondary btn-sm" onclick="pollNewOpen()">📊 发起投票</button>
+            <button class="btn btn-secondary btn-sm" onclick="chainNewOpen()">🔗 发起接龙</button>
+          </div>
+        </div>
+        <div class="room-layout">
+          <div class="room-main">
+            <div class="scroll-area" id="roomStream"><div class="empty-state"><span class="cat">💬</span>还没有人说话</div></div>
+            <div class="room-input">
+              <textarea id="roomInput" rows="2" placeholder="发到公共聊天室，当前在线的同事都能看到；输入 @昵称 可以提醒对方"></textarea>
+              <button class="btn btn-primary btn-sm" onclick="roomSend()">发送</button>
+            </div>
+          </div>
+          <div class="room-side">
+            <div class="room-side-head">投票与接龙</div>
+            <div class="scroll-area" id="roomPolls"></div>
           </div>
         </div>
       </section>
@@ -1342,6 +1388,15 @@ function detailCardHTML(m){
       <button class="btn btn-secondary" onclick="openSharer('${m.id}')">查看文件站</button>
       <button class="btn btn-secondary" onclick="openAssetModal('${m.id}')">资产详情</button>
     </div>
+    <div class="op-label">互动</div>
+    <div class="op-grid">
+      <button class="btn btn-secondary" onclick="findMachine('${m.id}')">🔔 找电脑</button>
+      <button class="btn btn-secondary" onclick="requestFiles('${m.id}')">📥 收取文件</button>
+      <button class="btn btn-secondary" onclick="sendClipboard('${m.id}')">📋 发剪贴板</button>
+      <button class="btn btn-secondary" id="mydevBtn" data-id="${m.id}" onclick="toggleMyDevice('${m.id}')">☆ 设为我的设备</button>
+      <button class="btn btn-secondary" onclick="askPower('${m.id}','lock')">🔒 请求锁屏</button>
+      <button class="btn btn-secondary" onclick="askPower('${m.id}','off')">⏻ 请求关机</button>
+    </div>
     <div style="font-size:11px;color:var(--text-tertiary);margin-top:10px">${m.share?"✓ 已开启文件站 · 对方可浏览并下载":"✕ 未开启文件站"}</div>
   </div>`;
 }
@@ -1384,7 +1439,7 @@ function renderChat(){
     const list=[...SESSIONS].sort((a,b)=>(b.pinned?1:0)-(a.pinned?1:0));
     left.innerHTML=`<div class="search-box" style="margin-bottom:8px;height:28px"><svg class="ic ic-s"><use href="#ic-search"/></svg><input placeholder="搜索会话" oninput="filterSessions(this.value)"></div>`
       +list.map(s=>{const m=M(s.peer);const last=s.messages[s.messages.length-1];
-        const prev=s.mass?"[群发] "+((last&&last.text)||""):(!last?"":(last.type==="file"?"[文件] "+((last.file&&last.file.name)||""):(last.type==="image"?"[图片]":(last.type==="sys"?(last.text||""):last.text||""))));
+        const prev=s.mass?"[群发] "+((last&&last.text)||""):(!last?"":(last.type==="file"?"[文件] "+((last.file&&last.file.name)||""):(last.type==="image"?"[图片]":(last.type==="voice"?"[语音]":(last.type==="sys"?(last.text||""):last.text||"")))));
         const name=s.mass?"群发记录":m.name;
         return `<div class="session-item ${state.activeSession===s.id?"active":""}" data-sid="${s.id}" onclick="selectSession('${s.id}')">
           <div class="avatar" style="background:${s.mass?"var(--brand-500)":avColor(name)}">${s.mass?"📢":esc(name.charAt(0))}</div>
@@ -2085,6 +2140,7 @@ updateStatusbar();
 </script>
 <script>window.__EMOJI_MANIFEST__={"dog": ["1.png", "2.png", "3.png", "4.png", "5.png", "6.png", "7.png", "8.png", "9.png", "10.png", "11.png", "12.png", "13.png", "14.png", "15.png", "16.png", "17.png", "18.png", "19.png", "20.png", "21.png", "22.png", "23.png", "24.png", "25.png", "26.png", "27.png", "28.png", "29.png", "30.png", "31.png", "32.png", "33.png", "34.png", "35.png", "36.png", "37.png"], "huai": ["1.png", "2.png", "3.png", "4.png", "5.png", "6.png", "7.png", "8.png", "9.png", "10.png", "11.png", "12.png", "13.png", "14.png", "15.png", "16.png", "17.png", "18.png", "19.png", "20.png", "21.png", "22.png", "23.png", "24.png", "25.png", "26.png", "27.png", "28.png", "29.png", "30.png", "31.png", "32.png", "33.png", "34.png", "35.png", "36.png", "37.png", "38.png", "39.png", "40.png", "41.png", "42.png", "43.png", "44.png", "45.png", "46.png", "47.png", "48.png", "49.png", "50.png", "51.png", "52.png", "53.png", "54.png", "55.png", "56.png", "57.png", "58.png", "59.png", "60.png", "61.png", "62.png", "63.png", "64.png", "65.png", "66.png", "67.png", "68.png", "69.png", "70.png", "71.png", "72.png", "73.png", "74.png", "75.png", "76.png", "77.png", "78.png", "79.png", "80.png", "81.png", "82.png", "83.png", "84.png", "85.png", "86.png", "87.png", "88.png", "89.png", "90.png", "91.png", "92.png", "93.png", "94.png", "95.png", "96.png", "97.png", "98.png", "99.png", "100.png", "101.png", "102.png", "103.png", "104.png", "105.png", "106.png", "107.png", "108.png", "109.png", "110.png", "111.png", "112.png", "113.png", "114.png", "115.png", "116.png", "117.png", "118.png", "119.png", "120.png", "121.png", "122.png", "123.png", "124.png", "125.png", "126.png", "127.png", "128.png", "129.png", "130.png", "131.png", "132.png", "133.png", "134.png", "135.png", "136.png", "137.png", "138.png", "139.png", "140.png", "141.png", "142.png", "143.png", "144.png", "145.png", "146.png", "147.png", "148.png", "149.png", "150.png", "151.png", "152.png", "153.png", "154.png", "155.png", "156.png", "157.png", "158.png", "159.png", "160.png", "161.png", "162.png", "163.png", "164.png", "165.png", "166.png", "167.png", "168.png", "169.png", "170.png", "171.png", "172.png", "173.png", "174.png", "175.png", "176.png", "177.png", "178.png", "179.png", "180.png", "181.png", "182.png", "183.png", "184.png", "185.png", "186.png", "187.png", "188.png", "189.png"], "huaiGif": ["1.gif", "2.gif", "3.gif", "4.gif", "5.gif", "6.gif", "7.gif", "8.gif", "9.gif", "10.gif", "11.gif", "12.gif", "13.gif", "14.gif", "15.gif", "16.gif", "17.gif", "18.gif", "19.gif", "20.gif", "21.gif", "22.gif", "23.gif", "24.gif", "25.gif", "26.gif"], "qq": ["1.gif", "2.gif", "3.gif", "4.gif", "5.gif", "6.gif", "7.gif", "8.gif", "9.gif", "10.gif", "11.gif", "12.gif", "13.gif", "14.gif", "15.gif", "16.gif", "17.gif", "18.gif", "19.gif", "20.gif", "21.gif", "22.gif", "23.gif", "24.gif", "25.gif", "26.gif", "27.gif", "28.gif", "29.gif", "30.gif", "31.gif", "32.gif", "33.gif", "34.gif", "35.gif", "36.gif", "37.gif", "38.gif", "39.gif", "40.gif", "41.gif", "42.gif", "43.gif", "44.gif", "45.gif", "46.gif", "47.gif", "48.gif", "49.gif", "50.gif", "51.gif", "52.gif", "53.gif", "54.gif", "55.gif", "56.gif", "57.gif", "58.gif", "59.gif", "60.gif", "61.gif", "62.gif", "63.gif", "64.gif", "65.gif", "66.gif", "67.gif", "68.gif", "69.gif", "70.gif", "71.gif", "72.gif", "73.gif", "74.gif", "75.gif", "76.gif", "77.gif", "78.gif", "79.gif", "80.gif", "81.gif", "82.gif", "83.gif", "84.gif", "85.gif", "86.gif", "87.gif", "88.gif", "89.gif", "90.gif", "91.gif", "92.gif", "93.gif", "94.gif", "95.gif", "96.gif", "97.gif", "98.gif", "99.gif", "100.gif", "101.gif", "102.gif", "103.gif", "104.gif", "105.gif", "106.gif", "107.gif", "108.gif", "109.gif", "110.gif", "111.gif", "112.gif", "113.gif", "114.gif", "115.gif", "116.gif", "117.gif", "118.gif", "119.gif", "120.gif", "121.gif", "122.gif", "123.gif", "124.gif", "125.gif", "126.gif", "127.gif", "128.gif", "129.gif", "130.gif", "131.gif", "132.gif", "133.gif", "134.gif", "135.gif", "136.gif", "137.gif", "138.gif", "139.gif", "140.gif", "141.gif", "142.gif", "143.gif", "144.gif", "145.gif", "146.gif", "147.gif", "148.gif", "149.gif", "150.gif", "151.gif", "152.gif", "153.gif", "154.gif"], "qqPng": ["1.png", "2.png", "3.png", "4.png", "5.png", "6.png", "7.png", "8.png", "9.png", "10.png", "11.png", "12.png", "13.png", "14.png", "15.png", "16.png", "17.png", "18.png", "19.png", "20.png", "21.png", "22.png", "23.png", "24.png", "25.png", "26.png", "27.png", "28.png", "29.png", "30.png", "31.png", "32.png", "33.png", "34.png", "35.png", "36.png", "37.png", "38.png", "39.png", "40.png", "41.png", "42.png", "43.png", "44.png", "45.png", "46.png", "47.png", "48.png", "49.png", "50.png", "51.png", "52.png", "53.png", "54.png", "55.png", "56.png", "57.png", "58.png", "59.png", "60.png", "61.png", "62.png", "63.png", "64.png", "65.png", "66.png", "67.png", "68.png", "69.png", "70.png", "71.png", "72.png", "73.png", "74.png", "75.png", "76.png", "77.png", "78.png", "79.png", "80.png", "81.png", "82.png", "83.png", "84.png", "85.png", "86.png", "87.png", "88.png", "89.png", "90.png", "91.png", "92.png", "93.png", "94.png", "95.png", "96.png", "97.png", "98.png", "99.png", "100.png", "101.png", "102.png", "103.png", "104.png", "105.png", "106.png", "107.png", "108.png", "109.png", "110.png", "111.png", "112.png", "113.png", "114.png", "115.png", "116.png"], "tieba": ["1.png", "2.png", "3.png", "4.png", "5.png", "6.png", "7.png", "8.png", "9.png", "10.png", "11.png", "12.png", "13.png", "14.png", "15.png", "16.png", "17.png", "18.png", "19.png", "20.png", "21.png", "22.png", "23.png", "24.png", "25.png", "26.png", "27.png", "28.png", "29.png", "30.png", "31.png", "32.png", "33.png", "34.png", "35.png", "36.png", "37.png", "38.png", "39.png", "40.png", "41.png", "42.png", "43.png", "44.png", "45.png", "46.png", "47.png", "48.png", "49.png", "50.png", "51.png", "52.png", "53.png", "54.png", "55.png", "56.png", "57.png", "58.png", "59.png", "60.png", "61.png", "62.png", "63.png", "64.png", "65.png", "66.png", "67.png", "68.png", "69.png", "70.png", "71.png", "72.png", "73.png", "74.png", "75.png", "76.png", "77.png", "78.png", "79.png", "80.png", "81.png", "82.png", "83.png", "84.png", "85.png", "86.png", "87.png", "88.png", "89.png", "90.png", "91.png", "92.png", "tieba_emotion_01.png", "tieba_emotion_02.png", "tieba_emotion_03.png", "tieba_emotion_04.png", "tieba_emotion_05.png", "tieba_emotion_06.png", "tieba_emotion_07.png", "tieba_emotion_08.png", "tieba_emotion_09.png", "tieba_emotion_10.png", "tieba_emotion_11.png", "tieba_emotion_12.png", "tieba_emotion_13.png", "tieba_emotion_14.png", "tieba_emotion_15.png", "tieba_emotion_16.png", "tieba_emotion_17.png", "tieba_emotion_18.png", "tieba_emotion_19.png", "tieba_emotion_20.png", "tieba_emotion_21.png", "tieba_emotion_22.png", "tieba_emotion_23.png", "tieba_emotion_24.png", "tieba_emotion_25.png", "tieba_emotion_26.png", "tieba_emotion_27.png", "tieba_emotion_28.png", "tieba_emotion_29.png", "tieba_emotion_30.png", "tieba_emotion_31.png", "tieba_emotion_32.png", "tieba_emotion_33.png", "tieba_emotion_34.png", "tieba_emotion_35.png", "tieba_emotion_36.png", "tieba_emotion_37.png", "tieba_emotion_38.png", "tieba_emotion_39.png", "tieba_emotion_40.png", "tieba_emotion_41.png", "tieba_emotion_42.png", "tieba_emotion_43.png", "tieba_emotion_44.png", "tieba_emotion_45.png", "tieba_emotion_46.png", "tieba_emotion_47.png", "tieba_emotion_48.png", "tieba_emotion_49.png", "tieba_emotion_50.png", "tieba_emotion_52.png", "tieba_emotion_53.png", "tieba_emotion_54.png", "tieba_emotion_55.png", "tieba_emotion_56.png", "tieba_emotion_57.png", "tieba_emotion_58.png", "tieba_emotion_59.png", "tieba_emotion_60.png", "tieba_emotion_61.png", "tieba_emotion_62.png", "tieba_emotion_63.png", "tieba_emotion_64.png", "tieba_emotion_65.png", "tieba_emotion_66.png", "tieba_emotion_67.png", "tieba_emotion_68.png", "tieba_emotion_69.png", "tieba_emotion_70.png", "tieba_emotion_71.png", "tieba_emotion_72.png", "tieba_emotion_73.png", "tieba_emotion_74.png", "tieba_emotion_75.png", "tieba_emotion_76.png", "tieba_emotion_77.png", "tieba_emotion_78.png", "tieba_emotion_79.png", "tieba_emotion_80.png", "tieba_emotion_81.png", "tieba_emotion_82.png", "tieba_emotion_83.png", "tieba_emotion_84.png", "tieba_emotion_85.png", "tieba_emotion_86.png", "tieba_emotion_87.png", "tieba_emotion_88.png", "tieba_emotion_89.png", "tieba_emotion_90.png", "tieba_emotion_91.png", "tieba_emotion_92.png", "tieba_emotion_93.png"], "weibo": ["1.png", "2.png", "3.png", "4.png", "5.png", "6.png", "7.png", "8.png", "9.png", "10.png", "11.png", "12.png", "13.png", "14.png", "15.png", "16.png", "17.png", "18.png", "19.png", "20.png", "21.png", "22.png", "23.png", "24.png", "25.png", "26.png", "27.png", "28.png", "29.png", "30.png", "31.png", "32.png", "33.png", "34.png", "35.png", "36.png", "37.png", "38.png", "39.png", "40.png", "41.png", "42.png", "43.png", "44.png", "45.png", "46.png", "47.png", "48.png", "49.png", "50.png", "51.png", "52.png", "53.png", "54.png", "55.png", "56.png", "57.png", "58.png", "59.png", "60.png", "61.png", "62.png", "63.png", "64.png", "65.png", "66.png", "67.png", "68.png", "69.png", "70.png", "71.png", "72.png", "73.png", "74.png", "75.png", "76.png", "77.png", "78.png", "79.png", "80.png", "81.png", "82.png", "83.png", "84.png", "85.png", "86.png", "87.png", "88.png", "89.png", "90.png", "91.png", "92.png", "93.png"], "xiaoren": ["1.gif", "2.gif", "3.gif", "4.gif", "5.gif", "6.gif", "7.gif", "8.gif", "9.gif", "10.gif", "11.gif", "12.gif", "13.gif", "14.gif", "15.gif", "16.gif", "17.gif", "18.gif", "19.gif", "20.gif", "21.gif", "22.gif", "23.gif", "24.gif", "25.gif", "26.gif", "27.gif", "28.gif", "29.gif", "30.gif", "31.gif", "32.gif", "33.gif", "34.gif", "35.gif", "36.gif", "37.gif", "38.gif", "39.gif", "40.gif", "41.gif", "42.gif", "43.gif", "44.gif", "45.gif", "46.gif", "47.gif", "48.gif", "49.gif", "50.gif", "51.gif", "52.gif", "53.gif", "54.gif", "55.gif", "56.gif", "57.gif", "58.gif", "59.gif", "60.gif", "61.gif", "62.gif", "63.gif", "64.gif", "65.gif", "66.gif", "67.gif", "68.gif", "69.gif", "70.gif", "71.gif", "72.gif", "73.gif", "74.gif", "75.gif", "76.gif", "77.gif", "78.gif", "79.gif", "80.gif", "81.gif", "82.gif", "83.gif", "84.gif", "85.gif", "86.gif", "87.gif", "88.gif", "89.gif", "90.gif", "91.gif", "92.gif", "93.gif", "94.gif", "95.gif", "96.gif", "97.gif", "98.gif", "99.gif", "100.gif", "101.gif", "102.gif", "103.gif", "104.gif", "105.gif", "106.gif", "107.gif", "108.gif", "109.gif", "110.gif", "111.gif", "112.gif", "113.gif", "114.gif", "115.gif", "116.gif", "117.gif", "118.gif", "119.gif", "120.gif", "121.gif", "122.gif", "123.gif", "124.gif", "125.gif", "126.gif", "127.gif", "128.gif", "129.gif", "130.gif", "131.gif", "132.gif", "133.gif", "134.gif", "135.gif", "136.gif", "137.gif", "138.gif", "139.gif", "140.gif", "141.gif", "142.gif", "143.gif", "144.gif", "145.gif", "146.gif", "147.gif", "148.gif", "149.gif", "150.gif", "151.gif", "152.gif", "153.gif", "154.gif", "155.gif", "156.gif", "157.gif", "158.gif", "159.gif", "160.gif", "161.gif", "162.gif", "163.gif", "164.gif", "165.gif", "166.gif", "167.gif", "168.gif", "169.gif", "170.gif", "171.gif", "172.gif", "173.gif", "174.gif", "175.gif", "176.gif", "177.gif", "178.gif", "179.gif", "180.gif", "181.gif", "182.gif", "183.gif", "184.gif", "185.gif", "186.gif"]};</script>
 <script src="bridge.js"></script>
+<script src="extras.js"></script>
 <script src="i18n.js"></script>
 </body>
 </html>

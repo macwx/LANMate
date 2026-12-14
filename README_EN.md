@@ -71,8 +71,21 @@ Typical scenarios:
 | 📢 Broadcast Notice | Send one notice to all online machines; shown as a pinned banner on each |
 | 👤 Status & Signature | Online / Busy / Away status plus a personal signature, synced via broadcast |
 | ⚡ Quick Phrases | Customizable "Got it / OK / One moment" snippets, one click to insert |
+| 👋 Nudge | Shake the recipient's window with a sound — faster than typing when you need attention; each person can nudge only once every 5 seconds |
+| 🎙 Voice Messages | Hold "Hold to talk" to record, release to send (up to 60 seconds, Esc to cancel); the recipient plays it right inside the chat bubble. The microphone is used only while the button is held |
+| 💬 Shared Chat Room | One channel for everyone currently online, with no server in between; type @name to get someone's attention |
+| 📊 Polls & Sign-up Chains | Start a poll or a sign-up chain in the chat room; the organizer tallies live and the result is synced to everyone, including colleagues who come online later |
 | 📤 Chat Export | Export the current conversation to a text file |
 | 📨 Mass Image Send | Send the same image to multiple checked machines at once |
+
+### Interaction & Remote Assistance
+
+| Feature | Description |
+|---|---|
+| 🔔 Find My Computer | The other screen shows the owner's name and machine name full-screen and beeps — find the right machine among identical ones |
+| 📥 Request Files | Ask a colleague for files (e.g. "weekly report"); they pick the files and get them back to you in the chat |
+| 📋 Clipboard Relay | Mark your own computers as "my devices", then send the clipboard text to another one with a click and paste it there |
+| 🔒 Remote Lock / Shutdown Request | Send a lock or shutdown request; it only runs after the colleague confirms, so nobody can be shut down remotely |
 
 ### Admin Toolkit
 
@@ -222,6 +235,7 @@ On Linux and macOS, make the downloaded CLI executable first: `chmod +x lanmate-
 - **App unit tests** (3): shortcut (.lnk) creation, registry write/read/delete, install-state shape
 - **UI static checks** (69): dead references, empty-collection guards, feature wiring, version consistency
 - **Headless E2E** (61 total: v0.7 install: 9 + v0.6: 12 + v0.5: 10 + v0.4: 9 + regression: 21): works on locked screens; an injected executor drives the exact same product functions a user would click, with milestone-trace assertions covering dual-machine discovery, messaging, drag-drop send, file station download, batch dispatch, notices, mass image send, export, subnet scan, notes, WoL, ARP, ping_once and install/autostart end-to-end
+- **Interactive features E2E, unattended** (23 checks, `tools/test_interactive_headless.ps1`): nudge, voice messages, chat room, polls and sign-up chains, find my computer, file requests, lock requests and chat-history restore; runs on its own ports, config directory and process names so it can run alongside other test runs
 
 ## Roadmap
 
@@ -241,6 +255,7 @@ On Linux and macOS, make the downloaded CLI executable first: `chmod +x lanmate-
 - [x] v0.10 Browser transfer, command line tool, optional encrypted transfer, block incoming files, portable mode and silent start
 - [x] v0.11 Dark theme, screenshot sending, software deployment page
 - [x] v0.12 Notice center, mass message delivery status, shared folder discovery, network traffic
+- [x] Nudge, voice messages, shared chat room, polls & sign-up chains, find my computer, request files, clipboard relay, remote lock / shutdown requests
 - [ ] macOS notarized signing, mobile apps (Android / iOS), mDNS discovery (need external prerequisites)
 
 ## Author

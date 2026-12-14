@@ -2,7 +2,7 @@
 # global hotkey / notification while hidden / message persistence across restart.
 # Three phases in one invocation (sandbox kills spawned procs when the call ends).
 $ErrorActionPreference = "Continue"
-$ROOT  = "C:\Users\46712\WorkBuddy\lanMate"
+$ROOT  = if($env:LANMATE_ROOT){ $env:LANMATE_ROOT } else { "C:\Users\46712\WorkBuddy\lanMate" }
 $EXE   = "$ROOT\app\target\release\lanmate-app.exe"
 $PROBE = "$ROOT\app\target\release\examples\probe_node.exe"
 $LOG   = "$ROOT\tools\probe.log"

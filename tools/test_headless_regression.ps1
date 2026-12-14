@@ -2,7 +2,7 @@
 # Sync strategy: executor writes "E2E:at-xxx" milestone traces; the script waits for each
 # trace then immediately asserts the live window text (no timing races).
 $ErrorActionPreference = "Continue"
-$ROOT  = "C:\Users\46712\WorkBuddy\lanMate"
+$ROOT  = if($env:LANMATE_ROOT){ $env:LANMATE_ROOT } else { "C:\Users\46712\WorkBuddy\lanMate" }
 $EXE   = "$ROOT\app\target\release\lanmate-app.exe"
 $PROBE = "$ROOT\app\target\release\examples\probe_node.exe"
 $LOG   = "$ROOT\tools\probe.log"
