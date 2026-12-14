@@ -460,7 +460,7 @@ checks = {
     "语音已接线": "voiceStart" in js and "VOICE|" in js and "MediaRecorder" in js,
     "语音消息样式": "voice-msg" in html and "lanNudge" in html,
     "聊天室页已加": 'id="page-room"' in html and 'data-page="room"' in html and "navBadgeRoom" in html,
-    "互动功能入口已加": "findMachine('${m.id}')" in html and "requestFiles('${m.id}')" in html,
+    "互动功能入口已加": "findMachine('${m.id}')" in html and "requestFiles('${m.id}')" in html and "speedTest('${m.id}')" in html,
     "互动脚本已挂": 'src="extras.js"' in html
     and os.path.isfile(os.path.join(os.path.dirname(DST), "extras.js")),
 }

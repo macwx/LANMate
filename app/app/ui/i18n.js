@@ -223,6 +223,9 @@
     "当前系统不支持读取剪贴板": "Reading the clipboard is not supported on this system",
     "已复制到剪贴板，可以直接粘贴": "Copied to the clipboard — paste anywhere",
     "复制失败，请点一下窗口后再试": "Copy failed — click the window and try again",
+    "🗺 测速": "🗺 Speed test", "测速结果": "Speed test result", "测速正在进行中": "A speed test is already running",
+    "测速没有完成：对方没有响应": "Speed test did not finish: no response from the other computer",
+    "测速没有完成：下载超时": "Speed test did not finish: the download timed out",
   };
 
   // 带变量的句式：整句匹配不到时按正则替换（$1 保留原文中的名称、数字等）
@@ -252,6 +255,10 @@
     [/^没有送达：(.+)$/, "Not delivered: $1"], [/^抖动没有送达：(.+)$/, "Nudge not delivered: $1"],
     [/^语音发送失败：(.+)$/, "Voice message failed: $1"], [/^语音播放失败：(.+)$/, "Playback failed: $1"],
     [/^执行失败：(.+)$/, "Failed: $1"],
+    [/^(.+) 已离线，无法测速$/, "$1 is offline; the speed test is unavailable"],
+    [/^正在请 (.+) 准备测速数据…$/, "Asking $1 to prepare the test data…"],
+    [/^无法生成测速数据：(.+)$/, "Could not create the test data: $1"],
+    [/^测速没有完成：(.+)$/, "Speed test did not finish: $1"],
     [/^在线 · 已发现 (\d+) 台（离线 (\d+) 台）$/, "Online · $1 found ($2 offline)"],
     [/^传输中 (\d+) · 排队 (\d+)$/, "Transferring $1 · Queued $2"],
     [/^本机 (.+)$/, "This PC $1"],

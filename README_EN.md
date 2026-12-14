@@ -86,6 +86,7 @@ Typical scenarios:
 | 📥 Request Files | Ask a colleague for files (e.g. "weekly report"); they pick the files and get them back to you in the chat |
 | 📋 Clipboard Relay | Mark your own computers as "my devices", then send the clipboard text to another one with a click and paste it there |
 | 🔒 Remote Lock / Shutdown Request | Send a lock or shutdown request; it only runs after the colleague confirms, so nobody can be shut down remotely |
+| 🗺 Speed Test | Measure the real file-transfer speed between two computers (timed 16 MB download) to tell whether the bottleneck is the cable, the switch or the Wi-Fi; temporary data is removed afterwards |
 
 ### Admin Toolkit
 

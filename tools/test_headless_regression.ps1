@@ -7,6 +7,22 @@ $EXE   = "$ROOT\app\target\release\lanmate-app.exe"
 $PROBE = "$ROOT\app\target\release\examples\probe_node.exe"
 $LOG   = "$ROOT\tools\probe.log"
 $CFG   = "$env:APPDATA\lanmate\config.json"
+# 并排运行：设置 LANMATE_ISOLATED=1 时，用改过名的程序副本、独立的端口（45110-45115）、
+# 配置目录和接收目录，不和同一台机器上别的联测抢端口、改配置。不设置时行为与原来一致。
+$APP_PROC = "lanmate-app"; $PROBE_PROC = "probe_node"
+if($env:LANMATE_ISOLATED){
+    $APP_PROC = "lanmate-reg-app"; $PROBE_PROC = "lanmate-reg-probe"
+    New-Item -ItemType Directory -Force -Path "$ROOT\tools\nv_bin","$ROOT\tools\reg_recv" | Out-Null
+    Copy-Item "$ROOT\app\target\release\lanmate-app.exe" "$ROOT\tools\nv_bin\$APP_PROC.exe" -Force
+    Copy-Item "$ROOT\app\target\release\examples\probe_node.exe" "$ROOT\tools\nv_bin\$PROBE_PROC.exe" -Force
+    $EXE = "$ROOT\tools\nv_bin\$APP_PROC.exe"; $PROBE = "$ROOT\tools\nv_bin\$PROBE_PROC.exe"
+    $env:LANMATE_UDP_PORT = "45110"; $env:LANMATE_TCP_PORT = "45111"; $env:LANMATE_HTTP_PORT = "45112"
+    $env:LANMATE_CONFIG_DIR = "$ROOT\tools\reg_config"
+    $env:WEBVIEW2_USER_DATA_FOLDER = "$ROOT\tools\reg_webview_run_$([DateTime]::UtcNow.Ticks)"
+    $env:PROBE_HTTP_PORT = "45113"; $env:PROBE_TCP_PORT = "45115"; $env:PROBE_ROOT = $ROOT
+    New-Item -ItemType Directory -Force -Path $env:LANMATE_CONFIG_DIR | Out-Null
+    $CFG = "$env:LANMATE_CONFIG_DIR\config.json"
+}
 $script:PASS = @(); $script:FAIL = @()
 function Check($name,$cond){ if($cond){$script:PASS+=$name;Write-Output "[PASS] $name"}else{$script:FAIL+=$name;Write-Output "[FAIL] $name"} }
 function ReadProbeLog { if(Test-Path $LOG){ [System.IO.File]::ReadAllText($LOG, [System.Text.Encoding]::UTF8) } else { "" } }
@@ -23,7 +39,7 @@ public class HR {
 "@
 [HR]::SetProcessDPIAware() | Out-Null
 $rootEl = [System.Windows.Automation.AutomationElement]::RootElement
-function Get-AppProc { Get-Process lanmate-app -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle -ne 0 } | Select-Object -First 1 }
+function Get-AppProc { Get-Process $APP_PROC -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle -ne 0 } | Select-Object -First 1 }
 function Get-AppWin($hwnd){
     $cond = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::NativeWindowHandleProperty, [int]$hwnd)
     $rootEl.FindFirst([System.Windows.Automation.TreeScope]::Children, $cond)
@@ -54,16 +70,17 @@ function Assert-At($hwnd,$trace,$pattern,$name){
 }
 $SHOTS="$ROOT\tools\e2e_shots"
 New-Item -ItemType Directory -Force -Path $SHOTS | Out-Null
-function Shot($name){ powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$ROOT\tools\snap.ps1" -ProcName lanmate-app -OutPath "$SHOTS\$name" 2>&1 | Out-Null }
+function Shot($name){ powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$ROOT\tools\snap.ps1" -ProcName $APP_PROC -OutPath "$SHOTS\$name" 2>&1 | Out-Null }
 
-Get-Process lanmate-app,probe_node -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+Get-Process $APP_PROC,$PROBE_PROC -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
 Start-Sleep -Seconds 2
 [System.IO.File]::Delete($LOG)
-$BAK="$env:APPDATA\lanmate\config.e2e_backup.json"
+$BAK = if($env:LANMATE_ISOLATED){"$CFG.bak"}else{"$env:APPDATA\lanmate\config.e2e_backup.json"}
 if((Test-Path $CFG) -and -not (Test-Path $BAK)){ Copy-Item $CFG $BAK -Force; Write-Output "user config backed up" }
 [System.IO.File]::WriteAllText($CFG, '{ "nickname": "E2E-Tester" }', (New-Object System.Text.UTF8Encoding($false)))
+if($env:LANMATE_ISOLATED){ [System.IO.File]::WriteAllText($CFG, '{ "nickname": "E2E-Tester", "recv_dir": "' + ("$ROOT\tools\reg_recv").Replace('\','\\') + '" }', (New-Object System.Text.UTF8Encoding($false))) }
 # clear ONLY probe test rows from chat history
-python -c "import sqlite3,os; p=os.path.expandvars(r'%APPDATA%\lanmate\chat_history.db'); con=sqlite3.connect(p) if os.path.exists(p) else None; print('deleted', con.execute('DELETE FROM messages WHERE peer=?',('probe-e2e-node',)).rowcount if con else 0, 'probe rows'); con and con.commit(); con and con.close()"
+python -c "import sqlite3,os; p=os.path.join(os.environ.get('LANMATE_CONFIG_DIR') or os.path.expandvars(r'%APPDATA%\lanmate'),'chat_history.db'); con=sqlite3.connect(p) if os.path.exists(p) else None; print('deleted', con.execute('DELETE FROM messages WHERE peer=?',('probe-e2e-node',)).rowcount if con else 0, 'probe rows'); con and con.commit(); con and con.close()"
 
 $dropFile = "$ROOT\tools\e2e_drop_file.txt"
 [System.IO.File]::WriteAllText($dropFile, ("lanmate-e2e-drop-payload-" + ("y"*200) + "`n") * 4000)
@@ -88,14 +105,14 @@ for($i=0;$i -lt 30;$i++){
     $proc = Get-AppProc
     if($proc){ $h = $proc.MainWindowHandle; if($h -ne [IntPtr]::Zero -and $h -ne 0){ break } }
 }
-if($h -eq [IntPtr]::Zero -or $h -eq 0){ Write-Output "FATAL: no app window"; Get-Process probe_node -ErrorAction SilentlyContinue | Stop-Process -Force; exit 1 }
+if($h -eq [IntPtr]::Zero -or $h -eq 0){ Write-Output "FATAL: no app window"; Get-Process $PROBE_PROC -ErrorAction SilentlyContinue | Stop-Process -Force; exit 1 }
 
 # bind-order self-heal (locked desktops cannot click; probe restart alone re-binds)
 $seen=$false
 for($i=0;$i -lt 8;$i++){ if((WindowText $h) -match "测试-悟空"){$seen=$true;break}; Start-Sleep -Seconds 2 }
 if(-not $seen){
     Write-Output "probe not seen -> restarting probe (bind-order self-heal)"
-    Get-Process probe_node -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+    Get-Process $PROBE_PROC -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
     Start-Sleep -Seconds 1
     $env:PROBE_KEEP_SECS = "900"; $env:PROBE_WAIT_USER = "E2E-Tester"; $env:LANMATE_NODE_ID = "probe-e2e-node"
     Start-Process -FilePath $PROBE
@@ -171,9 +188,9 @@ if($t2 -match "E2E:.*ERR"){ Write-Output ("executor trace error: " + (($t2 -spli
 Check "R15 executor full run (trace done, no ERR)" ($okDone -and ($t2 -notmatch "E2E:.*ERR"))
 
 # ---- B1 close-to-tray (PostMessage works on locked desktops) ----
-Get-Process probe_node -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+Get-Process $PROBE_PROC -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
 Start-Sleep -Seconds 1
-if((Get-Process lanmate-app -ErrorAction SilentlyContinue) -ne $null){
+if((Get-Process $APP_PROC -ErrorAction SilentlyContinue) -ne $null){
     $sig = @"
 using System;
 using System.Runtime.InteropServices;
@@ -183,15 +200,15 @@ public class PMH { [DllImport("user32.dll")] public static extern bool PostMessa
     [PMH]::PostMessageW($h,0x0010,[UIntPtr]::Zero,[IntPtr]::Zero) | Out-Null
     Start-Sleep -Seconds 2
     $hidden = -not [HR]::IsWindowVisible($h)
-    $alive = (Get-Process lanmate-app -ErrorAction SilentlyContinue) -ne $null
+    $alive = (Get-Process $APP_PROC -ErrorAction SilentlyContinue) -ne $null
     Check "B1 close hides to tray (process alive)" ($hidden -and $alive)
 }else{
     Check "B1 close hides to tray (process alive)" $false
 }
 
 # teardown
-Get-Process lanmate-app -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
-$BAK="$env:APPDATA\lanmate\config.e2e_backup.json"
+Get-Process $APP_PROC -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+$BAK = if($env:LANMATE_ISOLATED){"$CFG.bak"}else{"$env:APPDATA\lanmate\config.e2e_backup.json"}
 if(Test-Path $BAK){ Copy-Item $BAK $CFG -Force; [System.IO.File]::Delete($BAK); Write-Output "user config restored" }
 else{ [System.IO.File]::Delete($CFG) }
 

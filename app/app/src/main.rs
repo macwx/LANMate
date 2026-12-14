@@ -949,6 +949,70 @@ fn img_finish(state: State<AppState>, sid: String) -> Result<FileOffer, String> 
     Ok(offer)
 }
 
+// ---------- 两机测速：对方请求时生成一份临时数据供其下载计时，测完两边各自清理 ----------
+
+const SPEED_PROBE_ID: &str = "speed-probe";
+const SPEED_PROBE_NAME: &str = "测速数据 16MB.bin";
+
+#[tauri::command]
+fn speed_probe_create(state: State<AppState>) -> Result<FileOffer, String> {
+    let path = lanmate_core::app_config_dir().join("speed_probe.bin");
+    std::fs::write(&path, vec![0u8; 16 * 1024 * 1024]).map_err(|e| e.to_string())?;
+    let offer = FileOffer {
+        id: SPEED_PROBE_ID.into(),
+        name: SPEED_PROBE_NAME.into(),
+        size: 16 * 1024 * 1024,
+        path,
+    };
+    state
+        .offers
+        .write()
+        .unwrap()
+        .insert(offer.id.clone(), offer.clone());
+    Ok(offer)
+}
+
+#[tauri::command]
+fn speed_probe_remove(state: State<AppState>) {
+    if let Some(offer) = state.offers.write().unwrap().remove(SPEED_PROBE_ID) {
+        let _ = std::fs::remove_file(offer.path);
+    }
+}
+
+/// 只允许删除测速产生的临时文件，文件名必须以「测速数据」开头。
+fn is_speed_temp_name(name: &str) -> bool {
+    name.starts_with("测速数据")
+}
+
+#[tauri::command]
+fn speed_file_delete(path: String) -> Result<(), String> {
+    let p = std::path::PathBuf::from(&path);
+    let allowed = p
+        .file_name()
+        .map(|n| is_speed_temp_name(&n.to_string_lossy()))
+        .unwrap_or(false);
+    if !allowed {
+        return Err("只能删除测速产生的临时文件".into());
+    }
+    match std::fs::remove_file(&p) {
+        Ok(()) => Ok(()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(e) => Err(e.to_string()),
+    }
+}
+
+#[cfg(test)]
+mod speed_tests {
+    use super::is_speed_temp_name;
+
+    #[test]
+    fn only_speed_temp_files_may_be_deleted() {
+        assert!(is_speed_temp_name("测速数据 16MB.bin"));
+        assert!(!is_speed_temp_name("周报.docx"));
+        assert!(!is_speed_temp_name("我的测速数据.docx"));
+    }
+}
+
 #[tauri::command]
 fn recv_dir(state: State<AppState>) -> String {
     state
@@ -1793,7 +1857,10 @@ fn main() {
             set_update_url,
             open_url,
             power::lock_screen,
-            power::power_off
+            power::power_off,
+            speed_probe_create,
+            speed_probe_remove,
+            speed_file_delete
         ])
         // 演示模式：--demo [--page=xxx] 启动参数 → 页面加载后注入（README 截图用）
         // E2E：--e2e-autodispatch=path1|path2 → 注入自动分发任务（无需对话框，供自动化测试）

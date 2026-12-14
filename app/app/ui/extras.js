@@ -403,11 +403,64 @@
     });
   },3000);
 
+  /* ---- 两机测速：请对方生成一份 16 MB 的临时数据，下载计时，测完两边自动清理 ---- */
+  let speedRun=null;
+  window.speedTest=function(id){
+    const m=M(id);
+    if(!m||!m.online){showToast((m?m.name:"对方")+" 已离线，无法测速");return}
+    if(speedRun){showToast("测速正在进行中");return}
+    ctlSend(id,"SPEED","正在请 "+m.name+" 准备测速数据…");
+    speedRun={peer:id,name:m.name,state:"wait",start:0,size:0,fid:"",
+      timer:setTimeout(()=>{if(speedRun&&speedRun.state==="wait"){showToast("测速没有完成：对方没有响应");speedRun=null}},30000)};
+  };
+  function speedPrepare(p){
+    invoke("speed_probe_create").then(o=>{
+      invoke("send_chat",{peerId:p.from,text:"CTL|SPEED-READY|"+o.id+"|"+o.name+"|"+o.size}).catch(()=>{});
+    }).catch(e=>showToast("无法生成测速数据："+e));
+  }
+  function speedStart(p,fid,name,size){
+    if(!speedRun||speedRun.peer!==p.from)return;   // 只认自己发起的那次测速
+    clearTimeout(speedRun.timer);
+    speedRun.state="run";speedRun.fid=fid;speedRun.size=+size||0;speedRun.start=Date.now();
+    startDownload(p.from,fid,name,true);
+    speedRun.timer=setTimeout(()=>{if(speedRun&&speedRun.state==="run"){showToast("测速没有完成：下载超时");speedRun=null}},90000);
+  }
+  listen("download-done",ev=>{
+    const d=ev.payload||{};
+    if(!speedRun||speedRun.state!=="run"||d.id!==speedRun.fid)return;
+    const run=speedRun;speedRun=null;
+    clearTimeout(run.timer);
+    /* 测完就清理：告诉对方删掉临时数据，自己删掉下载下来的那一份 */
+    const finish=()=>{
+      invoke("send_chat",{peerId:run.peer,text:"CTL|SPEED-DONE"}).catch(()=>{});
+      if(d.path)invoke("speed_file_delete",{path:d.path}).catch(()=>{});
+    };
+    if(!d.ok){showToast("测速没有完成："+(d.error||"下载失败"));finish();return}
+    const secs=Math.max(0.05,(Date.now()-run.start)/1000);
+    const mbps=run.size/1048576/secs;
+    if(window.__ivTrace)window.__ivTrace("iv-speed:"+mbps.toFixed(1));
+    modal("测速结果",
+      '<div style="font-size:13px;line-height:22px">从 <b>'+esc(run.name)+'</b> 的电脑下载 '+(run.size/1048576).toFixed(0)+' MB，用时 '+secs.toFixed(1)+' 秒。</div>'
+      +'<div style="font-size:32px;font-weight:700;color:var(--brand-600)">'+mbps.toFixed(1)+' MB/s</div>'
+      +'<div style="font-size:12px;color:var(--text-tertiary);line-height:18px">约 '+Math.round(mbps*8)+' Mbps。速度取决于两台电脑之间最慢的一环（网线、交换机或 Wi-Fi）；走 Wi-Fi 时离路由器近一些再测会更准。</div>',
+      [{text:"知道了",primary:true}]);
+    finish();
+  });
+  function speedFinish(){
+    invoke("speed_probe_remove").catch(()=>{});
+  }
+
   /* ---- 统一接收控制消息 ---- */
   listen("ctl-inbound",ev=>{
     const p=ev.payload||{};
     const t=String(p.text||"");
     if(t==="RING"){ringShow(p.from_name);return}
+    if(t==="SPEED"){speedPrepare(p);return}
+    if(t.indexOf("SPEED-READY|")===0){
+      const a=t.split("|");
+      speedStart(p,a[1],a[2],+a[3]);return;
+    }
+    if(t==="SPEED-DONE"){speedFinish();return}
     if(t.indexOf("ROOM|")===0){roomIncoming(p,t.slice(5));return}
     if(t.indexOf("FREQ|")===0){fileRequest(p,t.slice(5));return}
     if(t.indexOf("CLIP|")===0){clipIncoming(p,t.slice(5));return}
@@ -437,6 +490,7 @@
         hist.push("E2E:"+s);el.textContent=hist.join("\n");
       }catch(e){}
     };
+    window.__ivTrace=trace;
     const clickInModal=text=>{
       const b=[...document.querySelectorAll(".modal-mask.open button")].find(x=>x.textContent.trim()===text);
       if(b)b.click();
@@ -483,6 +537,7 @@
             }
             if(!seen.tally&&polls.some(q=>(q.opts||[]).some(o=>o.n>=1))){seen.tally=1;trace("iv-tally")}
             if(!seen.join&&polls.some(q=>q.kind==="chain"&&(q.opts||[]).some(o=>o.by))){seen.join=1;trace("iv-chain-joined")}
+            if(!seen.speedRes&&txt.indexOf("测速结果")>=0){seen.speedRes=1;clickInModal("知道了")}
             if(seen.ring&&seen.room&&seen.freq&&seen.clip&&seen.power&&seen.tally&&seen.join){trace("iv-done");break}
             await sleep(500);
           }
@@ -517,6 +572,7 @@
         await sleep(500);
         askPower(p.id,"lock");await sleep(300);
         askPower(p.id,"off");await sleep(400);
+        speedTest(p.id);await sleep(400);
         trace("iv-card:"+sent);
         /* 公共聊天室 + 投票 */
         showPage("room");await sleep(300);

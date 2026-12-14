@@ -211,6 +211,7 @@ fn main() {
             .unwrap_or(40);
         let app_x = app.clone();
         let (from_id, from_name) = (probe_peer.id.clone(), probe_peer.user.clone());
+        let offers_x = offers.clone();
         std::thread::Builder::new()
             .name("probe-extras".into())
             .spawn(move || {
@@ -230,7 +231,7 @@ fn main() {
                     let name = p.file_name().map(|n| n.to_string_lossy().into_owned())
                         .unwrap_or_else(|| "probe-voice.wav".into());
                     let ms: u64 = std::env::var("PROBE_VOICE_MS").ok().and_then(|s| s.parse().ok()).unwrap_or(1500);
-                    offers.write().unwrap().insert(
+                    offers_x.write().unwrap().insert(
                         "probe-voice".into(),
                         files::FileOffer { id: "probe-voice".into(), name: name.clone(), size: meta.len(), path: p },
                     );
@@ -322,6 +323,25 @@ fn main() {
                             log(&format!("[voice] 收到语音：{name}（{ms} 毫秒，fid={fid}），开始自动接收…"));
                             pull_from(&app, fid, name, "voice");
                         }
+                    }
+                    // 测速联测：收到测速请求后共享一份 4 MB 的临时数据；对方测完后清理
+                    if c.text == "CTL|SPEED" {
+                        let path = recv_dir.join("probe_speed.bin");
+                        if std::fs::write(&path, vec![0u8; 4 * 1024 * 1024]).is_ok() {
+                            let size = 4u64 * 1024 * 1024;
+                            offers.write().unwrap().insert(
+                                "probe-speed".into(),
+                                files::FileOffer { id: "probe-speed".into(), name: "测速数据 4MB.bin".into(), size, path },
+                            );
+                            let _ = transport::send_chat(&app, &format!("CTL|SPEED-READY|probe-speed|测速数据 4MB.bin|{size}"), &probe_peer.id, &probe_peer.user);
+                            log("[speed] 已共享 4 MB 测速数据");
+                        }
+                    }
+                    if c.text == "CTL|SPEED-DONE" {
+                        if let Some(o) = offers.write().unwrap().remove("probe-speed") {
+                            let _ = std::fs::remove_file(o.path);
+                        }
+                        log("[speed] 测速结束，已清理临时数据");
                     }
                     // 投票联测：收到 app 发起（或更新）的投票后，等 2 秒替「第一位同事」投出一票
                     if let Some(poll) = c.text.strip_prefix("CTL|POLL|") {

@@ -1396,6 +1396,7 @@ function detailCardHTML(m){
       <button class="btn btn-secondary" id="mydevBtn" data-id="${m.id}" onclick="toggleMyDevice('${m.id}')">☆ 设为我的设备</button>
       <button class="btn btn-secondary" onclick="askPower('${m.id}','lock')">🔒 请求锁屏</button>
       <button class="btn btn-secondary" onclick="askPower('${m.id}','off')">⏻ 请求关机</button>
+      <button class="btn btn-secondary" onclick="speedTest('${m.id}')">🗺 测速</button>
     </div>
     <div style="font-size:11px;color:var(--text-tertiary);margin-top:10px">${m.share?"✓ 已开启文件站 · 对方可浏览并下载":"✕ 未开启文件站"}</div>
   </div>`;
