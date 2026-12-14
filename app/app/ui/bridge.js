@@ -232,6 +232,16 @@
         __e2eTrace("at-settings");
         await new Promise(r=>setTimeout(r,4000));
         closeModal("settingsModal");
+        /* ---- v0.11：软件部署页（真实渲染 + 在线设备进入目标列表） ---- */
+        try{
+          showPage("deploy");deployRenderTargets();
+          __e2eTrace("at-deploy");
+          await new Promise(r=>setTimeout(r,2500));
+          const dt=document.getElementById("deployTargets");
+          __e2eTrace(dt&&dt.innerText.indexOf("测试-悟空")>=0?"deploy-targets-ok":"deploy-targets-FAIL:"+String(dt&&dt.innerText).slice(0,40));
+          showPage("machines");
+        }catch(e){__e2eTrace("deploy-ERR:"+String(e&&e.message||e).slice(0,60))}
+        await new Promise(r=>setTimeout(r,1500));
         /* ---- v0.4：状态签名持久化 ---- */
         try{
           await invoke("set_status",{status:"busy",signature:"E2E签名测试"});
@@ -434,6 +444,7 @@
         state.activeSession=SESSIONS[0]?SESSIONS[0].id:null;
       renderMachines();renderChat();updateStatusbar();
       fillBrowserUrl();
+      if(state.page==="deploy")deployRenderTargets();
       if(state.page==="files")renderFileStation();
       try{lanUpdateNotify()}catch(e){}
       if(state.page==="assets")renderAssets();
@@ -777,6 +788,19 @@
     renderImgAttach();
     const input=$("#chatInput");if(input)input.focus();
   }
+  /* ---- 截图发送：全屏选区窗口（ui/shot.html）框选后，把裁剪结果挂到输入框 ---- */
+  listen("screenshot-captured",ev=>{
+    const d=ev.payload||{};
+    if(!d.data){showToast("截图失败：没有取到图像");return}
+    const bin=atob(d.data),u=new Uint8Array(bin.length);
+    for(let i=0;i<bin.length;i++)u[i]=bin.charCodeAt(i);
+    attachPendingImg(new File([u],"截图.png",{type:"image/png"}));
+  });
+  listen("screenshot-failed",ev=>showToast("截图失败："+((ev.payload&&ev.payload.error)||"未知原因")));
+  window.startScreenshot=async function(){
+    if(!activeSessionObj()){showToast("请先选择一个会话再截图");return}
+    try{await invoke("open_screenshot_window")}catch(e){showToast("截图失败："+e)}
+  };
   /* 图片分片上传 → 本机共享（fid 供任意对端经文件站拉取）；单发/群发共用 */
   async function buildImageOffer(file, displayName){
     const ts=new Date();
@@ -1418,8 +1442,12 @@
      状态与保存都走后端 config；Linux 关闭即退出、没有可靠的托盘，「启动时不显示窗口」没有意义，隐藏 */
   const BOOL_SWITCH_TIPS={
     block_incoming:["已开启：不接收对方发来的文件","已关闭：恢复接收文件"],
-    start_hidden:["已开启：启动后不显示窗口，驻留托盘","已关闭：启动时显示主窗口"]
+    start_hidden:["已开启：启动后不显示窗口，驻留托盘","已关闭：启动时显示主窗口"],
+    allow_deploy:["已开启：别人可以向这台电脑部署软件","已关闭：对方发来的安装包只作为普通文件"],
+    deploy_execute:["已开启：收到的部署包会自动静默安装","已关闭：部署包只下载，不运行"]
   };
+  // 自动运行安装程序只在 Windows 有意义
+  if(SELF_OS!=="windows"){const el=document.getElementById("deployExecRow");if(el)el.style.display="none"}
   if(SELF_OS==="linux"){const el=document.getElementById("setStartHidden");if(el)el.closest(".set-row").style.display="none"}
   try{recvPolicy=await invoke("recv_policy_get")}catch(e){}
   $$("[data-bool]").forEach(async el=>{
@@ -1431,6 +1459,8 @@
         await invoke("bool_setting_set",{key,value:on});
         el.classList.toggle("on",on);
         if(key==="block_incoming")recvPolicy.block=on;
+        if(key==="allow_deploy")recvPolicy.allow_deploy=on;
+        if(key==="deploy_execute")recvPolicy.deploy_execute=on;
         const tip=BOOL_SWITCH_TIPS[key];showToast(tip?(on?tip[0]:tip[1]):"已保存");
       }catch(e){showToast("设置失败："+e)}
     });
@@ -1459,6 +1489,35 @@
     showBanner("收到浏览器上传的文件","「"+(d.name||"文件")+"」（"+fmtSize(+(d.size||0))+"）已保存到接收目录","success",
       ()=>{invoke("open_path",{path:d.dir}).catch(()=>{})});
   });
+  /* ---- 界面主题：浅色 / 深色 / 跟随系统（保存在配置里，启动时先用本地缓存避免闪烁） ---- */
+  function applyTheme(v){
+    const root=document.documentElement;
+    if(v==="dark"||v==="light")root.dataset.theme=v;else delete root.dataset.theme;
+    try{localStorage.setItem("lanmate.theme",v)}catch(e){}
+    const sel=document.getElementById("setTheme");if(sel)sel.value=v||"system";
+  }
+  /* ---- 语言：中文 / 英文（英文为试用版：按文本查表替换，查不到的保持中文） ---- */
+  let lang="zh";
+  try{lang=await invoke("lang_get")}catch(e){}
+  if(window.__I18N__)window.__I18N__.set(lang);
+  {
+    const sel=document.getElementById("setLang");
+    if(sel)sel.value=(lang==="en")?"en":"zh";
+    if(sel)sel.addEventListener("change",async()=>{
+      try{await invoke("lang_set",{lang:sel.value});if(window.__I18N__)window.__I18N__.set(sel.value)}
+      catch(e){showToast("设置失败："+e)}
+    });
+  }
+  let theme="system";
+  try{theme=await invoke("theme_get")}catch(e){}
+  applyTheme(theme);
+  {
+    const sel=document.getElementById("setTheme");
+    if(sel)sel.addEventListener("change",async()=>{
+      try{await invoke("theme_set",{theme:sel.value});applyTheme(sel.value)}
+      catch(e){showToast("设置失败："+e)}
+    });
+  }
   /* ---- 加密传输：开关即时生效（首次开启会生成证书）；显示本机证书指纹 ---- */
   async function refreshTls(){
     try{
@@ -1775,6 +1834,115 @@
       }catch(e){}
     },60000);
   }
+
+  /* ---- 软件部署：把安装包推到对方电脑；对方开启「允许远程部署」才自动接收，是否自动运行由对方决定 ---- */
+  const DEPLOY={pkg:null,targets:new Set(),rows:[]};
+  const PENDING_DEPLOY={};          // 接收方：fid -> {from, fid, name, args}
+  const PENDING_DEPLOY_PATH={};     // 接收方：本地路径 -> 同上（安装结束后据此回报）
+  function deployRenderTargets(){
+    const box=document.getElementById("deployTargets");if(!box)return;
+    const list=MACHINES.filter(m=>m.online);
+    if(!list.length){box.innerHTML='<span style="color:var(--text-tertiary)">没有在线设备</span>';return}
+    box.innerHTML=list.map(m=>'<label class="rcpt-item" style="display:flex;align-items:center;gap:8px;padding:4px 0;cursor:pointer">'
+      +'<input type="checkbox" class="deploy-one" data-id="'+esc(m.id)+'" '+(DEPLOY.targets.has(m.id)?"checked":"")+'>'
+      +'<span class="avatar sm" style="background:'+avColor(m.name)+'">'+esc((m.name||"?").charAt(0))+'</span>'
+      +'<span>'+esc(m.name)+'</span><span style="color:var(--text-tertiary);font-size:12px">'+esc(m.host||"")+'</span></label>').join("");
+    box.querySelectorAll(".deploy-one").forEach(c=>c.addEventListener("change",()=>{
+      c.checked?DEPLOY.targets.add(c.dataset.id):DEPLOY.targets.delete(c.dataset.id);
+    }));
+  }
+  const DEPLOY_STATE={sending:["发送中",""],sent:["已发出，等待对方接收","brand"],ok:["已安装","ok"],saved:["对方已保存，未自动运行",""],fail:["失败","danger"]};
+  function deployRenderRows(){
+    const box=document.getElementById("deployRows");if(!box)return;
+    if(!DEPLOY.rows.length){box.innerHTML="还没有部署任务";return}
+    box.innerHTML=DEPLOY.rows.map(r=>{const st=DEPLOY_STATE[r.state]||[r.state,""];
+      return '<div class="transfer-item" style="display:flex;align-items:center;gap:10px;padding:8px 0;border-top:1px solid var(--border-default)">'
+        +'<span style="flex:1">'+esc(r.name)+'</span>'
+        +'<span class="tag '+(st[1]||"")+'">'+esc(st[0])+(r.msg?" · "+esc(r.msg):"")+'</span></div>'}).join("");
+  }
+  window.deployPick=async function(){
+    try{
+      const p=await dlg.open({multiple:false,title:"选择安装包",filters:[{name:"安装包",extensions:["exe","msi"]}]});
+      if(!p)return;
+      const r=await invoke("offer_add",{path:p});
+      DEPLOY.pkg={fid:r.id,name:r.name,size:r.size};
+      const el=document.getElementById("deployPkg");
+      if(el)el.innerHTML='<b>'+esc(r.name)+'</b> · '+fmtSize(r.size);
+    }catch(e){showToast("选择安装包失败："+e)}
+  };
+  window.deployRun=async function(){
+    if(!DEPLOY.pkg){showToast("请先选择安装包");return}
+    const ids=[...DEPLOY.targets];
+    if(!ids.length){showToast("请先勾选目标电脑");return}
+    const args=(document.getElementById("deployArgs")||{}).value||"";
+    DEPLOY.rows=ids.map(id=>({id,name:(M(id)||{}).name||id,state:"sending",msg:""}));
+    deployRenderRows();
+    const text="DEPLOY|"+DEPLOY.pkg.fid+"|"+DEPLOY.pkg.name+"|"+DEPLOY.pkg.size+"|"+args.trim();
+    for(const r of DEPLOY.rows){
+      try{
+        const res=await invoke("send_chat",{peerId:r.id,text});
+        if(res&&res.ok){r.state="sent";r.msg=""}else{r.state="fail";r.msg=(res&&res.error)||"发送失败"}
+      }catch(e){r.state="fail";r.msg=String(e&&e.message||e)}
+      deployRenderRows();
+    }
+  };
+  /* 发送方：对方处理完会回 DEPLOY-RESULT|fid|状态|说明 */
+  listen("deploy-result",ev=>{
+    const c=ev.payload||{};
+    const parts=String(c.text||"").split("|");
+    const fid=parts[1],status=parts[2],msg=parts.slice(3).join("|");
+    const row=DEPLOY.rows.find(r=>r.id===c.from&&DEPLOY.pkg&&DEPLOY.pkg.fid===fid);
+    if(!row)return;
+    row.state=(status==="ok"||status==="saved")?status:"fail";
+    row.msg=msg||"";
+    deployRenderRows();
+    const m=M(c.from)||{};
+    if(status==="ok")showBanner("部署完成",m.name+" 已安装「"+(DEPLOY.pkg?DEPLOY.pkg.name:"")+"」","success",null);
+  });
+  /* 接收方：收到部署请求 */
+  function deployResult(p,status,msg){
+    invoke("send_chat",{peerId:p.from,text:"DEPLOY-RESULT|"+p.fid+"|"+status+"|"+(msg||"")}).catch(()=>{});
+  }
+  listen("deploy-inbound",ev=>{
+    const c=ev.payload||{};
+    const parts=String(c.text||"").split("|");
+    const fid=parts[1],name=parts[2],size=+parts[3]||0,args=parts[4]||"";
+    if(!fid||!name)return;
+    const who=c.from_name||"对方";
+    if(!recvPolicy.allow_deploy){
+      // 未允许远程部署：当作普通文件通知，由用户决定是否下载
+      const s=ensureSession(c.from);
+      s.messages.push({from:"peer",type:"file",time:nowTime(),file:{name,size:fmtSize(size),fid,dir:"in",state:"shared",peerId:c.from}});
+      s.unread=(s.unread||0)+1;updateStatusbar();
+      showBanner(who+" 发来安装包","「"+name+"」— 本机未开启远程部署，点击前往聊天后可手动下载","warn",()=>openChatWith(c.from));
+      if(state.page==="chat")renderChat();
+      return;
+    }
+    PENDING_DEPLOY[fid]={from:c.from,fid,name,args};
+    showBanner("正在接收部署","「"+name+"」来自 "+who,"brand",null);
+    startDownload(c.from,fid,name,true);
+  });
+  /* 接收方：部署包下载完成 → 按设置决定是否运行 */
+  listen("download-done",ev=>{
+    const d=ev.payload||{};
+    const p=PENDING_DEPLOY[d.id];
+    if(!p)return;
+    delete PENDING_DEPLOY[d.id];
+    if(!d.ok||!d.path){deployResult(p,"fail","下载失败："+(d.error||""));return}
+    const canRun=recvPolicy.deploy_execute&&SELF_OS==="windows"&&/\.(exe|msi)$/i.test(p.name||"");
+    if(!canRun){deployResult(p,"saved","已保存到接收目录，未自动运行");showToast("部署包「"+p.name+"」已保存到接收目录");return}
+    PENDING_DEPLOY_PATH[d.path]=p;
+    invoke("deploy_run",{path:d.path,args:p.args}).catch(e=>{delete PENDING_DEPLOY_PATH[d.path];deployResult(p,"fail",String(e&&e.message||e))});
+  });
+  listen("deploy-finished",ev=>{
+    const d=ev.payload||{};
+    const p=PENDING_DEPLOY_PATH[d.path];
+    if(!p)return;
+    delete PENDING_DEPLOY_PATH[d.path];
+    deployResult(p,d.ok?"ok":"fail",d.msg||"");
+    showToast(d.ok?"「"+(d.name||"")+"」安装完成":"安装程序异常退出："+(d.msg||""));
+  });
+  deployRenderTargets();
 
   /* ---- 9. 工具箱：网段扫描 / 网络诊断 / 常用目录（真实实现，覆盖原型演示） ---- */
   let scanRunning=false;

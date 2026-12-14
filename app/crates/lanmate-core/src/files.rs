@@ -977,10 +977,11 @@ mod tests {
 
         let table = new_table();
         table.write().unwrap().insert(offer.id.clone(), offer.clone());
-        let mut station = start_station(HTTP_PORT + 1, table, None).expect("起站");
+        // 避开联测探针的 43113 / 43115，以及其它测试占用的端口
+        let mut station = start_station(HTTP_PORT + 26, table, None).expect("起站");
         std::thread::sleep(Duration::from_millis(200));
 
-        let addr: SocketAddr = format!("127.0.0.1:{}", HTTP_PORT + 1).parse().unwrap();
+        let addr: SocketAddr = format!("127.0.0.1:{}", HTTP_PORT + 26).parse().unwrap();
 
         // /list 不应暴露本地路径
         let list = fetch_list(addr, None).unwrap();

@@ -20,6 +20,12 @@ lanmate-core = { path = "../crates/lanmate-core" }
 zip = { workspace = true }
 dirs = { workspace = true }
 
+# 截图发送：抓取屏幕并编码为 PNG。只在 Windows / macOS 编译——Linux 上的截图库依赖 PipeWire，
+# 会让 AppImage / deb 在没有安装 PipeWire 的系统上无法启动
+[target.'cfg(not(target_os = "linux"))'.dependencies]
+xcap = "0.10"
+image = { version = "0.25", default-features = false, features = ["png"] }
+
 # 仅 Windows：任务栏闪烁、注册表开机自启与 .lnk 快捷方式
 [target.'cfg(windows)'.dependencies]
 windows-sys = { workspace = true }

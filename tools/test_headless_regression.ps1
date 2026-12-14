@@ -129,6 +129,8 @@ Assert-At $h "at-transfers" "1\.png" "R9 transfers done list contains 1.png"
 Check "R9b done record carries local path" (Wait-Trace $h "v82-path:[A-Za-z]:\\" 20)
 Assert-At $h "at-dispatch" "已送达" "R7d dispatch page shows delivered"
 Assert-At $h "at-settings" "关于" "R8 settings modal renders (about)"
+Assert-At $h "at-deploy" "目标电脑" "R19 deploy page renders"
+Check "R19b deploy page lists online devices" (Wait-Trace $h "deploy-targets-ok" 20)
 Shot "v23-headless-final.png"
 
 # ---- v0.4 additions ride the same run ----

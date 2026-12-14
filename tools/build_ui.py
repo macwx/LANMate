@@ -137,8 +137,8 @@ html = html.replace(
 html = html.replace("""          <button class="btn btn-secondary" onclick="massFromSelect('dispatch')">分发</button>
           <button class="btn btn-secondary" onclick="massFromSelect('deploy')">部署</button>""", "")
 
-# 11. 导航即将上线标记（批量分发/资产概览 v0.2 均已真实现，仅剩软件部署）
-for pid, label in [("deploy", "软件部署")]:
+# 11. 导航即将上线标记（软件部署已真实现，目前没有占位页）
+for pid, label in []:
     html = html.replace(
         '<button class="nav-item" data-page="%s" title="%s">' % (pid, label),
         '<button class="nav-item soon" data-page="%s" title="%s（后续版本上线）">' % (pid, label))
@@ -210,12 +210,21 @@ if gi > 0:
 # 端口：显示真实端口（只读）
 html = html.replace('<input class="pkg-param" style="width:80px" value="9500"><input class="pkg-param" style="width:80px" value="9501"><input class="pkg-param" style="width:80px" value="8899">',
                     '<input class="pkg-param" style="width:80px" value="43110" readonly><input class="pkg-param" style="width:80px" value="43111" readonly><input class="pkg-param" style="width:80px" value="43112" readonly>')
-html = html.replace("版本 1.0.0 · Tauri 2 · Windows / macOS / Linux", "版本 0.10.0 · Tauri 2 · Windows / macOS / Linux")
+html = html.replace("版本 1.0.0 · Tauri 2 · Windows / macOS / Linux", "版本 0.11.0 · Tauri 2 · Windows / macOS / Linux")
 # 接收策略：自动接收开关接真实命令（信任设备列表由 bridge.js 渲染）
 html = html.replace('onclick="showToast(\'原型演示：切换自动接收\')"', 'onclick="toggleAutoRecv(this)"')
 # 「不接收文件」「启动时不显示窗口」两个开关：去掉演示 onclick，由 bridge.js 按 data-bool 绑定真实读写
 html = html.replace(' onclick="showToast(\'原型演示：切换不接收文件\')"', "")
 html = html.replace(' onclick="showToast(\'原型演示：切换启动时不显示窗口\')"', "")
+# 部署页的两个开关去掉演示 onclick（由 bridge.js 按 data-bool 绑定）
+html = html.replace(' onclick="showToast(\'原型演示：切换允许远程部署\')"', "")
+html = html.replace(' onclick="showToast(\'原型演示：切换自动运行安装程序\')"', "")
+# 语言下拉框去掉演示 onchange，由 bridge.js 绑定
+html = html.replace(' onchange="showToast(\'原型演示：切换语言\')"', "")
+# 截图按钮接真实实现（打开全屏选区窗口）
+html = html.replace(' onclick="showToast(\'原型演示：框选屏幕区域并发送\')"', ' onclick="startScreenshot()"')
+# 界面主题：去掉演示 onchange，由 bridge.js 绑定（浅色 / 深色 / 跟随系统）
+html = html.replace(' onchange="showToast(\'原型演示：切换界面主题\')"', "")
 # 加密传输开关：去掉演示 onclick，由 bridge.js 绑定（需要生成证书并显示指纹）
 html = html.replace(' onclick="showToast(\'原型演示：切换加密传输\')"', "")
 # 文件站：复制地址按钮接真实实现
@@ -318,7 +327,7 @@ if os.path.isdir(emoji_dir):
         manifest[pack] = sorted(files, key=_nat_key)
 
 MANIFEST_JS = '<script>window.__EMOJI_MANIFEST__=' + json.dumps(manifest, ensure_ascii=False) + ';</script>'
-TAIL = ('</script>\n' + MANIFEST_JS + '\n<script src="bridge.js"></script>\n</body>\n</html>\n')
+TAIL = ('</script>\n' + MANIFEST_JS + '\n<script src="bridge.js"></script>\n<script src="i18n.js"></script>\n</body>\n</html>\n')
 demo_start = html.find("/* 开场演示")
 if demo_start > 0:
     html = html[:demo_start].rstrip() + "\n" + TAIL
@@ -348,7 +357,7 @@ checks = {
     "资产模态已保留": 'id="assetModal"' in html and "assetModalBody" in html,
     "资产页已实现": 'id="assetBody"' in html and "资产概览功能开发中" not in html,
     "内存磁盘假数据已删": "m.mem" not in html and "m.disk" not in html,
-    "导航 soon 已标": html.count("nav-item soon") == 1,
+    "导航无占位": html.count("nav-item soon") == 0 and 'id="deployTargets"' in html,
     "假窗口按钮已删": "最小化到任务栏" not in html,
     "铃铛监听已删": "bellBtn" not in html,
     "窄窗悬浮监听已删": "btnNarrow" not in html and "btnFloat" not in html and "hideFloatWidget" not in html,
@@ -399,9 +408,12 @@ checks = {
     "ARP已接线": "arp_table" in js and "arpRefresh" in js,
     "Ping监控页已加": 'id="toolsPingmon"' in html and 'id="pmChart"' in html and 'id="btnPmToggle"' in html,
     "Ping监控已接线": "ping_once" in js and "pmToggle" in js and "pmDraw" in js,
-    "版本已升0.10.0": "版本 0.10.0" in html,
+    "版本已升0.11.0": "版本 0.11.0" in html,
     "接收策略已接": "toggleAutoRecv(this)" in html and 'id="trustedPeers"' in html,
     "布尔开关已接": 'data-bool="block_incoming"' in html and 'data-bool="start_hidden"' in html and "原型演示：切换不接收文件" not in html,
+    "多语言已接": 'src="i18n.js"' in html and 'id="setLang"' in html and "原型演示：切换语言" not in html,
+    "截图按钮已接": "startScreenshot()" in html and "原型演示：框选屏幕区域并发送" not in html,
+    "主题设置已接": 'id="setTheme"' in html and "原型演示：切换界面主题" not in html and "data-theme=\"dark\"]" in html,
     "加密开关已接": 'id="setTls"' in html and 'id="tlsFp"' in html and "原型演示：切换加密传输" not in html,
     "浏览器地址已接": "copyStationUrl()" in html and 'id="browserUrl"' in html and "192.168.1.23:8899" not in html,
     "传输行文字槽位固定宽": ".tr-line2 .t-rate{min-width:88px}" in html and "tr-txt" in js,

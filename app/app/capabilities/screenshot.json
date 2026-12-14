@@ -1,0 +1,6 @@
+{
+  "identifier": "screenshot",
+  "description": "截图选区窗口：读取截图并关闭自己",
+  "windows": ["screenshot"],
+  "permissions": ["core:default", "core:window:allow-close"]
+}

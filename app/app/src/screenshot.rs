@@ -1,0 +1,97 @@
+//! 截图发送：抓取主屏幕 → 弹出全屏选区窗口 → 框选的区域作为图片附件挂到聊天输入框。
+//!
+//! 选区窗口是独立的 webview（`ui/shot.html`），截图以 base64 传给它显示；
+//! 框选完成后它通过 `screenshot-captured` 事件把裁剪结果交回主窗口。
+
+use base64::Engine;
+use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindowBuilder};
+
+/// 抓取主屏幕，返回 PNG 的 base64。
+#[tauri::command]
+#[cfg(not(target_os = "linux"))]
+pub fn screen_capture() -> Result<String, String> {
+    let monitor = xcap::Monitor::all()
+        .map_err(|e| capture_error(&e))?
+        .into_iter()
+        .next()
+        .ok_or_else(|| "没有可用的显示器".to_string())?;
+    let image = monitor.capture_image().map_err(|e| capture_error(&e))?;
+    let mut out = std::io::Cursor::new(Vec::new());
+    image
+        .write_to(&mut out, image::ImageFormat::Png)
+        .map_err(|e| format!("截图编码失败：{e}"))?;
+    Ok(base64::engine::general_purpose::STANDARD.encode(out.into_inner()))
+}
+
+/// Linux 版不编译截图库（它会带来 PipeWire 运行时依赖，影响 AppImage / deb 启动），界面上给出明确提示。
+#[tauri::command]
+#[cfg(target_os = "linux")]
+pub fn screen_capture() -> Result<String, String> {
+    Err("Linux 版暂不支持截图发送，请用系统截图工具截图后粘贴到聊天里".into())
+}
+
+/// 把截图库的错误翻译成用户能处理的提示。
+fn capture_error(e: &dyn std::fmt::Display) -> String {
+    let msg = e.to_string();
+    #[cfg(target_os = "macos")]
+    {
+        // 未签名或未授权的应用拿不到屏幕内容
+        return format!("无法截取屏幕：{msg}。请在「系统设置 → 隐私与安全性 → 录屏与系统录音」里允许蓝莓特");
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        format!("无法截取屏幕：{msg}")
+    }
+}
+
+/// 打开覆盖整个主屏幕的选区窗口。
+#[tauri::command]
+pub fn open_screenshot_window(app: AppHandle) -> Result<(), String> {
+    if let Some(old) = app.get_webview_window("screenshot") {
+        let _ = old.close();
+    }
+    let monitor = app
+        .primary_monitor()
+        .map_err(|e| e.to_string())?
+        .ok_or_else(|| "没有可用的显示器".to_string())?;
+    let size = monitor.size();
+    let pos = monitor.position();
+    WebviewWindowBuilder::new(
+        &app,
+        "screenshot",
+        WebviewUrl::App("shot.html".into()),
+    )
+    .title("截图")
+    .inner_size(size.width as f64, size.height as f64)
+    .position(pos.x as f64, pos.y as f64)
+    .decorations(false)
+    .always_on_top(true)
+    .resizable(false)
+    .focused(true)
+    .build()
+    .map_err(|e| format!("打开截图窗口失败：{e}"))?;
+    Ok(())
+}
+
+#[cfg(all(test, not(target_os = "linux")))]
+mod tests {
+    use super::*;
+
+    /// 抓取主屏幕应得到一张 PNG（base64 以 PNG 文件头开头）。
+    #[test]
+    fn screen_capture_returns_png() {
+        let b64 = match screen_capture() {
+            Ok(v) => v,
+            // 锁屏或没有交互式桌面时系统不允许抓屏，这里只验证有桌面时的行为
+            Err(e) => {
+                eprintln!("跳过：当前无法截取屏幕（{e}）");
+                return;
+            }
+        };
+        assert!(b64.starts_with("iVBORw0KGgo"), "应为 PNG 的 base64，实际开头：{}", &b64[..12.min(b64.len())]);
+        let raw = base64::engine::general_purpose::STANDARD
+            .decode(&b64)
+            .expect("base64 应可解码");
+        assert!(raw.len() > 1000, "截图不应是空图");
+    }
+}

@@ -28,6 +28,7 @@ use lanmate_core::{
 };
 
 mod installer;
+mod screenshot;
 use installer::InstallState;
 
 /// 安装到本机。Windows：复制 exe 并创建桌面/开始菜单快捷方式；macOS：把 .app 复制到「应用程序」。
@@ -40,6 +41,133 @@ fn install_app() -> Result<InstallState, String> {
 #[tauri::command]
 fn uninstall_app() -> Result<InstallState, String> {
     installer::uninstall_app()
+}
+
+// ---------- 语言 ----------
+
+/// 界面语言：zh（简体中文，默认）/ en（English，试用版）。
+#[tauri::command]
+fn lang_get() -> String {
+    match lanmate_core::config::load_config()
+        .get("lang")
+        .and_then(|v| v.as_str())
+    {
+        Some(v @ ("zh" | "en")) => v.to_string(),
+        _ => "zh".to_string(),
+    }
+}
+
+/// 保存界面语言（持久化）。
+#[tauri::command]
+fn lang_set(lang: String) -> Result<(), String> {
+    if !matches!(lang.as_str(), "zh" | "en") {
+        return Err("未知的语言".into());
+    }
+    lanmate_core::save_config_key("lang", serde_json::json!(lang))
+        .map_err(|e| format!("写入配置失败: {e}"))
+}
+
+// ---------- 界面主题 ----------
+
+/// 读取界面主题：light（浅色）/ dark（深色）/ system（跟随系统，默认）。
+#[tauri::command]
+fn theme_get() -> String {
+    match lanmate_core::config::load_config()
+        .get("theme")
+        .and_then(|v| v.as_str())
+    {
+        Some(v @ ("light" | "dark" | "system")) => v.to_string(),
+        _ => "system".to_string(),
+    }
+}
+
+/// 保存界面主题（持久化）。
+#[tauri::command]
+fn theme_set(theme: String) -> Result<(), String> {
+    if !matches!(theme.as_str(), "light" | "dark" | "system") {
+        return Err("未知的界面主题".into());
+    }
+    lanmate_core::save_config_key("theme", serde_json::json!(theme))
+        .map_err(|e| format!("写入配置失败: {e}"))
+}
+
+// ---------- 软件部署：在本机运行对方推来的安装程序 ----------
+
+/// 运行收到的安装包（静默）。exe 直接执行并带上对方给的参数（默认 /S）；
+/// msi 交给 msiexec /i /qn。安装可能要几分钟，结果通过 `deploy-finished` 事件通知前端。
+#[tauri::command]
+fn deploy_run(app: AppHandle, path: String, args: Option<String>) -> Result<(), String> {
+    if !cfg!(windows) {
+        return Err("只有 Windows 支持自动运行安装程序".into());
+    }
+    let p = PathBuf::from(&path);
+    if !p.is_file() {
+        return Err("安装包不存在".into());
+    }
+    let is_msi = p
+        .extension()
+        .map(|e| e.eq_ignore_ascii_case("msi"))
+        .unwrap_or(false);
+    let args: Vec<String> = args
+        .unwrap_or_default()
+        .split_whitespace()
+        .map(|s| s.to_string())
+        .collect();
+    let mut cmd = if is_msi {
+        let mut c = std::process::Command::new("msiexec");
+        c.args(["/i", &path, "/qn", "/norestart"]);
+        c
+    } else {
+        let mut c = std::process::Command::new(&p);
+        if args.is_empty() {
+            c.arg("/S");
+        } else {
+            c.args(&args);
+        }
+        c
+    };
+    cmd.stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null());
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        cmd.creation_flags(CREATE_NO_WINDOW);
+    }
+    let mut child = cmd
+        .spawn()
+        .map_err(|e| format!("启动安装程序失败：{e}"))?;
+    let name = p
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    std::thread::spawn(move || {
+        // 最长等 30 分钟；超过后不再等待，按“已启动”处理
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30 * 60);
+        let status = loop {
+            match child.try_wait() {
+                Ok(Some(st)) => break Some(st),
+                Ok(None) => {
+                    if std::time::Instant::now() > deadline {
+                        break None;
+                    }
+                    std::thread::sleep(std::time::Duration::from_millis(1000));
+                }
+                Err(_) => break None,
+            }
+        };
+        let (ok, msg) = match status {
+            Some(st) if st.success() => (true, "安装程序已正常结束".to_string()),
+            Some(st) => (false, format!("安装程序退出码异常：{}", st.code().unwrap_or(-1))),
+            None => (true, "安装程序仍在运行（已超过 30 分钟）".to_string()),
+        };
+        let _ = app.emit(
+            "deploy-finished",
+            serde_json::json!({ "path": path, "name": name, "ok": ok, "msg": msg }),
+        );
+    });
+    Ok(())
 }
 
 // ---------- 加密传输 ----------
@@ -877,6 +1005,10 @@ struct RecvPolicy {
     pub trusted: Vec<String>,
     /// 「不接收文件」：拒收对方分发的文件和浏览器上传
     pub block: bool,
+    /// 允许别人把安装包远程部署到本机
+    pub allow_deploy: bool,
+    /// 收到部署包后自动静默安装（仅 Windows 的 exe / msi）
+    pub deploy_execute: bool,
 }
 
 fn load_recv_policy() -> RecvPolicy {
@@ -900,6 +1032,8 @@ fn load_recv_policy() -> RecvPolicy {
         confirm,
         trusted,
         block: lanmate_core::config::incoming_blocked(),
+        allow_deploy: lanmate_core::config::bool_setting("allow_deploy"),
+        deploy_execute: lanmate_core::config::bool_setting("deploy_execute"),
     }
 }
 
@@ -917,7 +1051,12 @@ fn recv_policy_set(confirm: bool) -> Result<(), String> {
 
 /// 设置页可以直接开关的布尔项（保存在 config.json 顶层）：
 /// `start_hidden` 启动时不显示窗口；`block_incoming` 不接收文件。
-const BOOL_SETTINGS: [&str; 2] = ["start_hidden", "block_incoming"];
+const BOOL_SETTINGS: [&str; 4] = [
+    "start_hidden",
+    "block_incoming",
+    "allow_deploy",
+    "deploy_execute",
+];
 
 #[tauri::command]
 fn bool_setting_get(key: String) -> Result<bool, String> {
@@ -1403,14 +1542,15 @@ fn show_main(app: &AppHandle) {
 
 /// 协议串 → 通知正文（不让 FILE|IMG|AUTOPULL 原始串出现在通知里）。
 fn friendly_body(text: &str) -> String {
+    let en = lang_get() == "en";
     if text.starts_with("AUTOPULL|") {
-        return "发来了批量分发文件，正在自动接收".into();
+        return if en { "sent files, receiving automatically" } else { "发来了批量分发文件，正在自动接收" }.into();
     }
     if text.starts_with("FILE|") {
-        return "共享了一个文件，点击聊天查看".into();
+        return if en { "shared a file — open the chat to see it" } else { "共享了一个文件，点击聊天查看" }.into();
     }
     if text.starts_with("IMG|") {
-        return "发来了一张图片".into();
+        return if en { "sent an image" } else { "发来了一张图片" }.into();
     }
     let t = text.trim();
     if t.chars().count() > 80 {
@@ -1559,6 +1699,13 @@ fn main() {
             bool_setting_set,
             tls_info,
             tls_set,
+            lang_get,
+            lang_set,
+            theme_get,
+            theme_set,
+            screenshot::screen_capture,
+            deploy_run,
+            screenshot::open_screenshot_window,
             open_path,
             find_received,
             set_nickname,
@@ -1679,9 +1826,21 @@ fn main() {
                 .map_err(|e| format!("注册全局热键 Alt+Z 失败: {e}"))?;
 
             // 0.2 托盘图标（左键显示，右键菜单）
-            let show_i =
-                MenuItem::with_id(app, "show", "显示主窗口", true, None::<&str>)?;
-            let quit_i = MenuItem::with_id(app, "quit", "退出", true, None::<&str>)?;
+            let en = lang_get() == "en";
+            let show_i = MenuItem::with_id(
+                app,
+                "show",
+                if en { "Show window" } else { "显示主窗口" },
+                true,
+                None::<&str>,
+            )?;
+            let quit_i = MenuItem::with_id(
+                app,
+                "quit",
+                if en { "Quit" } else { "退出" },
+                true,
+                None::<&str>,
+            )?;
             let menu = Menu::with_items(app, &[&show_i, &quit_i])?;
             TrayIconBuilder::with_id("main-tray")
                 .icon(app.default_window_icon().unwrap().clone())
@@ -1736,6 +1895,15 @@ fn main() {
                                 #[cfg(windows)]
                                 if chat.text.starts_with("NEEDUPD|") {
                                     respond_update_request(&handle, &chat);
+                                    continue;
+                                }
+                                // 软件部署控制消息：不落库、不进聊天
+                                if chat.text.starts_with("DEPLOY|") {
+                                    let _ = handle.emit("deploy-inbound", &chat);
+                                    continue;
+                                }
+                                if chat.text.starts_with("DEPLOY-RESULT|") {
+                                    let _ = handle.emit("deploy-result", &chat);
                                     continue;
                                 }
                                 pump_store.insert(&chat.from, "peer", &chat.text);

@@ -56,6 +56,9 @@ Typical scenarios:
 | 🖥️ Command Line | `lanmate-cli` sends files, folders or a text message to a computer on the LAN from a terminal, script or headless server |
 | 🚫 Block Incoming Files | Refuse files sent by others and browser uploads with one switch; the sender is told, chat and manual downloads keep working |
 | 💼 Portable & Silent Start | Drop a `lanmate.portable` file next to the program to keep all data in the program folder; launch at startup no longer opens a window, and the app can start hidden in the tray |
+| 🌙 Dark Theme | Choose light, dark or follow the system in Settings |
+| ✂️ Screenshot Sending | Click "Screenshot", drag over any screen region; it is attached to the input as an image (Windows and macOS; not available in the Linux build) |
+| 📦 Software Deployment | Push installers (exe, msi) to several computers; recipients enable "Allow remote deployment" and decide themselves whether to install silently |
 
 ### Office Collaboration
 
@@ -232,7 +235,8 @@ On Linux and macOS, make the downloaded CLI executable first: `chmod +x lanmate-
 - [x] NSIS installer, plus macOS .dmg and Linux .deb / .AppImage (built automatically on five targets by GitHub Actions)
 - [x] macOS (Intel / Apple silicon) and Linux (x86_64 / arm64) support
 - [x] v0.10 Browser transfer, command line tool, optional encrypted transfer, block incoming files, portable mode and silent start
-- [ ] macOS notarized signing, mobile apps (Android / iOS), dark theme and i18n (later)
+- [x] v0.11 Dark theme, screenshot sending, software deployment page
+- [ ] macOS notarized signing, mobile apps (Android / iOS), i18n (later)
 
 ## Author
 

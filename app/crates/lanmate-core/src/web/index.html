@@ -38,6 +38,13 @@
   .tools button { font: inherit; font-size: 13px; color: var(--brand); background: none; border: 0; cursor: pointer; padding: 0; }
   .notice { display: none; background: #fff7e6; border: 1px solid #f3d9a4; color: #7a4b0a; border-radius: 10px; padding: 10px 12px; font-size: 13px; margin-bottom: 14px; }
   footer { color: var(--muted); font-size: 12px; text-align: center; margin-top: 24px; }
+  @media (prefers-color-scheme: dark) {
+    :root { --brand: #f08a45; --brand-soft: #33241a; --text: #f1eee9; --muted: #9c968d; --line: #3a3631; --ok: #4cc276; --bad: #f07171; }
+    body { background: #1c1a18; }
+    section { background: #282522; }
+    .notice { background: #3a2f14; border-color: #5c4a1c; color: #f2cf7a; }
+    .bar { background: #3a3631; }
+  }
 </style>
 </head>
 <body>
