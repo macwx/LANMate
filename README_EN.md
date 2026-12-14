@@ -51,6 +51,7 @@ Typical scenarios:
 | 🖼️ Image Messages | Paste screenshots with Ctrl+V (attached to the input box first, sent with your message); the recipient sees the image inline with click-to-zoom |
 | 📢 Batch Dispatch | Pick files, check multiple machines, push to all — recipients auto-accept; offline machines are queued and can be retried. Recipients can switch to "ask first" in Settings; trusted devices still auto-accept |
 | ⏯️ Transfer Manager | Live speed/ETA display; pause, resume (from breakpoint), and cancel supported |
+| 📥 Inbox | Every file you receive (batch dispatch, manual downloads, browser uploads) is listed under Transfers → Inbox and kept after restart; open its location, remove a record or clear them all without deleting the files |
 | 🌐 Browser Transfer | Phones, tablets and other computers need no app: open this computer's address in a browser to download shared files or upload files into its receive folder |
 | 🔐 Encrypted Transfer | Optional: devices verify each other by certificate fingerprint and exchange files and messages over an encrypted channel; older versions and browsers still connect in plain mode |
 | 🖥️ Command Line | `lanmate-cli` sends files, folders or a text message to a computer on the LAN from a terminal, script or headless server |
@@ -126,7 +127,7 @@ lanMate/
 - **Core**: Rust (stable, std threading model — no tokio; sufficient for LAN scale and compiles fast)
 - **UI**: Tauri 2 + WebView2, vanilla HTML/JS static pages (embedded into the exe at compile time — single-file distribution)
 - **Protocol**: UDP broadcast discovery (2s heartbeat, 10s offline timeout; if no neighbour broadcast is heard for 12 seconds, the app registers with each machine's file station in the subnet so both sides come online) → TCP custom framing (magic `LMN1` + length + JSON, ≤1MiB) → HTTP file station (Range-based resume)
-- **Build pipeline**: `prototype/lanmate-prototype.html` → `tools/build_ui.py` (clientification + 69 static checks) → `cargo build --release`
+- **Build pipeline**: `prototype/lanmate-prototype.html` → `tools/build_ui.py` (clientification + 88 static checks) → `cargo build --release`
 
 ### Port Convention
 
@@ -185,7 +186,7 @@ cargo run
 # Release build (target/release/lanmate-app, or lanmate-app.exe on Windows; single-file, directly runnable)
 cargo build --release
 
-# Run core library tests (43 tests, incl. discovery/messaging/file transfer/fallback registration/browser upload/encrypted transfer e2e and network tools)
+# Run core library tests (47 tests, incl. discovery/messaging/file transfer/fallback registration/browser upload/encrypted transfer e2e, chat history & inbox records, and network tools)
 cargo test -p lanmate-core
 
 # Build installers (.dmg / .deb / .AppImage / NSIS) with the same configuration GitHub Actions uses
@@ -228,12 +229,11 @@ lanmate-cli text --to "Alice" "Meeting at 8"     # send a text message to the re
 On Linux and macOS, make the downloaded CLI executable first: `chmod +x lanmate-cli-*`.
 
 ## Test Suite
-## Test Suite
 
-- **Core unit tests** (43): discovery/messaging/file-station/fallback-registration/browser-upload/encrypted-transfer e2e, protocol codecs, subnet scanning, ping decoding, MAC parsing, magic packet, ARP parsing & OUI lookup, etc.
-- **App unit tests** (3): shortcut (.lnk) creation, registry write/read/delete, install-state shape
-- **UI static checks** (69): dead references, empty-collection guards, feature wiring, version consistency
-- **Headless E2E** (61 total: v0.7 install: 9 + v0.6: 12 + v0.5: 10 + v0.4: 9 + regression: 21): works on locked screens; an injected executor drives the exact same product functions a user would click, with milestone-trace assertions covering dual-machine discovery, messaging, drag-drop send, file station download, batch dispatch, notices, mass image send, export, subnet scan, notes, WoL, ARP, ping_once and install/autostart end-to-end
+- **Core unit tests** (47): discovery/messaging/file-station/fallback-registration/browser-upload/encrypted-transfer e2e, chat history & inbox records, protocol codecs, subnet scanning, ping decoding, MAC parsing, magic packet, ARP parsing & OUI lookup, etc.
+- **App unit tests** (11): shortcut (.lnk) creation, registry write/read/delete, install state, .app bundle path, macOS / Linux autostart files, folder copy, share table persistence, self-update file replacement
+- **UI static checks** (88): dead references, empty-collection guards, feature wiring, version consistency
+- **Headless E2E** (28): works on locked screens; an injected executor drives the exact same product functions a user would click, with milestone-trace assertions covering dual-machine discovery, messaging, drag-drop send, file station download, inbox records, batch dispatch, notices, mass image send, export, subnet scan, notes, WoL, ARP, ping_once, the software deployment page, install/autostart and the NEEDUPD update flow end-to-end
 
 ## Roadmap
 
@@ -245,9 +245,7 @@ On Linux and macOS, make the downloaded CLI executable first: `chmod +x lanmate-
 - [x] v0.6 Wake-on-LAN / ARP neighbors with vendor lookup / continuous ping monitor
 - [x] v0.7 Local install (desktop & Start-menu shortcuts) + launch at startup + one-click uninstall
 - [x] v0.9 macOS (Intel / Apple silicon) and Linux (x86_64 / arm64) support, discovery fallback when broadcast is blocked, receive policy (ask first / trusted devices), live nickname and status sync
-- [ ] Software deployment page (remote silent install, needs a deployment agent)
-- [ ] Persistent receive directory + inbox history
-- [ ] Direct screenshot sending, dark theme, i18n
+- [x] v0.13 Configurable, persisted receive folder + inbox history
 - [x] NSIS installer, plus macOS .dmg and Linux .deb / .AppImage (built automatically on five targets by GitHub Actions)
 - [x] macOS (Intel / Apple silicon) and Linux (x86_64 / arm64) support
 - [x] v0.10 Browser transfer, command line tool, optional encrypted transfer, block incoming files, portable mode and silent start

@@ -727,6 +727,27 @@ fn load_history(
     state.store.load_peer(&peer_id, limit.unwrap_or(200))
 }
 
+/// 收件箱：最近收到的文件（新的在前；重启后仍保留）。
+#[tauri::command]
+fn received_list(
+    state: State<AppState>,
+    limit: Option<i64>,
+) -> Vec<lanmate_core::store::ReceivedRecord> {
+    state.store.list_received(limit.unwrap_or(200))
+}
+
+/// 删除一条收件记录（只删记录，不删文件）。
+#[tauri::command]
+fn received_forget(state: State<AppState>, id: i64) {
+    state.store.forget_received(id);
+}
+
+/// 清空收件记录（只删记录，不删文件）。
+#[tauri::command]
+fn received_clear(state: State<AppState>) {
+    state.store.clear_received();
+}
+
 #[tauri::command]
 fn offer_list(state: State<AppState>) -> Vec<FileOffer> {
     state.offers.read().unwrap().values().cloned().collect()
@@ -817,6 +838,9 @@ fn download_file(
         return;
     };
     let recv_dir = state.recv_dir.lock().unwrap().clone();
+    // 收件箱：下载完成后登记（发送方昵称随记录保存）
+    let inbox = state.store.clone();
+    let peer_name = peer.user.clone();
     let app2 = app.clone();
     let downloads = state.downloads.clone();
     std::thread::spawn(move || {
@@ -837,12 +861,22 @@ fn download_file(
             }
         }
         let done = match result {
-            Ok(p) => DownloadDone {
-                id: file_id,
-                ok: true,
-                path: Some(p.to_string_lossy().into_owned()),
-                error: None,
-            },
+            Ok(p) => {
+                // 文件已完整落盘才登记收件箱；登记失败不影响下载结果
+                if let Ok(meta) = std::fs::metadata(&p) {
+                    let name = p
+                        .file_name()
+                        .map(|n| n.to_string_lossy().into_owned())
+                        .unwrap_or_default();
+                    inbox.record_received(&name, &p.to_string_lossy(), meta.len(), &peer_name);
+                }
+                DownloadDone {
+                    id: file_id,
+                    ok: true,
+                    path: Some(p.to_string_lossy().into_owned()),
+                    error: None,
+                }
+            }
             Err(e) => DownloadDone {
                 id: file_id,
                 ok: false,
@@ -1722,6 +1756,9 @@ fn main() {
             screenshot::open_screenshot_window,
             open_path,
             find_received,
+            received_list,
+            received_forget,
+            received_clear,
             set_nickname,
             cancel_download,
             img_begin,
@@ -1975,7 +2012,18 @@ fn main() {
             identity.upload_dir = Some(recv_dir.clone());
             {
                 let handle = app.handle().clone();
+                let upload_inbox = store.clone();
                 identity.on_upload = Some(Arc::new(move |path, size| {
+                    // 收件箱登记：浏览器上传没有发送方昵称，记为空串
+                    upload_inbox.record_received(
+                        &path
+                            .file_name()
+                            .map(|n| n.to_string_lossy().into_owned())
+                            .unwrap_or_default(),
+                        &path.to_string_lossy(),
+                        size,
+                        "",
+                    );
                     let _ = handle.emit(
                         "browser-upload",
                         serde_json::json!({

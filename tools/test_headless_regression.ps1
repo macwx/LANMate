@@ -9,6 +9,10 @@ $LOG   = "$ROOT\tools\probe.log"
 $CFG   = "$env:APPDATA\lanmate\config.json"
 $script:PASS = @(); $script:FAIL = @()
 function Check($name,$cond){ if($cond){$script:PASS+=$name;Write-Output "[PASS] $name"}else{$script:FAIL+=$name;Write-Output "[FAIL] $name"} }
+# 收件箱（v0.13 起）会把测试下载的 1.png 记进用户真实的聊天历史库：开跑前和结束后各清一次，只删这一条测试记录
+function Clear-E2eInboxRows {
+    python -c "import sqlite3,os; p=os.path.expandvars(r'%APPDATA%\lanmate\chat_history.db'); con=sqlite3.connect(p) if os.path.exists(p) else None; has=con.execute('SELECT 1 FROM sqlite_master WHERE type LIKE ? AND name=?',('table','received')).fetchone() if con else None; print('deleted', con.execute('DELETE FROM received WHERE name=?',('1.png',)).rowcount if has else 0, 'inbox test rows'); con and con.commit(); con and con.close()"
+}
 function ReadProbeLog { if(Test-Path $LOG){ [System.IO.File]::ReadAllText($LOG, [System.Text.Encoding]::UTF8) } else { "" } }
 function PollLog($pattern,$tries){ for($i=0;$i -lt $tries;$i++){ if((ReadProbeLog) -match $pattern){ return $true }; Start-Sleep -Seconds 2 } return $false }
 
@@ -64,6 +68,7 @@ if((Test-Path $CFG) -and -not (Test-Path $BAK)){ Copy-Item $CFG $BAK -Force; Wri
 [System.IO.File]::WriteAllText($CFG, '{ "nickname": "E2E-Tester" }', (New-Object System.Text.UTF8Encoding($false)))
 # clear ONLY probe test rows from chat history
 python -c "import sqlite3,os; p=os.path.expandvars(r'%APPDATA%\lanmate\chat_history.db'); con=sqlite3.connect(p) if os.path.exists(p) else None; print('deleted', con.execute('DELETE FROM messages WHERE peer=?',('probe-e2e-node',)).rowcount if con else 0, 'probe rows'); con and con.commit(); con and con.close()"
+Clear-E2eInboxRows
 
 $dropFile = "$ROOT\tools\e2e_drop_file.txt"
 [System.IO.File]::WriteAllText($dropFile, ("lanmate-e2e-drop-payload-" + ("y"*200) + "`n") * 4000)
@@ -127,6 +132,7 @@ Assert-At $h "at-fs" "1\.png" "R5 file station shows probe shares"
 Assert-At $h "at-download" "传输完成|1\.png" "R6 download completes"
 Assert-At $h "at-transfers" "1\.png" "R9 transfers done list contains 1.png"
 Check "R9b done record carries local path" (Wait-Trace $h "v82-path:[A-Za-z]:\\" 20)
+Check "R20 inbox records the downloaded file with its path" (Wait-Trace $h "inbox-ok" 20)
 Assert-At $h "at-dispatch" "已送达" "R7d dispatch page shows delivered"
 Assert-At $h "at-settings" "关于" "R8 settings modal renders (about)"
 Assert-At $h "at-deploy" "目标电脑" "R19 deploy page renders"
@@ -191,6 +197,8 @@ public class PMH { [DllImport("user32.dll")] public static extern bool PostMessa
 
 # teardown
 Get-Process lanmate-app -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+Start-Sleep -Milliseconds 800
+Clear-E2eInboxRows
 $BAK="$env:APPDATA\lanmate\config.e2e_backup.json"
 if(Test-Path $BAK){ Copy-Item $BAK $CFG -Force; [System.IO.File]::Delete($BAK); Write-Output "user config restored" }
 else{ [System.IO.File]::Delete($CFG) }

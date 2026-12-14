@@ -210,7 +210,7 @@ if gi > 0:
 # 端口：显示真实端口（只读）
 html = html.replace('<input class="pkg-param" style="width:80px" value="9500"><input class="pkg-param" style="width:80px" value="9501"><input class="pkg-param" style="width:80px" value="8899">',
                     '<input class="pkg-param" style="width:80px" value="43110" readonly><input class="pkg-param" style="width:80px" value="43111" readonly><input class="pkg-param" style="width:80px" value="43112" readonly>')
-html = html.replace("版本 1.0.0 · Tauri 2 · Windows / macOS / Linux", "版本 0.12.0 · Tauri 2 · Windows / macOS / Linux")
+html = html.replace("版本 1.0.0 · Tauri 2 · Windows / macOS / Linux", "版本 0.13.0 · Tauri 2 · Windows / macOS / Linux")
 # 接收策略：自动接收开关接真实命令（信任设备列表由 bridge.js 渲染）
 html = html.replace('onclick="showToast(\'原型演示：切换自动接收\')"', 'onclick="toggleAutoRecv(this)"')
 # 「不接收文件」「启动时不显示窗口」两个开关：去掉演示 onclick，由 bridge.js 按 data-bool 绑定真实读写
@@ -327,7 +327,9 @@ if os.path.isdir(emoji_dir):
         manifest[pack] = sorted(files, key=_nat_key)
 
 MANIFEST_JS = '<script>window.__EMOJI_MANIFEST__=' + json.dumps(manifest, ensure_ascii=False) + ';</script>'
-TAIL = ('</script>\n' + MANIFEST_JS + '\n<script src="bridge.js"></script>\n<script src="i18n.js"></script>\n</body>\n</html>\n')
+# 多语言脚本必须先于 bridge.js 加载：bridge 启动时会调用 window.__I18N__.set(配置里的语言)，
+# 顺序反了的话这一步可能赶在 i18n.js 执行之前，界面语言就不能按配置恢复
+TAIL = ('</script>\n' + MANIFEST_JS + '\n<script src="i18n.js"></script>\n<script src="bridge.js"></script>\n</body>\n</html>\n')
 demo_start = html.find("/* 开场演示")
 if demo_start > 0:
     html = html[:demo_start].rstrip() + "\n" + TAIL
@@ -408,11 +410,14 @@ checks = {
     "ARP已接线": "arp_table" in js and "arpRefresh" in js,
     "Ping监控页已加": 'id="toolsPingmon"' in html and 'id="pmChart"' in html and 'id="btnPmToggle"' in html,
     "Ping监控已接线": "ping_once" in js and "pmToggle" in js and "pmDraw" in js,
-    "版本已升0.12.0": "版本 0.12.0" in html,
+    "版本已升0.13.0": "版本 0.13.0" in html,
+    "收件箱页签已加": 'data-ttab="inbox"' in html and 'id="cntInbox"' in html,
+    "收件箱已接线": "received_list" in js and "refreshInbox" in js and "received_forget" in js and "received_clear" in js and "openInboxPath" in js,
     "接收策略已接": "toggleAutoRecv(this)" in html and 'id="trustedPeers"' in html,
     "布尔开关已接": 'data-bool="block_incoming"' in html and 'data-bool="start_hidden"' in html and "原型演示：切换不接收文件" not in html,
     "公告中心已接": 'id="noticeCenterModal"' in html and "clearNotices()" in html,
     "多语言已接": 'src="i18n.js"' in html and 'id="setLang"' in html and "原型演示：切换语言" not in html,
+    "多语言先于桥接层加载": 'src="i18n.js"' in html and 'src="bridge.js"' in html and html.index('src="i18n.js"') < html.index('src="bridge.js"'),
     "截图按钮已接": "startScreenshot()" in html and "原型演示：框选屏幕区域并发送" not in html,
     "主题设置已接": 'id="setTheme"' in html and "原型演示：切换界面主题" not in html and "data-theme=\"dark\"]" in html,
     "加密开关已接": 'id="setTls"' in html and 'id="tlsFp"' in html and "原型演示：切换加密传输" not in html,

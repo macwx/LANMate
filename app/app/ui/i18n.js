@@ -116,6 +116,11 @@
     "身份信息已保存": "Profile saved", "设置失败：": "Setting failed: ", "保存失败：": "Save failed: ",
     "操作失败：": "Operation failed: ", "复制失败，请手动输入：": "Copy failed; please type it manually: ",
     "收到浏览器上传的文件": "File uploaded from a browser", "已保存到接收目录": "Saved to the receive folder",
+    "收件箱": "Inbox", "浏览器上传": "Browser upload", "还没有收到过文件": "No files received yet",
+    "收到的文件会记录在这里，重启后仍保留": "Files you receive are listed here and kept after restart",
+    "清空记录": "Clear records", "已清空收件记录": "Inbox records cleared",
+    "已删除记录（文件仍保留在接收目录）": "Record removed; the file stays in the receive folder",
+    "删除记录": "Remove record",
     "已开启加密传输，几秒内对其他人生效": "Encryption on; takes effect for others within seconds",
     "已关闭加密传输": "Encryption off", "取消信任": "Untrust",
     "已开启：分发的文件自动接收": "On: dispatched files are accepted automatically",
@@ -252,6 +257,8 @@
     [/^全部公告（(\d+)，未读 (\d+)）$/, "All notices ($1, $2 unread)"],
     [/^已送达 (\d+) 台；未送达 (\d+) 台：(.+)$/, "Delivered to $1; not delivered to $2: $3"],
     [/^已送达 (\d+) 台$/, "Delivered to $1"],
+    [/^(.+) → 我$/, "$1 → me"],
+    [/^我 → (.+)$/, "me → $1"],
   ];
 
   let lang = 'zh';
@@ -313,6 +320,8 @@
 
   window.__I18N__ = {
     get() { return lang; },
+    /* 供拼接文案使用：传入中文，英文界面返回译文，查不到或中文界面原样返回 */
+    t(text) { return lang === 'en' ? (translate(text) || text) : text; },
     set(next) {
       lang = next === 'en' ? 'en' : 'zh';
       try { localStorage.setItem('lanmate.lang', lang); } catch (e) { /* ignore */ }

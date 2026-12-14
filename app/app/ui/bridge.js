@@ -224,6 +224,12 @@
           const dn=TRANSFERS.done.find(x=>x.name==="1.png");
           __e2eTrace("v82-path:"+(dn?(dn.path||"<EMPTY>"):"<NO-REC>"));
         }catch(e){__e2eTrace("v82-path-ERR:"+String(e&&e.message||e).slice(0,50))}
+        /* v0.13：收件箱必须登记这次下载（带本地路径），重启后仍可从记录打开 */
+        try{
+          await refreshInbox();
+          const rec=INBOX.find(x=>x.name==="1.png");
+          __e2eTrace(rec&&rec.path?"inbox-ok":"inbox-FAIL:"+(rec?String(rec.path):"none"));
+        }catch(e){__e2eTrace("inbox-ERR:"+String(e&&e.message||e).slice(0,50))}
         await new Promise(r=>setTimeout(r,1500));
         showPage("dispatch");
         __e2eTrace("at-dispatch");
@@ -1272,6 +1278,7 @@
     /* 后端对重复发起的拒绝事件：忽略，绝不能把正在下载的那条任务误杀进“失败” */
     if(!d.ok&&d.error&&d.error.includes("已在下载中"))return;
     activeDl.delete(d.id);
+    if(d.ok)refreshInbox();   /* 收件箱：后端已在落盘时登记，这里刷新列表与角标 */
     const i=TRANSFERS.active.findIndex(x=>x.id===d.id);
     if(i<0)return;
     const t=TRANSFERS.active[i];
@@ -1324,10 +1331,43 @@
     }
     invoke("open_path",{path:p}).catch(e=>showToast("打开失败："+e));
   };
+
+  /* ---- 7b. 收件箱：收到的文件记录（后端 SQLite 持久化，重启后仍能找到） ---- */
+  let INBOX=[];
+  window.refreshInbox=async function(){
+    try{INBOX=await invoke("received_list")}catch(e){INBOX=[]}
+    const c=$("#cntInbox");if(c)c.textContent=INBOX.length;
+    if(state.transferTab==="inbox")renderTransfers();
+  };
+  /* 文件已被移动或删除时退回到接收目录，不让按钮“点了没反应” */
+  window.openInboxPath=async function(id){
+    const r=INBOX.find(x=>x.id===id);
+    if(!r)return;
+    let p=r.path;
+    const kind=await invoke("path_kind",{path:p}).catch(()=>"missing");
+    if(kind!=="file"){showToast("未找到本地文件，已打开接收目录");p=recvDir}
+    invoke("open_path",{path:p}).catch(e=>showToast("打开失败："+e));
+  };
+  window.forgetInbox=async function(id){
+    try{await invoke("received_forget",{id});await refreshInbox();showToast("已删除记录（文件仍保留在接收目录）")}
+    catch(e){showToast("操作失败："+e)}
+  };
+  window.clearInbox=async function(){
+    try{await invoke("received_clear");await refreshInbox();showToast("已清空收件记录")}
+    catch(e){showToast("操作失败："+e)}
+  };
+  function inboxTime(ts){
+    if(!ts)return"";
+    const d=new Date(+ts),p=n=>String(n).padStart(2,"0");
+    return p(d.getMonth()+1)+"-"+p(d.getDate())+" "+p(d.getHours())+":"+p(d.getMinutes());
+  }
+  refreshInbox();
+
   window.renderTransfers=function(){
     $("#cntActive").textContent=TRANSFERS.active.length;
     $("#cntDone").textContent=TRANSFERS.done.length;
     $("#cntFailed").textContent=TRANSFERS.failed.length;
+    const ci=$("#cntInbox");if(ci)ci.textContent=INBOX.length;
     const box=$("#transferList");
     if(state.transferTab==="active"){
       if(!TRANSFERS.active.length){box.innerHTML='<div class="empty-state"><span class="cat">🐱</span>没有进行中的传输</div>';return}
@@ -1352,6 +1392,14 @@
           `<button class="btn btn-text btn-sm" onclick="openTransferPath('${t.id}')">打开文件夹</button>`);
       });
       box.innerHTML=html;
+    }else if(state.transferTab==="inbox"){
+      if(!INBOX.length){box.innerHTML='<div class="empty-state"><span class="cat">📥</span>还没有收到过文件</div>';return}
+      box.innerHTML='<div class="done-sep" style="display:flex;align-items:center;gap:12px">收到的文件会记录在这里，重启后仍保留'
+        +'<button class="btn btn-text btn-sm" style="margin-left:auto" onclick="clearInbox()">清空记录</button></div>'
+        +INBOX.map(r=>rowHTML({id:"in"+r.id,dir:"in",name:r.name,peer:r.peer||(window.__I18N__?window.__I18N__.t("浏览器上传"):"浏览器上传")},
+          `<span class="mono">${inboxTime(r.ts)}</span><span class="mono">${fmtSize(+(r.size||0))}</span>`,
+          `<button class="btn btn-text btn-sm" onclick="openInboxPath(${r.id})">打开文件夹</button>
+           <button class="btn btn-text btn-sm" onclick="forgetInbox(${r.id})">删除记录</button>`)).join("");
     }else{
       box.innerHTML=TRANSFERS.failed.map(t=>rowHTML(t,
         `<span class="tag err">失败</span><span style="font-size:12px;color:var(--danger)">${esc(t.reason)}</span>`,
@@ -1574,6 +1622,7 @@
   }
   listen("browser-upload",ev=>{
     const d=ev.payload||{};
+    refreshInbox();   /* 浏览器上传的文件同样进收件箱 */
     showBanner("收到浏览器上传的文件","「"+(d.name||"文件")+"」（"+fmtSize(+(d.size||0))+"）已保存到接收目录","success",
       ()=>{invoke("open_path",{path:d.dir}).catch(()=>{})});
   });
