@@ -355,6 +355,15 @@ mod tests {
     /// 通过真实 UDP 广播在 10 秒内互相发现并进入在线表。
     #[test]
     fn two_instances_mutual_discovery() {
+        // 有的环境（如 GitHub 的 macOS 运行器）没有可用的广播路由，这项测试无从进行
+        let probe_sock = std::net::UdpSocket::bind("0.0.0.0:0").expect("bind probe socket");
+        probe_sock.set_broadcast(true).expect("set broadcast");
+        if probe_sock.send_to(b"x", "255.255.255.255:43110").is_err() {
+            eprintln!("跳过：当前网络不支持 UDP 广播");
+            return;
+        }
+        drop(probe_sock);
+
         let mut mk = |suffix: &str| {
             let mut p = self_info(None);
             p.id = format!("{}-{}", p.id, suffix);

@@ -16,6 +16,6 @@ sysinfo = { workspace = true }
 rusqlite = { workspace = true }
 dirs = { workspace = true }
 
-# macOS / Linux：地址反解主机名（Windows 用系统自带 nbtstat，不需要额外依赖）
+# macOS / Linux：地址反解主机名直接调用 libc 的 getnameinfo（Windows 用系统自带的 nbtstat）
 [target.'cfg(unix)'.dependencies]
-dns-lookup = "0.9"
+libc = "0.2"

@@ -263,13 +263,41 @@ fn netbios_name(host: &str) -> Option<String> {
     Some(parse_nbtstat_output(&decode_output(&out))?).filter(|s| !s.is_empty())
 }
 
+/// 系统反向解析（getnameinfo，DNS / mDNS 都交给系统解析器）。
+/// 直接调用 libc：dns-lookup 这类封装在解析失败时会调用 res_init()，而 macOS 上该符号
+/// 所在的系统库它没有声明链接，会导致链接失败。
 #[cfg(unix)]
 fn reverse_dns_name(host: &str) -> Option<String> {
-    let ip: IpAddr = host.parse().ok()?;
-    dns_lookup::lookup_addr(&ip)
-        .ok()
-        .map(|s| s.trim().trim_end_matches('.').to_string())
-        .filter(|s| !s.is_empty())
+    let ip: Ipv4Addr = host.parse().ok()?;
+    let sa = libc::sockaddr_in {
+        sin_family: libc::AF_INET as libc::sa_family_t,
+        sin_port: 0,
+        sin_addr: libc::in_addr {
+            s_addr: u32::from(ip).to_be(),
+        },
+        sin_zero: [0; 8],
+    };
+    let mut node = [0 as libc::c_char; 256];
+    // NI_NAMEREQD：必须有名字才返回，不回退成数字地址
+    let rc = unsafe {
+        libc::getnameinfo(
+            &sa as *const libc::sockaddr_in as *const libc::sockaddr,
+            std::mem::size_of::<libc::sockaddr_in>() as libc::socklen_t,
+            node.as_mut_ptr(),
+            node.len() as libc::socklen_t,
+            std::ptr::null_mut(),
+            0,
+            libc::NI_NAMEREQD,
+        )
+    };
+    if rc != 0 {
+        return None;
+    }
+    let name = unsafe { std::ffi::CStr::from_ptr(node.as_ptr()) }
+        .to_string_lossy()
+        .into_owned();
+    let name = name.trim_end_matches('.').to_string();
+    (!name.is_empty()).then_some(name)
 }
 
 /// ping 命令参数。Windows `-n 次数 -w 毫秒`；macOS `-c 次数 -W 毫秒`；Linux `-c 次数 -W 秒`（每次等待 1 秒）。
