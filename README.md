@@ -9,7 +9,7 @@
 [English](README_EN.md) | 简体中文
 
 [![License](https://img.shields.io/badge/License-MIT-orange.svg)](LICENSE)
-[![Platform](https://img.shields.io/badge/Platform-Windows%2010%2B-blue)](https://github.com/macwx/LANMate/releases)
+[![Platform](https://img.shields.io/badge/Platform-Windows%20%7C%20macOS%20%7C%20Linux-blue)](https://github.com/macwx/LANMate/releases)
 [![Rust](https://img.shields.io/badge/Core-Rust-DEA584?logo=rust)](https://www.rust-lang.org/)
 [![Tauri](https://img.shields.io/badge/UI-Tauri%202-FFC131?logo=tauri)](https://tauri.app/)
 
@@ -44,13 +44,13 @@
 
 | 功能 | 说明 |
 |---|---|
-| 🔍 自动发现 | UDP 广播，局域网内节点自动互见，无需手动添加 IP |
+| 🔍 自动发现 | UDP 广播，局域网内节点自动互见，无需手动添加 IP；广播被网络屏蔽时（如企业 Wi-Fi）自动改为逐台登记，仍然能互相发现 |
 | 💬 即时消息 | TCP 直连，送达回执，失败明确提示（对方离线/超时）；聊天记录 SQLite 本地持久化，重开不丢；会话列表与聊天区分界可左右拖拽调宽，输入框可上下拖拽调高 |
-| 🔄 应用自更新 | 无服务器也能更新：局域网内运行新版本的机器即更新源（NEEDUPD 请求 → 对方共享自己的 exe → 走现有断点续传管线下载 → SHA-256 校验 → 改名置换自动重启，旧版自动备份可回滚）；有外网时自动检查 GitHub Releases；支持自定义 latest.json 更新源（企业内网自建）；新版本横幅提醒每版本每天最多一次 |
+| 🔄 应用自更新 | 无服务器也能更新：局域网内运行新版本的机器即更新源（NEEDUPD 请求 → 对方共享自己的 exe → 走现有断点续传管线下载 → SHA-256 校验 → 改名置换自动重启，旧版自动备份可回滚）；有外网时自动检查 GitHub Releases；支持自定义 latest.json 更新源（企业内网自建，可按平台分别指定安装包）；新版本横幅提醒每版本每天最多一次。应用内自动替换重启仅 Windows 支持，macOS / Linux 检测到新版本后引导下载对应的安装包 |
 | 📁 文件互传 | 内置 HTTP 文件站，支持断点续传、SHA-256 完整性校验、中文文件名；下载全程自动重试（连接/响应头/传输中断一律从断点续传，大文件不怕网络抖动） |
 | 🗂️ 文件夹互传 | 把整个文件夹拖进聊天窗，自动打包 zip 后按文件协议发送 |
 | 🖼️ 图片消息 | 截图后 Ctrl+V 直接粘贴发送（先挂附件条，随消息一起发出），对方聊天框内直接预览、点击放大；通过「📎 文件」发送的图片（png/jpg/gif/webp/bmp）同样以图片气泡预览 |
-| 📢 批量分发 | 一次选文件、勾选多台机器，逐台推送并自动接收（离线机器排队，可重试） |
+| 📢 批量分发 | 一次选文件、勾选多台机器，逐台推送并自动接收（离线机器排队，可重试）；接收方可在设置里改为「需确认」，信任的设备仍然自动接收 |
 | ⏯️ 传输管理 | 进度实时显示速度/剩余时间，支持暂停、继续（断点续传）、取消；默认保存目录为「下载\LANMate」，可在设置中更改（持久化） |
 
 ### 办公协同
@@ -80,13 +80,13 @@
 
 | 功能 | 说明 |
 |---|---|
-| 💿 安装到本机 | 一键安装到 `%LOCALAPPDATA%\Programs\LANMate`，自动创建桌面与开始菜单快捷方式（免管理员），支持一键卸载 |
-| 🚀 开机自启 | 登录 Windows 后自动在托盘运行（设置页可随时开关） |
-| 🫥 托盘常驻 | 关闭按钮隐藏到托盘，后台持续收消息；托盘菜单可退出 |
-| 🔔 消息通知 | 未聚焦时系统通知 + 任务栏图标闪烁 |
+| 💿 安装到本机 | Windows：一键安装到 `%LOCALAPPDATA%\Programs\LANMate`，自动创建桌面与开始菜单快捷方式（免管理员）；macOS：把应用复制到「应用程序」文件夹；均支持一键卸载 |
+| 🚀 开机自启 | 登录系统后自动在后台运行（设置页可随时开关；Windows 写注册表 Run 键，macOS 写 LaunchAgent，Linux 写 XDG 自启项） |
+| 🫥 托盘常驻 | 关闭按钮隐藏到托盘，后台持续收消息；托盘菜单可退出（Linux 上托盘依赖桌面环境，关闭即退出） |
+| 🔔 消息通知 | 未聚焦时系统通知，任务栏图标闪烁（Windows）或 Dock 图标跳动（macOS） |
 | ⌨️ 全局热键 | `Alt+Z` 随时呼出主窗口 |
 | 🪟 现代界面 | Tauri 2 + 自绘标题栏，浅色主题，中文界面 |
-| 🔒 隐私安全 | 数据只在两台电脑之间直传，不经过任何第三方；所有持久化数据均在 `%APPDATA%\lanmate` 本地 |
+| 🔒 隐私安全 | 数据只在两台电脑之间直传，不经过任何第三方；所有持久化数据均保存在本机用户目录（Windows `%APPDATA%\lanmate`，macOS `~/Library/Application Support/lanmate`，Linux `~/.config/lanmate`） |
 
 ## 技术架构
 
@@ -95,14 +95,14 @@ lanMate/
 ├── app/                        # Cargo workspace
 │   ├── crates/
 │   │   ├── lanmate-core/       # 协议核心（纯 Rust 库，可独立测试）
-│   │   │   ├── discovery.rs    # UDP 43110 广播发现 + 心跳
+│   │   │   ├── discovery.rs    # UDP 广播发现 + HTTP 兜底 + 心跳
 │   │   │   ├── transport.rs    # TCP 43111 消息（LMN1 帧协议）
 │   │   │   ├── files.rs        # HTTP 43112 文件站（Range 续传）
 │   │   │   ├── assets.rs       # sysinfo 资产采集
 │   │   │   ├── nettools.rs     # 网段扫描 / ping / tracert / 端口探测 / WoL / ARP / OUI 厂商识别
 │   │   │   ├── store.rs        # SQLite 聊天记录
 │   │   │   └── ...
-│   │   └── lanmate-service/    # Windows 服务（预留）
+│   │   └── lanmate-service/    # 后台服务（预留）
 │   └── app/                    # Tauri 2 桌面壳
 │       ├── src/main.rs         # 窗口/命令桥接
 │       ├── ui/                 # 静态前端（原生 HTML/JS，无框架）
@@ -114,7 +114,7 @@ lanMate/
 
 - **核心**：Rust（stable，std 线程模型，未引入 tokio——局域网规模下够用且编译快）
 - **界面**：Tauri 2 + WebView2，前端为原生 HTML/JS 静态页面（编译期嵌入 exe，单文件分发）
-- **协议**：UDP 广播发现（2s 心跳，10s 超时下线）→ TCP 自定义帧协议（magic `LMN1` + 长度 + JSON，≤1MiB）→ HTTP 文件站（Range 断点续传）
+- **协议**：UDP 广播发现（2s 心跳，10s 超时下线；连续 12 秒收不到邻居广播时，改为向网段内每台机器的文件站登记，双方互相上线）→ TCP 自定义帧协议（magic `LMN1` + 长度 + JSON，≤1MiB）→ HTTP 文件站（Range 断点续传）
 - **构建链**：`prototype/lanmate-prototype.html` → `tools/build_ui.py`（客户端化 + 56 项静态检查）→ `cargo build --release`
 
 ### 端口约定
@@ -127,38 +127,57 @@ lanMate/
 
 ## 快速开始
 
-### 方式一：直接运行（推荐）
+### 方式一：下载安装包
 
-1. 从 [Releases](https://github.com/macwx/LANMate/releases) 下载 `lanmate-app.exe`
-2. 拷贝到任意 Windows 10+ 电脑，双击运行
-3. 首次运行如弹出 Windows 防火墙提示，点 **允许访问**（否则无法被发现）
-4. 局域网内的其他电脑做同样操作，列表里就会互相出现
+安装包由 GitHub Actions 自动构建，在 [Releases](https://github.com/macwx/LANMate/releases) 按系统选择：
 
-> 系统要求：Windows 10 及以上，自带 WebView2 运行时（Win11 原生自带；Win10 一般已随 Edge 安装）。
+| 系统 | 下载 | 使用方式 |
+|---|---|---|
+| Windows 10 及以上 | `lanmate-app.exe`（免安装）或 `蓝莓特LANMate_<版本>_x64-setup.exe` | 免安装版拷到任意电脑双击即用；也可在 设置 → 安装到本机 创建快捷方式 |
+| macOS 10.15 及以上 | Apple 芯片：`蓝莓特LANMate_<版本>_aarch64.dmg`；Intel：`蓝莓特LANMate_<版本>_x64.dmg` | 打开 dmg，把应用拖进「应用程序」 |
+| Linux x86_64 / arm64 | `LANMate_<版本>_amd64.deb`、`LANMate_<版本>_aarch64.deb`，或同名 `.AppImage` | `sudo apt install ./LANMate_<版本>_xxx.deb`；AppImage 加可执行权限后直接运行 |
+
+各系统之间可以直接互发消息和文件。首次运行需要放行两项系统授权，否则发现不了其它电脑：
+
+- **Windows**：防火墙提示点 **允许访问**
+- **macOS**：应用没有经过 Apple 公证，首次打开请右键点应用选「打开」，或在「系统设置 → 隐私与安全性」里点 **仍要打开**；系统询问是否允许访问本地网络时选 **允许**
+- **Linux**：GNOME 桌面默认不显示托盘图标，需要的话启用 AppIndicator 扩展
+
+关闭按钮的行为因系统而异：Windows / macOS 隐藏到托盘（退出用托盘菜单）；Linux 的托盘不一定可用，关闭即退出。应用内一键更新（下载后自动替换并重启）同样只在 Windows 提供，macOS / Linux 检测到新版本后会引导下载对应的安装包。
 
 ### 方式二：从源码构建
 
 ```bash
-# 前置条件：Rust stable（MSVC 工具链）+ Visual Studio Build Tools 2022
+# 前置条件：Rust stable，以及各平台的构建依赖
+#   Windows：MSVC 工具链 + Visual Studio Build Tools 2022
+#   macOS：Xcode Command Line Tools（xcode-select --install）
+#   Linux（Debian / Ubuntu）：
+#     sudo apt install libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev libssl-dev build-essential pkg-config
 git clone https://github.com/macwx/LANMate.git
 cd LANMate/app
 
 # 开发版
 cargo run
 
-# 正式版（target/release/lanmate-app.exe，单文件可直接分发）
+# 正式版（target/release/lanmate-app，Windows 为 lanmate-app.exe；单文件可直接运行）
 cargo build --release
 
-# 运行核心库测试（19 项，含发现/消息/文件传输端到端与网络工具单测）
+# 核心库测试（38 项，含发现/消息/文件传输/兜底登记端到端与网络工具单测）
 cargo test -p lanmate-core
+
+# 打安装包（.dmg / .deb / .AppImage / NSIS 安装器），与 GitHub Actions 用的是同一份配置
+npm install -g @tauri-apps/cli@^2
+cd app && tauri build
 ```
+
+Linux 的包名只接受英文，本地打 Linux 安装包时加上 `--config '{"productName":"LANMate"}'`。
 
 ### 双机互传使用流程
 
 1. 两台电脑都运行蓝莓特，左侧列表自动出现对方
 2. 点对方头像进入聊天，输入消息回车发送
 3. 传文件：聊天中点 📎 选择文件，或直接把文件/文件夹拖进聊天窗
-4. 发图片：截图后在输入框 Ctrl+V，对方直接看到图片
+4. 发图片：截图后在输入框 Ctrl+V（macOS 为 ⌘V），对方直接看到图片
 5. 通知全体：机器列表页右上角「📢 发公告」
 
 ### 运维场景速查
@@ -172,8 +191,8 @@ cargo test -p lanmate-core
 
 ## 测试体系
 
-- **核心库单测**（25 项）：发现/消息/文件站端到端、协议编解码、网段扫描、ping 解码、MAC 解析、magic packet、ARP 解析与 OUI 识别等
-- **应用单测**（3 项）：快捷方式 .lnk 生成、注册表读写删、安装状态结构
+- **核心库单测**（38 项）：发现/消息/文件站/兜底登记端到端、协议编解码、网段扫描、各平台 ping 参数与 ARP 输出解析、MAC 解析、magic packet、OUI 识别、对端平台兼容判定等
+- **应用单测**（10 项）：快捷方式 .lnk 生成、注册表读写删、安装状态结构、.app 包路径推导、macOS / Linux 自启文件内容、目录整包复制、共享表持久化、自更新文件置换
 - **UI 静态检查**（69 项）：构建时校验死引用、空集合防护、功能接线、版本号一致性
 - **无头 E2E**（64 项：v0.8 更新链路 1 项 + v0.7 安装专项 9 项 + v0.6 专项 12 项 + v0.5 专项 10 项 + v0.4 专项 9 项 + 回归 23 项）：锁屏可用，通过注入执行器按时间线调用与用户点击完全相同的产品函数，里程碑 trace 同步断言（trace 累积保留全量历史），覆盖双机发现、消息收发、拖拽发送、文件站下载、批量分发、公告、群发图片、导出、网段扫描、便签、WoL、ARP、ping_once、短语按钮接线、图片文件气泡渲染、安装/自启、NEEDUPD 更新链路全流程
 
@@ -187,12 +206,14 @@ cargo test -p lanmate-core
 - [x] v0.6 远程唤醒（WoL）/ ARP 邻居与厂商识别 / Ping 持续监控
 - [x] v0.7 安装到本机（桌面/开始菜单快捷方式）+ 开机自启 + 一键卸载
 - [x] v0.8 应用自更新（局域网 P2P 更新源 + GitHub 检查 + 自定义 latest.json 源 + 自替换重启）
+- [x] v0.9 macOS（Intel / Apple 芯片）与 Linux（x86_64 / arm64）支持、广播不通时的兜底发现、接收策略（需确认 / 信任设备）、昵称与状态修改即时同步
 - [x] 图片重启后仍可预览（共享表持久化）+ 聊天页分界拖宽/输入框拖高
 - [ ] 软件部署页（远程静默安装，需部署代理）
 - [ ] 接收目录持久化 + 收件箱记录
 - [ ] 截图直接发送、深色主题、多语言
-- [ ] NSIS 安装包 / 自动更新
-- [ ] macOS / Linux 支持、传输加密（v2.0 规划）
+- [x] NSIS 安装包，以及 macOS .dmg、Linux .deb / .AppImage（GitHub Actions 五平台自动构建）
+- [x] macOS（Intel / Apple 芯片）与 Linux（x86_64 / arm64）支持
+- [ ] 传输加密、macOS 公证签名（v2.0 规划）
 
 ## 作者
 

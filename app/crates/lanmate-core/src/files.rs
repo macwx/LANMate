@@ -3,13 +3,16 @@
 //! 路由：
 //! - GET /list        → 在架文件列表 JSON（不含本地路径）
 //! - GET /file/{id}   → 下载文件，支持 `Range: bytes=S-` / `bytes=S-E`
+//! - GET /info        → 本机身份 JSON（供兜底发现识别对方是不是蓝莓特）
+//! - POST /announce   → 登记对端（请求体为对端身份 JSON），响应为本机身份。
+//!                      广播不通时，双方靠这一个请求互相进入在线表。
 
 use std::collections::BTreeMap;
 use std::io::{Read, Write};
-use std::net::{SocketAddr, TcpListener, TcpStream};
+use std::net::{IpAddr, SocketAddr, TcpListener, TcpStream};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, RwLock};
+use std::sync::{Arc, Mutex, RwLock};
 use std::thread::JoinHandle;
 use std::time::Duration;
 
@@ -17,6 +20,8 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 use crate::error::{LanError, Result};
+use crate::peer::PeerInfo;
+use crate::peer::PeerTable;
 
 /// 一个在架共享文件（对端可见的元数据，绝不暴露本地路径）。
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -96,10 +101,29 @@ impl Drop for StationHandle {
     }
 }
 
-/// 启动 HTTP 文件站（监听 0.0.0.0:port）。
-pub fn start_station(port: u16, offers: OfferTable) -> Result<StationHandle> {
+/// 文件站对外提供的身份信息：`/info` 返回本机身份，`/announce` 把对端登记进在线表。
+#[derive(Clone)]
+pub struct StationIdentity {
+    /// 本机身份（昵称、状态等修改后即时生效，不必重启）
+    pub self_peer: Arc<Mutex<PeerInfo>>,
+    pub peers: Arc<PeerTable>,
+}
+
+impl StationIdentity {
+    /// 对外披露的本机身份：地址由对端按连接来源记录，文件站端口填实际监听端口。
+    fn info(&self, port: u16) -> PeerInfo {
+        let mut me = self.self_peer.lock().unwrap().clone();
+        me.addr = IpAddr::V4(std::net::Ipv4Addr::UNSPECIFIED);
+        me.http_port = port;
+        me
+    }
+}
+
+/// 启动 HTTP 文件站（监听 0.0.0.0:port）。`identity` 为 None 时不提供 /info 与 /announce。
+pub fn start_station(port: u16, offers: OfferTable, identity: Option<StationIdentity>) -> Result<StationHandle> {
     let listener = TcpListener::bind(("0.0.0.0", port))?;
     listener.set_nonblocking(true)?;
+    let actual_port = listener.local_addr()?.port();
     let stop = Arc::new(AtomicBool::new(false));
 
     let stop_c = stop.clone();
@@ -110,12 +134,13 @@ pub fn start_station(port: u16, offers: OfferTable) -> Result<StationHandle> {
                 break;
             }
             match listener.accept() {
-                Ok((stream, _)) => {
+                Ok((stream, peer)) => {
                     let offers = offers.clone();
+                    let identity = identity.clone();
                     std::thread::spawn(move || {
                         let _ = stream.set_read_timeout(Some(Duration::from_secs(10)));
                         let _ = stream.set_write_timeout(Some(Duration::from_secs(30)));
-                        let _ = handle_conn(stream, &offers);
+                        let _ = handle_conn(stream, peer.ip(), actual_port, &offers, identity.as_ref());
                     });
                 }
                 Err(ref e)
@@ -138,26 +163,30 @@ struct HttpRequest {
     method: String,
     path: String,
     headers: BTreeMap<String, String>,
+    /// 请求体（目前只有 POST /announce 的 JSON，上限 32 KiB）
+    body: Vec<u8>,
 }
 
+const MAX_REQUEST_BODY: usize = 32 * 1024;
+
 fn read_request(stream: &mut TcpStream) -> Result<HttpRequest> {
-    let mut buf = Vec::with_capacity(1024);
-    let mut chunk = [0u8; 512];
+    let mut buf = Vec::with_capacity(2048);
+    let mut chunk = [0u8; 1024];
     let end = b"\r\n\r\n";
-    loop {
+    let head_end = loop {
         let n = stream.read(&mut chunk)?;
         if n == 0 {
             return Err(LanError::BadFrame("连接提前关闭".into()));
         }
         buf.extend_from_slice(&chunk[..n]);
-        if buf.windows(4).any(|w| w == end) {
-            break;
+        if let Some(pos) = buf.windows(4).position(|w| w == end) {
+            break pos;
         }
         if buf.len() > 16 * 1024 {
             return Err(LanError::BadFrame("请求头过大".into()));
         }
-    }
-    let text = String::from_utf8_lossy(&buf);
+    };
+    let text = String::from_utf8_lossy(&buf[..head_end]);
     let mut lines = text.lines();
     let first = lines.next().unwrap_or_default();
     let mut parts = first.split_whitespace();
@@ -169,10 +198,28 @@ fn read_request(stream: &mut TcpStream) -> Result<HttpRequest> {
             headers.insert(k.trim().to_lowercase(), v.trim().to_string());
         }
     }
+    // 请求体可能随请求头同批到达，也可能要再读：按 Content-Length 补齐
+    let content_len = headers
+        .get("content-length")
+        .and_then(|v| v.parse::<usize>().ok())
+        .unwrap_or(0);
+    if content_len > MAX_REQUEST_BODY {
+        return Err(LanError::BadFrame("请求体过大".into()));
+    }
+    let mut body = buf[head_end + 4..].to_vec();
+    while body.len() < content_len {
+        let n = stream.read(&mut chunk)?;
+        if n == 0 {
+            return Err(LanError::BadFrame("请求体未读完即断开".into()));
+        }
+        body.extend_from_slice(&chunk[..n]);
+    }
+    body.truncate(content_len);
     Ok(HttpRequest {
         method,
         path,
         headers,
+        body,
     })
 }
 
@@ -215,7 +262,24 @@ fn http_error(stream: &mut TcpStream, code: u16, msg: &str, extra: Option<String
     stream.write_all(msg.as_bytes())
 }
 
-fn handle_conn(mut stream: TcpStream, offers: &OfferTable) -> Result<()> {
+fn json_response(stream: &mut TcpStream, value: &PeerInfo) -> Result<()> {
+    let body = serde_json::to_vec(value)?;
+    let head = format!(
+        "HTTP/1.1 200 OK\r\nContent-Type: application/json; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+        body.len()
+    );
+    stream.write_all(head.as_bytes())?;
+    stream.write_all(&body)?;
+    Ok(())
+}
+
+fn handle_conn(
+    mut stream: TcpStream,
+    src: IpAddr,
+    port: u16,
+    offers: &OfferTable,
+    identity: Option<&StationIdentity>,
+) -> Result<()> {
     let req = match read_request(&mut stream) {
         Ok(r) => r,
         Err(_) => return Ok(()), // 对端主动断开等，静默
@@ -230,6 +294,21 @@ fn handle_conn(mut stream: TcpStream, offers: &OfferTable) -> Result<()> {
             );
             stream.write_all(head.as_bytes())?;
             stream.write_all(&body)?;
+        }
+        ("GET", "/info") if identity.is_some() => {
+            json_response(&mut stream, &identity.unwrap().info(port))?;
+        }
+        ("POST", "/announce") if identity.is_some() => {
+            let id = identity.unwrap();
+            let Ok(mut peer) = serde_json::from_slice::<PeerInfo>(&req.body) else {
+                return http_error(&mut stream, 400, "登记报文无法解析", None).map_err(LanError::from);
+            };
+            // 自己（多网卡回环扫描到自己）不进在线表；地址以连接来源为准，防多网卡错配
+            if peer.id != id.self_peer.lock().unwrap().id {
+                peer.addr = src;
+                id.peers.upsert(peer);
+            }
+            json_response(&mut stream, &id.info(port))?;
         }
         ("GET", p) if p.starts_with("/file/") => {
             let id = percent_decode(p.trim_start_matches("/file/"));
@@ -394,6 +473,27 @@ pub fn fetch_list(addr: SocketAddr) -> Result<Vec<FileOffer>> {
         return Err(LanError::BadFrame(format!("/list 返回 {status}")));
     }
     Ok(serde_json::from_slice(&body)?)
+}
+
+/// 兜底发现：向对端文件站登记本机（POST /announce），对端会把本机加入它的在线表，
+/// 响应体是对端的身份。旧版本蓝莓特的文件站没有这个接口，返回 404，按失败处理即可。
+pub fn announce(addr: SocketAddr, timeout: Duration, self_peer: &PeerInfo) -> Result<PeerInfo> {
+    let mut s = TcpStream::connect_timeout(&addr, timeout)
+        .map_err(|e| LanError::PeerUnreachable(format!("{addr}: {e}")))?;
+    s.set_read_timeout(Some(Duration::from_millis(1500)))?;
+    s.set_write_timeout(Some(Duration::from_millis(1500)))?;
+    let body = serde_json::to_vec(self_peer)?;
+    let req = format!(
+        "POST /announce HTTP/1.1\r\nHost: {addr}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+        body.len()
+    );
+    s.write_all(req.as_bytes())?;
+    s.write_all(&body)?;
+    let (status, _, resp) = parse_response(&mut s, true)?;
+    if status != 200 {
+        return Err(LanError::BadFrame(format!("/announce 返回 {status}")));
+    }
+    Ok(serde_json::from_slice(&resp)?)
 }
 
 /// 下载（带断点续传 + 取消）。目标文件为 `dest_dir/name`，下载中写入 `name.part`。
@@ -647,7 +747,7 @@ mod tests {
 
         let table = new_table();
         table.write().unwrap().insert(offer.id.clone(), offer.clone());
-        let mut station = start_station(HTTP_PORT + 1, table).expect("起站");
+        let mut station = start_station(HTTP_PORT + 1, table, None).expect("起站");
         std::thread::sleep(Duration::from_millis(200));
 
         let addr: SocketAddr = format!("127.0.0.1:{}", HTTP_PORT + 1).parse().unwrap();
@@ -686,5 +786,68 @@ mod tests {
 
         station.stop();
         let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    /// 兜底发现端到端：/info 返回本机身份；POST /announce 把对端登记进在线表并回传本机身份；
+    /// 自己登记自己不进表；未启用身份的文件站（旧版本）对这些路径返回 404。
+    #[test]
+    fn announce_registers_both_sides() {
+        // 避开联测探针使用的 43113 / 43115
+        let port = HTTP_PORT + 20;
+        let me = Arc::new(Mutex::new(crate::discovery::self_info(Some("本机".into()))));
+        let peers = Arc::new(PeerTable::new());
+        let mut station = start_station(
+            port,
+            new_table(),
+            Some(StationIdentity {
+                self_peer: me.clone(),
+                peers: peers.clone(),
+            }),
+        )
+        .expect("起站");
+        std::thread::sleep(Duration::from_millis(200));
+        let addr: SocketAddr = format!("127.0.0.1:{port}").parse().unwrap();
+
+        // /info
+        let mut s = connect_http(addr).unwrap();
+        s.write_all(b"GET /info HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n")
+            .unwrap();
+        let (status, _, body) = parse_response(&mut s, true).unwrap();
+        assert_eq!(status, 200);
+        let info: PeerInfo = serde_json::from_slice(&body).unwrap();
+        assert_eq!(info.user, "本机");
+        assert_eq!(info.http_port, port, "文件站端口填实际监听端口");
+
+        // /announce：对端登记进表，响应是本机身份
+        let mut other = crate::discovery::self_info(Some("对端".into()));
+        other.id = "peer-other".into();
+        other.user = "对端".into();
+        let got = announce(addr, Duration::from_millis(800), &other).expect("登记应成功");
+        assert_eq!(got.id, me.lock().unwrap().id);
+        let seen = peers.snapshot();
+        assert_eq!(seen.len(), 1);
+        assert_eq!(seen[0].id, "peer-other");
+        assert_eq!(seen[0].addr, IpAddr::V4(std::net::Ipv4Addr::LOCALHOST), "对端地址以连接来源为准");
+
+        // 自己登记自己（多网卡回环扫描到自己）不进在线表
+        // （先克隆再调用：登记期间文件站线程也要读这把锁，不能拿着锁等网络响应）
+        let me_now = me.lock().unwrap().clone();
+        announce(addr, Duration::from_millis(800), &me_now).unwrap();
+        assert_eq!(peers.snapshot().len(), 1, "自己不应出现在自己的在线表里");
+
+        // 报文不合法 → 400
+        let mut s = connect_http(addr).unwrap();
+        s.write_all(b"POST /announce HTTP/1.1\r\nHost: x\r\nContent-Length: 5\r\nConnection: close\r\n\r\nhello").unwrap();
+        let (status, _, _) = parse_response(&mut s, true).unwrap();
+        assert_eq!(status, 400);
+
+        station.stop();
+
+        // 旧版本的文件站没有这个接口
+        let mut legacy = start_station(HTTP_PORT + 21, new_table(), None).expect("起站");
+        std::thread::sleep(Duration::from_millis(200));
+        let legacy_addr: SocketAddr = format!("127.0.0.1:{}", HTTP_PORT + 21).parse().unwrap();
+        assert!(announce(legacy_addr, Duration::from_millis(800), &other).is_err());
+        legacy.stop();
     }
 }

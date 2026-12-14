@@ -9,7 +9,7 @@ Pure P2P · No Server · No Account · Ready Out of the Box
 English | [简体中文](README.md)
 
 [![License](https://img.shields.io/badge/License-MIT-orange.svg)](LICENSE)
-[![Platform](https://img.shields.io/badge/Platform-Windows%2010%2B-blue)](https://github.com/macwx/LANMate/releases)
+[![Platform](https://img.shields.io/badge/Platform-Windows%20%7C%20macOS%20%7C%20Linux-blue)](https://github.com/macwx/LANMate/releases)
 [![Rust](https://img.shields.io/badge/Core-Rust-DEA584?logo=rust)](https://www.rust-lang.org/)
 [![Tauri](https://img.shields.io/badge/UI-Tauri%202-FFC131?logo=tauri)](https://tauri.app/)
 
@@ -44,12 +44,12 @@ Typical scenarios:
 
 | Feature | Description |
 |---|---|
-| 🔍 Auto Discovery | UDP broadcast; peers on the LAN see each other automatically, no manual IP setup |
+| 🔍 Auto Discovery | UDP broadcast; peers on the LAN see each other automatically, no manual IP setup. If broadcast is blocked (e.g. by corporate Wi-Fi), peers fall back to registering with each machine directly |
 | 💬 Instant Messaging | Direct TCP connection with delivery receipts; failures are explicitly reported (offline/timeout). Chat history persists locally in SQLite |
 | 📁 File Transfer | Built-in HTTP file station with resume support, SHA-256 integrity checks, and Unicode filenames |
 | 🗂️ Folder Transfer | Drag a whole folder into the chat window — it is zipped automatically and sent via the file protocol |
 | 🖼️ Image Messages | Paste screenshots with Ctrl+V (attached to the input box first, sent with your message); the recipient sees the image inline with click-to-zoom |
-| 📢 Batch Dispatch | Pick files, check multiple machines, push to all — recipients auto-accept; offline machines are queued and can be retried |
+| 📢 Batch Dispatch | Pick files, check multiple machines, push to all — recipients auto-accept; offline machines are queued and can be retried. Recipients can switch to "ask first" in Settings; trusted devices still auto-accept |
 | ⏯️ Transfer Manager | Live speed/ETA display; pause, resume (from breakpoint), and cancel supported |
 
 ### Office Collaboration
@@ -79,13 +79,13 @@ Typical scenarios:
 
 | Feature | Description |
 |---|---|
-| 💿 Install locally | One-click install to `%LOCALAPPDATA%\Programs\LANMate` with desktop & Start-menu shortcuts (no admin needed); one-click uninstall |
-| 🚀 Launch at startup | Runs in tray after Windows login (toggle in Settings) |
-| 🫥 System Tray | The close button hides to tray; messages keep arriving in the background |
-| 🔔 Notifications | System notification + taskbar icon flash when unfocused |
+| 💿 Install locally | Windows: one-click install to `%LOCALAPPDATA%\Programs\LANMate` with desktop & Start-menu shortcuts (no admin needed); macOS: copies the app into `/Applications`; one-click uninstall |
+| 🚀 Launch at startup | Runs in the background after login (toggle in Settings; registry Run key on Windows, LaunchAgent on macOS, XDG autostart entry on Linux) |
+| 🫥 System Tray | The close button hides to tray; messages keep arriving in the background (on Linux the window closes and the app exits, since trays are not reliably available) |
+| 🔔 Notifications | System notification, plus taskbar flash (Windows) or Dock bounce (macOS) when unfocused |
 | ⌨️ Global Hotkey | `Alt+Z` summons the main window anytime |
 | 🪟 Modern UI | Tauri 2 with a custom title bar, light theme, Chinese interface |
-| 🔒 Privacy First | Data flows directly between the two machines, never through any third party; all persisted data stays in `%APPDATA%\lanmate` |
+| 🔒 Privacy First | Data flows directly between the two machines, never through any third party; all persisted data stays in the local user directory (`%APPDATA%\lanmate` on Windows, `~/Library/Application Support/lanmate` on macOS, `~/.config/lanmate` on Linux) |
 
 ## Architecture
 
@@ -94,14 +94,14 @@ lanMate/
 ├── app/                        # Cargo workspace
 │   ├── crates/
 │   │   ├── lanmate-core/       # Protocol core (pure Rust library, independently testable)
-│   │   │   ├── discovery.rs    # UDP 43110 broadcast discovery + heartbeat
+│   │   │   ├── discovery.rs    # UDP broadcast discovery + HTTP fallback + heartbeat
 │   │   │   ├── transport.rs    # TCP 43111 messaging (LMN1 frame protocol)
 │   │   │   ├── files.rs        # HTTP 43112 file station (Range resume)
 │   │   │   ├── assets.rs       # sysinfo-based asset collection
 │   │   │   ├── nettools.rs     # Subnet scan / ping / traceroute / port check / WoL / ARP / OUI vendor lookup
 │   │   │   ├── store.rs        # SQLite chat history
 │   │   │   └── ...
-│   │   └── lanmate-service/    # Windows service (reserved)
+│   │   └── lanmate-service/    # Background service (reserved)
 │   └── app/                    # Tauri 2 desktop shell
 │       ├── src/main.rs         # Window / command bridge
 │       ├── ui/                 # Static frontend (vanilla HTML/JS, no framework)
@@ -113,7 +113,7 @@ lanMate/
 
 - **Core**: Rust (stable, std threading model — no tokio; sufficient for LAN scale and compiles fast)
 - **UI**: Tauri 2 + WebView2, vanilla HTML/JS static pages (embedded into the exe at compile time — single-file distribution)
-- **Protocol**: UDP broadcast discovery (2s heartbeat, 10s offline timeout) → TCP custom framing (magic `LMN1` + length + JSON, ≤1MiB) → HTTP file station (Range-based resume)
+- **Protocol**: UDP broadcast discovery (2s heartbeat, 10s offline timeout; if no neighbour broadcast is heard for 12 seconds, the app registers with each machine's file station in the subnet so both sides come online) → TCP custom framing (magic `LMN1` + length + JSON, ≤1MiB) → HTTP file station (Range-based resume)
 - **Build pipeline**: `prototype/lanmate-prototype.html` → `tools/build_ui.py` (clientification + 69 static checks) → `cargo build --release`
 
 ### Port Convention
@@ -126,31 +126,50 @@ lanMate/
 
 ## Getting Started
 
-### Option 1: Run Directly (Recommended)
+### Option 1: Download
 
-1. Download `lanmate-app.exe` from [Releases](https://github.com/macwx/LANMate/releases)
-2. Copy it to any Windows 10+ machine and double-click to run
-3. If Windows Firewall prompts on first run, click **Allow access** (otherwise you cannot be discovered)
-4. Repeat on other computers in the LAN — peers will appear in each other's list
+Installers are built by GitHub Actions; pick the one for your OS on the [Releases](https://github.com/macwx/LANMate/releases) page:
 
-> Requirements: Windows 10 or later with the WebView2 runtime (bundled with Win11; usually installed with Edge on Win10).
+| OS | Download | How to use |
+|---|---|---|
+| Windows 10+ | `lanmate-app.exe` (portable) or `蓝莓特LANMate_<version>_x64-setup.exe` | Copy the portable exe anywhere and double-click; or create shortcuts via Settings → Install |
+| macOS 10.15+ | Apple silicon: `蓝莓特LANMate_<version>_aarch64.dmg`; Intel: `蓝莓特LANMate_<version>_x64.dmg` | Open the dmg and drag the app to Applications |
+| Linux x86_64 / arm64 | `LANMate_<version>_amd64.deb`, `LANMate_<version>_aarch64.deb`, or the matching `.AppImage` | `sudo apt install ./LANMate_<version>_xxx.deb`; make the AppImage executable and run it |
+
+Machines on different systems can message each other and exchange files directly. Two system prompts must be allowed on first run, otherwise peers cannot be discovered:
+
+- **Windows**: click **Allow access** in the firewall prompt
+- **macOS**: the app is not notarized by Apple, so right-click it and choose **Open** the first time (or click **Open Anyway** in System Settings → Privacy & Security); choose **Allow** when asked for local-network access
+- **Linux**: GNOME hides tray icons by default; enable the AppIndicator extension if you want one
+
+The close button hides the window to the tray on Windows / macOS (quit from the tray menu); on Linux it quits the app. In-app update with automatic replacement and restart is Windows-only; on macOS / Linux a new version leads you to the matching installer.
 
 ### Option 2: Build from Source
 
 ```bash
-# Prerequisites: Rust stable (MSVC toolchain) + Visual Studio Build Tools 2022
+# Prerequisites: Rust stable, plus per-platform build dependencies
+#   Windows: MSVC toolchain + Visual Studio Build Tools 2022
+#   macOS: Xcode Command Line Tools (xcode-select --install)
+#   Linux (Debian / Ubuntu):
+#     sudo apt install libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev libssl-dev build-essential pkg-config
 git clone https://github.com/macwx/LANMate.git
 cd LANMate/app
 
 # Development build
 cargo run
 
-# Release build (target/release/lanmate-app.exe, single-file distributable)
+# Release build (target/release/lanmate-app, or lanmate-app.exe on Windows; single-file, directly runnable)
 cargo build --release
 
-# Run core library tests (19 tests, incl. discovery/messaging/file-transfer e2e and network tools)
+# Run core library tests (38 tests, incl. discovery/messaging/file-transfer/fallback-registration e2e and network tools)
 cargo test -p lanmate-core
+
+# Build installers (.dmg / .deb / .AppImage / NSIS) with the same configuration GitHub Actions uses
+npm install -g @tauri-apps/cli@^2
+cd app && tauri build
 ```
+
+Linux package names must be ASCII; add `--config '{"productName":"LANMate"}'` when bundling for Linux locally.
 
 ### Peer-to-peer Usage Workflow
 
@@ -171,7 +190,7 @@ cargo test -p lanmate-core
 
 ## Test Suite
 
-- **Core unit tests** (25): discovery/messaging/file-station e2e, protocol codecs, subnet scanning, ping decoding, MAC parsing, magic packet, ARP parsing & OUI lookup, etc.
+- **Core unit tests** (38): discovery/messaging/file-station/fallback-registration e2e, protocol codecs, subnet scanning, ping decoding, MAC parsing, magic packet, ARP parsing & OUI lookup, etc.
 - **App unit tests** (3): shortcut (.lnk) creation, registry write/read/delete, install-state shape
 - **UI static checks** (69): dead references, empty-collection guards, feature wiring, version consistency
 - **Headless E2E** (61 total: v0.7 install: 9 + v0.6: 12 + v0.5: 10 + v0.4: 9 + regression: 21): works on locked screens; an injected executor drives the exact same product functions a user would click, with milestone-trace assertions covering dual-machine discovery, messaging, drag-drop send, file station download, batch dispatch, notices, mass image send, export, subnet scan, notes, WoL, ARP, ping_once and install/autostart end-to-end
@@ -185,11 +204,13 @@ cargo test -p lanmate-core
 - [x] v0.5 Toolbox (subnet scan / network diagnostics / quick folders) + quick notes
 - [x] v0.6 Wake-on-LAN / ARP neighbors with vendor lookup / continuous ping monitor
 - [x] v0.7 Local install (desktop & Start-menu shortcuts) + launch at startup + one-click uninstall
+- [x] v0.9 macOS (Intel / Apple silicon) and Linux (x86_64 / arm64) support, discovery fallback when broadcast is blocked, receive policy (ask first / trusted devices), live nickname and status sync
 - [ ] Software deployment page (remote silent install, needs a deployment agent)
 - [ ] Persistent receive directory + inbox history
 - [ ] Direct screenshot sending, dark theme, i18n
-- [ ] NSIS installer / auto-update
-- [ ] macOS / Linux support, encrypted transfer (planned for v2.0)
+- [x] NSIS installer, plus macOS .dmg and Linux .deb / .AppImage (built automatically on five targets by GitHub Actions)
+- [x] macOS (Intel / Apple silicon) and Linux (x86_64 / arm64) support
+- [ ] Encrypted transfer, macOS notarized signing (planned for v2.0)
 
 ## Author
 

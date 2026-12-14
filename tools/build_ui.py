@@ -187,11 +187,7 @@ html = re.sub(r'function renderDeployStep\(step,body\)\{.*?\n\}\n(?=function )',
 html = re.sub(r'function toggleDeploySwitch\(btn\)\{.*?\n\}\n', "", html, flags=re.S)
 html = re.sub(r'function runDeployTimer\(\)\{.*?\n\}\n', "", html, flags=re.S)
 
-# 14. 设置模态精简
-html = html.replace('<button data-anchor="set-receive"><svg class="ic ic-s"><use href="#ic-shield"/></svg>接收策略</button>', "")
-gi = html.find('<div class="set-group" id="set-receive">')
-if gi > 0:
-    html = remove_div_block(html, gi)
+# 14. 设置模态精简（「接收策略」分组已接真实实现：自动接收分发文件 + 信任的设备，保留）
 html = drop_row(html, 's-name">分组')
 html = drop_row(html, "启动时最小化到托盘")
 html = drop_row(html, "并发传输数")
@@ -214,7 +210,9 @@ if gi > 0:
 # 端口：显示真实端口（只读）
 html = html.replace('<input class="pkg-param" style="width:80px" value="9500"><input class="pkg-param" style="width:80px" value="9501"><input class="pkg-param" style="width:80px" value="8899">',
                     '<input class="pkg-param" style="width:80px" value="43110" readonly><input class="pkg-param" style="width:80px" value="43111" readonly><input class="pkg-param" style="width:80px" value="43112" readonly>')
-html = html.replace("版本 1.0.0 · Tauri 2 · Windows 10+", "版本 0.8.2 · Tauri 2 · Windows 10+")
+html = html.replace("版本 1.0.0 · Tauri 2 · Windows / macOS / Linux", "版本 0.9.0 · Tauri 2 · Windows / macOS / Linux")
+# 接收策略：自动接收开关接真实命令（信任设备列表由 bridge.js 渲染）
+html = html.replace('onclick="showToast(\'原型演示：切换自动接收\')"', 'onclick="toggleAutoRecv(this)"')
 
 # 4b. 掏空全部演示数据常量（运行时数据一律由 bridge.js 注入，杜绝任何原型残留）
 html = re.sub(r"const GROUPS = \[.*?\];", 'const GROUPS = ["局域网"];', html, count=1, flags=re.S)
@@ -394,7 +392,8 @@ checks = {
     "ARP已接线": "arp_table" in js and "arpRefresh" in js,
     "Ping监控页已加": 'id="toolsPingmon"' in html and 'id="pmChart"' in html and 'id="btnPmToggle"' in html,
     "Ping监控已接线": "ping_once" in js and "pmToggle" in js and "pmDraw" in js,
-    "版本已升0.8.2": "版本 0.8.2" in html,
+    "版本已升0.9.0": "版本 0.9.0" in html,
+    "接收策略已接": "toggleAutoRecv(this)" in html and 'id="trustedPeers"' in html,
     "传输行文字槽位固定宽": ".tr-line2 .t-rate{min-width:88px}" in html and "tr-txt" in js,
     "检查更新已接线": 'id="updStateTxt"' in html and "checkForUpdate" in js and "request_update" in js and "apply_self_update" in js,
     "更新源已接线": 'id="setUpdateUrl"' in html and "get_update_url" in js and "set_update_url" in js,

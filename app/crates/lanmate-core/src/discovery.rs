@@ -1,23 +1,33 @@
-//! UDP 广播发现：周期 announce + 常驻监听 + 心跳超时下线。
+//! 对端发现：UDP 广播（主）+ HTTP 兜底（辅），心跳超时下线。
 //!
-//! 报文：magic "LANMATE" + '\n' + JSON(PeerInfo)。
+//! 广播报文：magic "LANMATE" + '\n' + JSON(PeerInfo)。
+//!
+//! 兜底发现（借鉴 LocalSend 的做法）：广播在某些网络里不通（企业 Wi-Fi 禁广播、
+//! 系统拦截 UDP 等），此时本机连续 12 秒收不到任何邻居的广播，就逐个 IP 向网段内
+//! 机器的文件站发 `POST /announce` 登记自己：对方返回它的身份并互相进入在线表。
+//! 靠兜底找到的邻居每 5 秒重新登记一次保活；全量扫描按 12s → 22s → 42s → 62s → 每 60 秒
+//! 的节奏进行，广播恢复后停止。旧版本蓝莓特的文件站没有该接口，会被自然跳过。
 
-use std::net::UdpSocket;
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Arc;
+use std::collections::BTreeSet;
+use std::net::{IpAddr, Ipv4Addr, SocketAddr, UdpSocket};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use serde_json::json;
 
 use crate::config::{
     ANNOUNCE_INTERVAL_SECS, DISCOVERY_MAGIC, DISCOVERY_PORT, PROTOCOL_VERSION,
-    hostname, load_or_create_node_id,
+    load_or_create_node_id,
 };
 use crate::error::Result;
 use crate::peer::{PeerInfo, PeerTable};
-use crate::util::{broadcast_addrs, display_user};
+use crate::platform::{arch_id, display_user, hostname, os_id};
+use crate::util::broadcast_addrs;
 
+/// 多久收不到邻居广播就认为广播不通，启动 HTTP 兜底。
+const UDP_QUIET_MS: u64 = 12_000;
 
 /// 把 PeerInfo 编码为发现报文。
 pub fn encode_packet(peer: &PeerInfo) -> Vec<u8> {
@@ -51,6 +61,7 @@ pub struct DiscoveryHandle {
     pub peers: Arc<PeerTable>,
     announcer: Option<JoinHandle<()>>,
     listener: Option<JoinHandle<()>>,
+    fallback: Option<JoinHandle<()>>,
 }
 
 impl DiscoveryHandle {
@@ -59,13 +70,16 @@ impl DiscoveryHandle {
         self.peers.snapshot()
     }
 
-    /// 停止广播与监听。
+    /// 停止广播、监听与兜底扫描。
     pub fn stop(&mut self) {
         self.stop.store(true, Ordering::SeqCst);
         if let Some(h) = self.announcer.take() {
             let _ = h.join();
         }
         if let Some(h) = self.listener.take() {
+            let _ = h.join();
+        }
+        if let Some(h) = self.fallback.take() {
             let _ = h.join();
         }
     }
@@ -83,7 +97,8 @@ pub fn self_info(user: Option<String>) -> PeerInfo {
         id: load_or_create_node_id(),
         device: hostname(),
         user: user.unwrap_or_else(display_user),
-        os: "windows".into(),
+        os: os_id().into(),
+        arch: Some(arch_id().into()),
         version: env!("CARGO_PKG_VERSION").into(),
         addr: "0.0.0.0".parse().unwrap(),
         tcp_port: crate::TCP_PORT,
@@ -95,34 +110,43 @@ pub fn self_info(user: Option<String>) -> PeerInfo {
 
 /// 启动发现服务：每 2 秒向全网段广播自身信息，并监听 43110 收集对端。
 pub fn start(self_peer: PeerInfo) -> Result<DiscoveryHandle> {
+    start_shared(Arc::new(Mutex::new(self_peer)))
+}
+
+/// 同 [`start`]，身份由调用方共享：昵称、状态修改后广播与 HTTP 兜底即时生效。
+pub fn start_shared(self_peer: Arc<Mutex<PeerInfo>>) -> Result<DiscoveryHandle> {
     use socket2::{Domain, Protocol, Socket, Type};
 
     let sock2 = Socket::new(Domain::IPV4, Type::DGRAM, Some(Protocol::UDP))?;
     sock2.set_reuse_address(true)?; // 同机多实例共存（Windows 广播包会复制给所有绑定者）
     sock2.set_broadcast(true)?;
     sock2.set_read_timeout(Some(Duration::from_millis(500)))?;
-    let bind_addr = std::net::SocketAddr::from(([0, 0, 0, 0], DISCOVERY_PORT));
+    let bind_addr = SocketAddr::from(([0, 0, 0, 0], DISCOVERY_PORT));
     sock2.bind(&bind_addr.into())?;
     let sock = Arc::new(UdpSocket::from(sock2));
 
     let stop = Arc::new(AtomicBool::new(false));
     let peers = Arc::new(PeerTable::new());
-    let self_id = self_peer.id.clone();
+    let self_id = self_peer.lock().unwrap().id.clone();
+    let started = Instant::now();
+    let last_udp_rx = Arc::new(AtomicU64::new(0));
 
     // 广播线程
     let sock_tx = sock.clone();
     let stop_tx = stop.clone();
-    let mut self_peer_tx = self_peer.clone();
-    self_peer_tx.addr = crate::util::primary_local_addr()
-        .unwrap_or_else(|| "127.0.0.1".parse().unwrap());
+    let self_peer_tx = self_peer.clone();
     let announcer = std::thread::Builder::new()
         .name("lanmate-discovery-tx".into())
         .spawn(move || {
-            let packet = encode_packet(&self_peer_tx);
-            let targets = broadcast_addrs();
             #[cfg(debug_assertions)]
-            eprintln!("[discovery-tx] 启动：目标 {:?}，包 {} 字节", targets, packet.len());
+            eprintln!("[discovery-tx] 启动");
             while !stop_tx.load(Ordering::SeqCst) {
+                // 每轮取最新身份和广播地址：改昵称、切换网络后无需重启应用
+                let targets = broadcast_addrs();
+                let mut me = self_peer_tx.lock().unwrap().clone();
+                me.addr = crate::util::primary_local_addr()
+                    .unwrap_or_else(|| "127.0.0.1".parse().unwrap());
+                let packet = encode_packet(&me);
                 for baddr in &targets {
                     if let Err(e) = sock_tx.send_to(&packet, (*baddr, DISCOVERY_PORT)) {
                         #[cfg(debug_assertions)]
@@ -146,6 +170,7 @@ pub fn start(self_peer: PeerInfo) -> Result<DiscoveryHandle> {
     let stop_rx = stop.clone();
     let peers_rx = peers.clone();
     let self_id_rx = self_id.clone();
+    let last_udp_rx_rx = last_udp_rx.clone();
     let listener = std::thread::Builder::new()
         .name("lanmate-discovery-rx".into())
         .spawn(move || {
@@ -162,6 +187,9 @@ pub fn start(self_peer: PeerInfo) -> Result<DiscoveryHandle> {
                             }
                             p.addr = src.ip(); // 以来源 IP 为准，防止 NAT/多网卡错配
                             peers_rx.upsert(p);
+                            // 收到邻居的广播说明广播可用，兜底扫描可以歇着
+                            last_udp_rx_rx
+                                .store(started.elapsed().as_millis() as u64, Ordering::SeqCst);
                         }
                     }
                     Err(_) => continue, // 读超时，正常循环
@@ -169,12 +197,128 @@ pub fn start(self_peer: PeerInfo) -> Result<DiscoveryHandle> {
             }
         })?;
 
+    // HTTP 兜底线程
+    let fallback = spawn_fallback(
+        stop.clone(),
+        self_peer,
+        peers.clone(),
+        last_udp_rx,
+        started,
+    )?;
+
     Ok(DiscoveryHandle {
         stop,
         peers,
         announcer: Some(announcer),
         listener: Some(listener),
+        fallback: Some(fallback),
     })
+}
+
+// ---------- HTTP 兜底发现 ----------
+
+/// 兜底扫描的范围：本机各 IPv4 所在 /24 网段的全部主机（不含本机自己的地址）。
+pub fn fallback_hosts() -> Vec<Ipv4Addr> {
+    let mine = crate::util::local_ipv4s();
+    let nets: BTreeSet<u32> = mine
+        .iter()
+        .map(|ip| u32::from(*ip) & 0xFFFF_FF00)
+        .collect();
+    let mut out = Vec::new();
+    for net in nets {
+        for host in 1..=254u32 {
+            let ip = Ipv4Addr::from(net | host);
+            if !mine.contains(&ip) {
+                out.push(ip);
+            }
+        }
+    }
+    out
+}
+
+/// 向 target 的文件站登记本机；成功则把对方加入在线表。
+pub fn register_peer(target: Ipv4Addr, self_peer: &PeerInfo, peers: &PeerTable) -> bool {
+    let addr = SocketAddr::new(IpAddr::V4(target), crate::HTTP_PORT);
+    match crate::files::announce(addr, Duration::from_millis(600), self_peer) {
+        Ok(mut info) => {
+            info.addr = IpAddr::V4(target);
+            peers.upsert(info);
+            true
+        }
+        Err(_) => false,
+    }
+}
+
+/// 并发扫描主机列表并逐个登记（最多 64 线程），返回登记成功的地址。
+pub fn scan_register(hosts: &[Ipv4Addr], self_peer: &PeerInfo, peers: &PeerTable) -> Vec<Ipv4Addr> {
+    let next = AtomicU64::new(0);
+    let found = Mutex::new(Vec::new());
+    std::thread::scope(|s| {
+        for _ in 0..hosts.len().min(64) {
+            s.spawn(|| loop {
+                let i = next.fetch_add(1, Ordering::SeqCst) as usize;
+                let Some(ip) = hosts.get(i) else {
+                    break;
+                };
+                if register_peer(*ip, self_peer, peers) {
+                    found.lock().unwrap().push(*ip);
+                }
+            });
+        }
+    });
+    found.into_inner().unwrap()
+}
+
+/// HTTP 兜底发现线程，节奏见模块文档。
+fn spawn_fallback(
+    stop: Arc<AtomicBool>,
+    self_peer: Arc<Mutex<PeerInfo>>,
+    peers: Arc<PeerTable>,
+    last_udp_rx: Arc<AtomicU64>,
+    started: Instant,
+) -> Result<JoinHandle<()>> {
+    Ok(std::thread::Builder::new()
+        .name("lanmate-discovery-http".into())
+        .spawn(move || {
+            // 第一次扫描等到「广播静默」判定成立时，广播正常的网络不会产生扫描
+            let mut next_scan = Duration::from_millis(UDP_QUIET_MS);
+            let mut interval = Duration::from_secs(10);
+            let mut last_refresh = Instant::now();
+            let mut known: Vec<Ipv4Addr> = Vec::new();
+            while !stop.load(Ordering::SeqCst) {
+                std::thread::sleep(Duration::from_millis(500));
+                if stop.load(Ordering::SeqCst) {
+                    break;
+                }
+                let quiet_ms =
+                    started.elapsed().as_millis() as u64 - last_udp_rx.load(Ordering::SeqCst);
+                let udp_alive = quiet_ms < UDP_QUIET_MS;
+                // 广播正常、也没有靠兜底找到的邻居：不需要扫描
+                if udp_alive && known.is_empty() {
+                    continue;
+                }
+                let me = self_peer.lock().unwrap().clone();
+                // 靠兜底找到的邻居听不到本机的广播，每 5 秒重新登记一次，否则 10 秒后会掉线
+                if !known.is_empty() && last_refresh.elapsed() >= Duration::from_secs(5) {
+                    known.retain(|ip| register_peer(*ip, &me, &peers));
+                    last_refresh = Instant::now();
+                }
+                if started.elapsed() >= next_scan {
+                    let found = scan_register(&fallback_hosts(), &me, &peers);
+                    #[cfg(debug_assertions)]
+                    if !found.is_empty() {
+                        eprintln!("[discovery-http] 兜底发现 {} 台邻居", found.len());
+                    }
+                    for ip in found {
+                        if !known.contains(&ip) {
+                            known.push(ip);
+                        }
+                    }
+                    next_scan = started.elapsed() + interval;
+                    interval = (interval * 2).min(Duration::from_secs(60));
+                }
+            }
+        })?)
 }
 
 #[cfg(test)]
@@ -198,14 +342,11 @@ mod tests {
         assert!(decode_packet(b"").is_none());
     }
 
-    /// 集成自测：两个 Discovery 实例（同进程、同机不同端口绑定不冲突，
-    /// 通过 SO_REUSEADDR 之外的方式——此处用 loopback 广播模拟）互相发现。
-    /// 真实双端互见由 app 集成测试覆盖；此处只验证报文编解码与忽略自己。
+    /// 自己的包解码成功，但按协议应被丢弃（不进表）。
     #[test]
     fn self_packet_ignored_by_table_semantics() {
         let t = PeerTable::new();
         let p = self_info(None);
-        // 自己的包解码成功，但按协议应被丢弃（不进表）
         let _ = decode_packet(&encode_packet(&p)).unwrap();
         assert_eq!(t.snapshot().len(), 0);
     }
@@ -244,5 +385,83 @@ mod tests {
 
         a.stop();
         b.stop();
+    }
+
+    /// 兜底扫描范围：本机每个 IPv4 所在 /24 网段的其余 254 台主机，不含本机地址。
+    #[test]
+    fn fallback_hosts_cover_local_subnets_without_self() {
+        let mine = crate::util::local_ipv4s();
+        let hosts = fallback_hosts();
+        let nets: BTreeSet<u32> = mine
+            .iter()
+            .map(|ip| u32::from(*ip) & 0xFFFF_FF00)
+            .collect();
+        // 每个 /24 网段 254 台可用主机，去掉其中的本机地址
+        assert_eq!(hosts.len(), nets.len() * 254 - mine.len());
+        for ip in &mine {
+            assert!(!hosts.contains(ip), "不应扫描本机地址 {ip}");
+        }
+        for h in &hosts {
+            assert!(nets.contains(&(u32::from(*h) & 0xFFFF_FF00)));
+        }
+    }
+
+    /// 兜底登记端到端：起一个带身份的文件站，登记后双方互相进入对方的在线表。
+    #[test]
+    fn register_peer_puts_both_sides_online() {
+        let me = self_info(Some("本机".into()));
+        let me_peers = PeerTable::new();
+
+        let mut other = self_info(Some("对端".into()));
+        other.id = format!("{}-other", other.id);
+        let other_peers = Arc::new(PeerTable::new());
+        let port = crate::HTTP_PORT + 22;
+        let mut station = crate::files::start_station(
+            port,
+            crate::files::new_table(),
+            Some(crate::files::StationIdentity {
+                self_peer: Arc::new(Mutex::new(other.clone())),
+                peers: other_peers.clone(),
+            }),
+        )
+        .expect("起站");
+        std::thread::sleep(Duration::from_millis(200));
+
+        // 登记的目标端口取自本机身份的 http_port：把它指到测试文件站
+        let mut announcer = me.clone();
+        announcer.http_port = port;
+        assert!(register_peer_with_port(Ipv4Addr::LOCALHOST, port, &announcer, &me_peers));
+        let seen = me_peers.snapshot();
+        assert_eq!(seen.len(), 1, "本机在线表应出现对方");
+        assert_eq!(seen[0].id, other.id);
+        assert_eq!(
+            other_peers.snapshot().first().map(|p| p.id.clone()),
+            Some(me.id.clone()),
+            "对方在线表应出现本机"
+        );
+        // 没有文件站的端口：登记失败，不进表
+        me_peers.remove(&other.id);
+        assert!(!register_peer_with_port(Ipv4Addr::LOCALHOST, port + 1, &announcer, &me_peers));
+        assert!(me_peers.snapshot().is_empty());
+
+        station.stop();
+    }
+
+    /// [`register_peer`] 的可指定端口版本（测试用）；固定端口 43112 的正式路径见 [`register_peer`]。
+    fn register_peer_with_port(
+        target: Ipv4Addr,
+        port: u16,
+        self_peer: &PeerInfo,
+        peers: &PeerTable,
+    ) -> bool {
+        let addr = SocketAddr::new(IpAddr::V4(target), port);
+        match crate::files::announce(addr, Duration::from_millis(800), self_peer) {
+            Ok(mut info) => {
+                info.addr = IpAddr::V4(target);
+                peers.upsert(info);
+                true
+            }
+            Err(_) => false,
+        }
     }
 }

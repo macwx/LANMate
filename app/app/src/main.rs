@@ -8,7 +8,7 @@ use std::collections::hash_map::DefaultHasher;
 use std::collections::HashMap;
 use std::hash::{Hash, Hasher};
 use std::net::SocketAddr;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{mpsc, Arc, Mutex};
 
@@ -30,25 +30,25 @@ use lanmate_core::{
 mod installer;
 use installer::InstallState;
 
-/// 安装到本机：复制 exe 到用户级安装目录并创建桌面/开始菜单快捷方式。
+/// 安装到本机。Windows：复制 exe 并创建桌面/开始菜单快捷方式；macOS：把 .app 复制到「应用程序」。
 #[tauri::command]
 fn install_app() -> Result<InstallState, String> {
     installer::install_app()
 }
 
-/// 卸载：移除快捷方式、自启与安装目录（尽力而为）。
+/// 卸载：移除开机自启与安装副本（尽力而为）。
 #[tauri::command]
 fn uninstall_app() -> Result<InstallState, String> {
     installer::uninstall_app()
 }
 
-/// 当前安装状态（快捷方式/自启是否存在）。
+/// 当前安装状态（是否已安装 / 是否开机自启；快捷方式仅 Windows 有）。
 #[tauri::command]
 fn get_install_state() -> InstallState {
     installer::install_state()
 }
 
-/// 开关开机自启（HKCU Run 注册表键）。
+/// 开关开机自启。Windows 写注册表 Run 键，macOS 写 LaunchAgent，Linux 写 XDG 自启项。
 #[tauri::command]
 fn set_autostart(enable: bool) -> Result<(), String> {
     installer::set_autostart(enable)
@@ -57,13 +57,19 @@ fn set_autostart(enable: bool) -> Result<(), String> {
 // ---------- 应用自更新 ----------
 // 渠道：① 局域网内版本更新的机器（NEEDUPD → FILE| 回包 → 下载）；
 //      ② GitHub Releases（有外网时）；③ 自定义 latest.json 更新源（企业内网自建）。
-// 安装：改名置换（.old 备份 + .new 就位 + 拉起新进程 + 秒退回滚），见 stage_and_spawn_update。
+// 安装：仅 Windows 支持应用内替换（改名置换：.old 备份 + .new 就位 + 拉起新进程 + 秒退回滚），
+// macOS / Linux 的程序包是 .app / deb / AppImage，需下载对应平台安装包手动安装。
 
-/// 本机应用版本与 exe 路径（前端检查更新/共享自身用）。
+/// 本机应用版本与运行平台（前端检查更新 / 判断能否从局域网邻居获取更新包）。
 #[derive(Serialize)]
 struct SelfUpdateInfo {
     version: String,
+    /// 当前可执行文件路径
     exe_path: String,
+    /// "windows" / "macos" / "linux"
+    os: String,
+    /// "x86_64" / "aarch64"
+    arch: String,
 }
 
 #[tauri::command]
@@ -74,18 +80,27 @@ fn self_update_info() -> SelfUpdateInfo {
     SelfUpdateInfo {
         version: env!("CARGO_PKG_VERSION").into(),
         exe_path,
+        os: lanmate_core::os_id().into(),
+        arch: lanmate_core::arch_id().into(),
     }
 }
 
 /// 向局域网内指定机器请求更新（NEEDUPD|我的版本，控制消息不经聊天落库）。
+/// 只有 Windows 能接收邻居回传的程序包并在应用内替换。
 #[tauri::command]
 fn request_update(state: State<AppState>, peer_id: String) -> Result<(), String> {
+    if !cfg!(windows) {
+        return Err("当前平台请下载对应系统的安装包更新".into());
+    }
     let peer = state
         .discovery
         .peers
         .get(&peer_id)
         .ok_or_else(|| "对方已离线".to_string())?;
     let sp = state.self_peer.lock().unwrap().clone();
+    if !peer.same_platform(&sp.os, lanmate_core::arch_id()) {
+        return Err("对方是其它系统的机器，程序包不通用".into());
+    }
     transport::send_chat(
         &peer,
         &format!("NEEDUPD|{}", env!("CARGO_PKG_VERSION")),
@@ -99,15 +114,7 @@ fn request_update(state: State<AppState>, peer_id: String) -> Result<(), String>
 /// 用系统默认浏览器打开更新下载页（仅允许 http(s)）。
 #[tauri::command]
 fn open_url(url: String) -> Result<(), String> {
-    let u = url.trim().to_string();
-    if !u.starts_with("http://") && !u.starts_with("https://") {
-        return Err("仅支持 http(s) 链接".into());
-    }
-    std::process::Command::new("explorer")
-        .arg(&u)
-        .spawn()
-        .map(|_| ())
-        .map_err(|e| e.to_string())
+    lanmate_core::platform::open_url(&url).map_err(|e| e.to_string())
 }
 
 /// 读取自定义更新源 URL（空串 = 未配置；latest.json 格式 {version, notes, url, sha256}）。
@@ -133,9 +140,12 @@ fn set_update_url(url: String) -> Result<(), String> {
         .map_err(|e| format!("写入配置失败: {e}"))
 }
 
-/// 安装已下载的新版本：SHA-256 校验 → 改名置换 → 拉起新进程 → 本进程退出。
+/// 安装已下载的新版本（仅 Windows）：SHA-256 校验 → 改名置换 → 拉起新进程 → 本进程退出。
 #[tauri::command]
 fn apply_self_update(new_path: String, expect_sha256: Option<String>) -> Result<(), String> {
+    if !cfg!(windows) {
+        return Err("当前平台请下载对应系统的安装包更新".into());
+    }
     let cur = std::env::current_exe().map_err(|e| format!("定位自身失败: {e}"))?;
     let new_p = PathBuf::from(&new_path);
     if !new_p.is_file() {
@@ -156,6 +166,7 @@ fn apply_self_update(new_path: String, expect_sha256: Option<String>) -> Result<
 
 /// 改名置换的纯文件步骤（不含拉起进程，可单测）：
 /// 备份 .bak → 新包挪到 .new → 当前 exe 改名 .old → .new 就位。
+#[cfg_attr(not(windows), allow(dead_code))]
 fn stage_update_files(cur: &std::path::Path, new: &std::path::Path) -> std::io::Result<()> {
     let cur_bak = cur.with_extension("exe.bak");
     let cur_old = cur.with_extension("exe.old");
@@ -186,6 +197,7 @@ fn stage_update_files(cur: &std::path::Path, new: &std::path::Path) -> std::io::
 }
 
 /// 完整自更新：文件置换 → 拉起新进程 → 1.5s 存活确认（秒退则回滚）→ 退出旧进程。
+#[cfg_attr(not(windows), allow(dead_code))]
 fn stage_and_spawn_update(cur: &std::path::Path, new: &std::path::Path) -> std::io::Result<()> {
     let cur_bak = cur.with_extension("exe.bak");
     stage_update_files(cur, new)?;
@@ -211,18 +223,20 @@ fn stage_and_spawn_update(cur: &std::path::Path, new: &std::path::Path) -> std::
     std::process::exit(0);
 }
 
-/// 清理上次自更新的残留（.old 旧版本 / .new 未竟更新包）；文件被占用则留待下次。
+/// 清理上次自更新留下的旧版本（.old / .new / .bak，仅 Windows 会产生）；文件被占用则留待下次。
 fn cleanup_update_leftovers() {
-    if let Ok(cur) = std::env::current_exe() {
-        let _ = std::fs::remove_file(cur.with_extension("exe.old"));
-        let _ = std::fs::remove_file(cur.with_extension("exe.new"));
-        let _ = std::fs::remove_file(cur.with_extension("exe.bak"));
+    if cfg!(windows) {
+        if let Ok(cur) = std::env::current_exe() {
+            for ext in ["exe.old", "exe.new", "exe.bak"] {
+                let _ = std::fs::remove_file(cur.with_extension(ext));
+            }
+        }
     }
 }
 
 /// 全局应用状态。
 struct AppState {
-    self_peer: std::sync::Mutex<PeerInfo>,
+    self_peer: Arc<std::sync::Mutex<PeerInfo>>,
     discovery: DiscoveryHandle,
     #[allow(dead_code)]
     transport: TransportHandle,
@@ -420,6 +434,7 @@ mod shares_tests {
     }
 
     #[test]
+    #[cfg(windows)]
     fn stage_update_files_swaps_and_keeps_backup() {
         let dir = std::env::temp_dir().join(format!("lanmate-stage-test-{}", std::process::id()));
         let _ = std::fs::create_dir_all(&dir);
@@ -808,30 +823,70 @@ fn find_received(state: State<AppState>, name: String) -> Option<String> {
     None
 }
 
+// ---------- 接收策略：分发文件是否自动接收 / 信任的设备 ----------
+
+/// 接收策略。默认全部自动接收（与旧版一致）；打开「需确认」后，
+/// 对方批量分发的文件要手动点击接收，信任的设备除外。
+#[derive(Serialize, Clone)]
+struct RecvPolicy {
+    /// 是否需要逐次确认接收
+    pub confirm: bool,
+    /// 信任的设备（节点 ID），它们发来的文件直接接收
+    pub trusted: Vec<String>,
+}
+
+fn load_recv_policy() -> RecvPolicy {
+    let cfg = lanmate_core::load_config();
+    let confirm = cfg
+        .get("dispatch_confirm")
+        .and_then(|v| v.as_bool())
+        .unwrap_or(false);
+    let trusted: Vec<String> = cfg
+        .get("trusted_peers")
+        .and_then(|v| v.as_array())
+        .map(|a| {
+            a.iter()
+                .filter_map(|x| x.as_str())
+                .map(|s| s.trim().to_string())
+                .filter(|s| !s.is_empty())
+                .collect()
+        })
+        .unwrap_or_default();
+    RecvPolicy { confirm, trusted }
+}
+
+#[tauri::command]
+fn recv_policy_get() -> RecvPolicy {
+    load_recv_policy()
+}
+
+/// 设置是否需要确认接收（持久化）。
+#[tauri::command]
+fn recv_policy_set(confirm: bool) -> Result<(), String> {
+    lanmate_core::save_config_key("dispatch_confirm", serde_json::json!(confirm))
+        .map_err(|e| format!("写入配置失败: {e}"))
+}
+
+/// 把设备加入或移出信任列表，返回更新后的策略。
+#[tauri::command]
+fn trusted_peer_set(peer_id: String, trusted: bool) -> Result<RecvPolicy, String> {
+    let mut policy = load_recv_policy();
+    policy.trusted.retain(|id| id != &peer_id);
+    if trusted {
+        policy.trusted.push(peer_id);
+    }
+    lanmate_core::save_config_key("trusted_peers", serde_json::json!(policy.trusted))
+        .map_err(|e| format!("写入配置失败: {e}"))?;
+    Ok(policy)
+}
+
 /// 用资源管理器打开本地文件夹（传输记录“打开文件夹”按钮）。
 #[tauri::command]
 fn open_path(path: String) -> Result<(), String> {
-    let p = PathBuf::from(&path);
-    let target = if p.is_file() {
-        // 文件：explorer /select 定位到该文件
-        std::process::Command::new("explorer")
-            .arg(format!("/select,{}", p.to_string_lossy()))
-            .spawn()
-            .map_err(|e| e.to_string())?;
-        return Ok(());
-    } else if p.is_dir() {
-        p
-    } else {
-        return Err("路径不存在".into());
-    };
-    std::process::Command::new("explorer")
-        .arg(target.to_string_lossy().into_owned())
-        .spawn()
-        .map_err(|e| e.to_string())?;
-    Ok(())
+    lanmate_core::platform::open_path(Path::new(&path)).map_err(|e| e.to_string())
 }
 
-/// 保存昵称（持久化到 config.json；广播名称重启应用后完全生效）。
+/// 保存昵称（持久化到 config.json；广播每轮取最新身份，其他人数秒内可见）。
 #[tauri::command]
 fn set_nickname(state: State<AppState>, nickname: String) -> Result<String, String> {
     let nick = nickname.trim();
@@ -903,7 +958,7 @@ async fn send_notice(
     res.map_err(|e| format!("内部错误：{e}"))
 }
 
-/// 设置在线状态与个性签名（持久化；广播载荷重启应用后对其他人生效）。
+/// 设置在线状态与个性签名（持久化；随下一轮广播对其他人生效）。
 #[tauri::command]
 fn set_status(
     state: State<AppState>,
@@ -1316,6 +1371,76 @@ fn flash_window(w: &tauri::WebviewWindow) {
     }
 }
 
+/// 关闭按钮的行为。Windows / macOS：隐藏到托盘（退出走托盘菜单）；
+/// Linux 的托盘图标依赖桌面环境扩展（如 GNOME 默认不显示），隐藏后可能找不回窗口，所以关闭即退出。
+const HIDE_ON_CLOSE: bool = !cfg!(target_os = "linux");
+
+/// macOS：窗口未聚焦时让 Dock 图标跳动一下，提示有新消息。
+fn bounce_dock(w: &tauri::WebviewWindow) {
+    if cfg!(target_os = "macos") {
+        let _ = w.request_user_attention(Some(tauri::UserAttentionType::Informational));
+    }
+}
+
+/// 响应邻居的更新请求（NEEDUPD|对方版本，仅 Windows 有此能力）：
+/// 对方版本比自己的旧、且与本机同为 Windows 程序包平台时，把自己的 exe 共享进文件站并按 FILE| 协议回包，
+/// 对方走现有下载管线拉取（断点续传/进度/校验全复用）。
+#[cfg(windows)]
+fn respond_update_request(handle: &AppHandle, chat: &lanmate_core::transport::ChatMsg) {
+    let Some(their_ver) = chat.text.strip_prefix("NEEDUPD|") else {
+        return;
+    };
+    let my_ver = env!("CARGO_PKG_VERSION");
+    if !lanmate_core::version_gt(my_ver, their_ver.trim()) {
+        return;
+    }
+    let Some(st) = handle.try_state::<AppState>() else {
+        return;
+    };
+    // 只把程序包共享给同平台的机器：macOS / Linux 或不同架构的邻居用不了本机的 exe
+    let same_platform = st
+        .discovery
+        .peers
+        .get(&chat.from)
+        .map(|p| p.same_platform(lanmate_core::os_id(), lanmate_core::arch_id()))
+        .unwrap_or(false);
+    if !same_platform {
+        return;
+    }
+    let Ok(exe) = std::env::current_exe() else {
+        return;
+    };
+    let Ok(meta) = std::fs::metadata(&exe) else {
+        return;
+    };
+    let name = format!("LANMate-{my_ver}.exe");
+    let offer = files::FileOffer {
+        id: make_id(&exe, meta.len()),
+        name: name.clone(),
+        size: meta.len(),
+        path: exe,
+    };
+    let fresh = st
+        .offers
+        .write()
+        .unwrap()
+        .insert(offer.id.clone(), offer.clone())
+        .is_none();
+    if fresh {
+        save_shares_to(&shares_json_path(), &st.offers);
+    }
+    let Some(peer) = st.discovery.peers.get(&chat.from) else {
+        return;
+    };
+    let sp = st.self_peer.lock().unwrap().clone();
+    let _ = transport::send_chat(
+        &peer,
+        &format!("FILE|{}|{}|{}", offer.id, offer.name, offer.size),
+        &sp.id,
+        &sp.user,
+    );
+}
+
 fn main() {
     cleanup_update_leftovers();
     tauri::Builder::default()
@@ -1342,6 +1467,9 @@ fn main() {
             download_file,
             recv_dir,
             set_recv_dir,
+            recv_policy_get,
+            recv_policy_set,
+            trusted_peer_set,
             open_path,
             find_received,
             set_nickname,
@@ -1418,11 +1546,13 @@ fn main() {
                 let _ = webview.eval("window.__SELF_UPDATED__=true");
             }
         })
-        // 关闭按钮 = 隐藏到托盘（退出走托盘菜单）；拖入文件 → 发给当前聊天会话
+        // 关闭按钮：Windows / macOS 隐藏到托盘（退出走托盘菜单），Linux 关闭即退出；拖入文件 → 发给当前聊天会话
         .on_window_event(|window, event| match event {
             WindowEvent::CloseRequested { api, .. } => {
-                api.prevent_close();
-                let _ = window.hide();
+                if HIDE_ON_CLOSE {
+                    api.prevent_close();
+                    let _ = window.hide();
+                }
             }
             WindowEvent::DragDrop(dde) => {
                 if let tauri::DragDropEvent::Drop { paths, .. } = dde {
@@ -1440,12 +1570,13 @@ fn main() {
             _ => {}
         })
         .setup(|app| {
-            // 本机身份：昵称 + 在线状态 + 个性签名（广播载荷随 announce 周期发出，
-            // 与昵称一致：修改后需重启应用才对其他人生效）
+            // 本机身份：昵称 + 在线状态 + 个性签名。身份由发现服务、文件站共享，
+            // 修改后随下一轮广播（2 秒内）同步给其他人，无需重启
             let (nick, status, sig) = load_profile();
             let mut self_peer = lanmate_core::self_info(nick);
             self_peer.status = Some(status);
             self_peer.signature = sig;
+            let self_peer = Arc::new(std::sync::Mutex::new(self_peer));
 
             // 0. 聊天历史库
             let store = Arc::new(
@@ -1487,7 +1618,7 @@ fn main() {
                 .map_err(|e| format!("创建托盘图标失败: {e}"))?;
 
             // 1. UDP 发现
-            let discovery = lanmate_core::discovery::start(self_peer.clone())
+            let discovery = lanmate_core::discovery::start_shared(self_peer.clone())
                 .map_err(|e| format!("启动发现服务失败（请检查防火墙/端口 43110 占用）: {e}"))?;
 
             // 2. TCP 消息服务 → 入站消息推给前端
@@ -1504,67 +1635,22 @@ fn main() {
                         match inbound {
                             Inbound::Chat(chat) => {
                                 // 更新请求控制消息（NEEDUPD|对方版本）：不落库、不进聊天。
-                                // 版本比自己的旧 → 把自己的 exe 共享进文件站，按 FILE| 协议回包，
-                                // 对方走现有下载管线拉取（断点续传/进度/校验全复用）。
-                                if let Some(their_ver) = chat.text.strip_prefix("NEEDUPD|") {
-                                    let my_ver = env!("CARGO_PKG_VERSION");
-                                    if lanmate_core::version_gt(my_ver, their_ver.trim()) {
-                                        if let Some(st) = handle.try_state::<AppState>() {
-                                            if let Ok(exe) = std::env::current_exe() {
-                                                if let Ok(meta) = std::fs::metadata(&exe) {
-                                                    let name =
-                                                        format!("LANMate-{my_ver}.exe");
-                                                    let offer = files::FileOffer {
-                                                        id: make_id(&exe, meta.len()),
-                                                        name: name.clone(),
-                                                        size: meta.len(),
-                                                        path: exe,
-                                                    };
-                                                    let fresh = st
-                                                        .offers
-                                                        .write()
-                                                        .unwrap()
-                                                        .insert(
-                                                            offer.id.clone(),
-                                                            offer.clone(),
-                                                        )
-                                                        .is_none();
-                                                    if fresh {
-                                                        save_shares_to(
-                                                            &shares_json_path(),
-                                                            &st.offers,
-                                                        );
-                                                    }
-                                                    if let Some(peer) =
-                                                        st.discovery.peers.get(&chat.from)
-                                                    {
-                                                        let sp =
-                                                            st.self_peer.lock().unwrap().clone();
-                                                        let _ = transport::send_chat(
-                                                            &peer,
-                                                            &format!(
-                                                                "FILE|{}|{}|{}",
-                                                                offer.id, offer.name, offer.size
-                                                            ),
-                                                            &sp.id,
-                                                            &sp.user,
-                                                        );
-                                                    }
-                                                }
-                                            }
-                                        }
-                                    }
+                                // 仅 Windows 响应：其它平台的程序包无法在应用内替换。
+                                #[cfg(windows)]
+                                if chat.text.starts_with("NEEDUPD|") {
+                                    respond_update_request(&handle, &chat);
                                     continue;
                                 }
                                 pump_store.insert(&chat.from, "peer", &chat.text);
                                 let _ = handle.emit("chat-inbound", &chat);
-                                // 未聚焦/隐藏时：闪任务栏 + 系统通知
+                                // 未聚焦/隐藏时：闪任务栏（Windows）/ 跳动 Dock 图标（macOS）+ 系统通知
                                 if let Some(w) = handle.get_webview_window("main") {
                                     let focused = w.is_focused().unwrap_or(true);
                                     let visible = w.is_visible().unwrap_or(true);
                                     if !focused || !visible {
                                         #[cfg(windows)]
                                         flash_window(&w);
+                                        bounce_dock(&w);
                                         let _ = handle.notification().builder()
                                             .title(&chat.from_name)
                                             .body(&friendly_body(&chat.text))
@@ -1589,7 +1675,15 @@ fn main() {
 
             // 3. HTTP 文件站（句柄存入 AppState 保活，随进程退出）
             let offers = files::new_table();
-            let station = files::start_station(lanmate_core::HTTP_PORT, offers.clone())
+            // 文件站同时提供身份接口（/info、/announce），供广播不通时的兜底发现使用
+            let station = files::start_station(
+                lanmate_core::HTTP_PORT,
+                offers.clone(),
+                Some(files::StationIdentity {
+                    self_peer: self_peer.clone(),
+                    peers: discovery.peers.clone(),
+                }),
+            )
                 .map_err(|e| format!("启动文件站失败（端口 43112 占用）: {e}"))?;
 
             // 恢复共享表：shares.json + 粘贴图片目录重建（重启后历史图片仍可预览）
@@ -1610,7 +1704,7 @@ fn main() {
             let _ = std::fs::create_dir_all(&recv_dir);
 
             app.manage(AppState {
-                self_peer: std::sync::Mutex::new(self_peer),
+                self_peer,
                 discovery,
                 transport,
                 station,
@@ -1622,6 +1716,17 @@ fn main() {
             });
             Ok(())
         })
-        .run(tauri::generate_context!())
-        .expect("大橘 LANMate 启动失败");
+        .build(tauri::generate_context!())
+        .expect("大橘 LANMate 启动失败")
+        .run(|app, event| {
+            // macOS：关闭按钮只是隐藏窗口，点击 Dock 图标时把主窗口调回前台
+            #[cfg(target_os = "macos")]
+            if let tauri::RunEvent::Reopen { .. } = event {
+                show_main(app);
+            }
+            #[cfg(not(target_os = "macos"))]
+            {
+                let _ = (app, event);
+            }
+        });
 }

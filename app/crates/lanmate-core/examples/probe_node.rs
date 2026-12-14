@@ -58,17 +58,27 @@ fn main() {
     }
     const PROBE_HTTP_PORT: u16 = 43113;
     const PROBE_TCP_PORT: u16 = 43115;
-    let station = files::start_station(PROBE_HTTP_PORT, offers.clone())
-        .expect("probe 文件站启动失败");
-    log(&format!("[0] probe 文件站已启动（端口 {PROBE_HTTP_PORT}），共享 {shared} 个文件"));
 
     // 1. 起一个模拟节点（修改 user/device 使其在 app 里显示为另一台机器）
     let mut probe_peer = discovery::self_info(Some("测试-悟空".into()));
     probe_peer.device = "WK-QA-PROBE".into();
     probe_peer.http_port = PROBE_HTTP_PORT;
     probe_peer.tcp_port = PROBE_TCP_PORT;   // 43111 可能被同机的 app 占用，改用独立端口并随 announce 声明
-    let mut disc: DiscoveryHandle = discovery::start(probe_peer.clone())
+    let probe_shared = std::sync::Arc::new(std::sync::Mutex::new(probe_peer.clone()));
+    let mut disc: DiscoveryHandle = discovery::start_shared(probe_shared.clone())
         .expect("probe 启动发现失败");
+
+    // 文件站带身份：app 的兜底发现（POST /announce）能把 probe 加进在线表，反向也登记 app
+    let station = files::start_station(
+        PROBE_HTTP_PORT,
+        offers.clone(),
+        Some(files::StationIdentity {
+            self_peer: probe_shared,
+            peers: disc.peers.clone(),
+        }),
+    )
+    .expect("probe 文件站启动失败");
+    log(&format!("[0] probe 文件站已启动（端口 {PROBE_HTTP_PORT}），共享 {shared} 个文件"));
     log(&format!("[1] probe 节点已上线：{}（{}）", probe_peer.user, probe_peer.device));
 
     // 2. 等 app 出现在在线表（可用 PROBE_WAIT_USER 指定等待的昵称，避免局域网内其他节点抢先命中）

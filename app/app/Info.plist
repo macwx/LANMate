@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- 与 Tauri 默认生成的 Info.plist 合并（同目录下的 Info.plist 会被自动并入）。 -->
+<plist version="1.0">
+<dict>
+  <!-- macOS 15 起访问局域网需要用户授权，这段文字显示在系统弹窗里。 -->
+  <key>NSLocalNetworkUsageDescription</key>
+  <string>蓝莓特 LANMate 需要访问局域网，用于发现附近的同事并收发消息与文件。</string>
+</dict>
+</plist>

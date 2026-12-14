@@ -22,7 +22,7 @@ fn main() {
             path,
         },
     );
-    let mut station = files::start_station(43999, table).unwrap();
+    let mut station = files::start_station(43999, table, None).unwrap();
     std::thread::sleep(Duration::from_millis(200));
 
     let addr: SocketAddr = "127.0.0.1:43999".parse().unwrap();

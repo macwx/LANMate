@@ -20,18 +20,9 @@ pub const DISCOVERY_MAGIC: &str = "LANMATE";
 /// 应用配置目录名
 pub const APP_DIR: &str = "lanmate";
 
-/// 返回（并按需创建）本应用的配置目录。
+/// 返回（并按需创建）本应用的配置目录，各平台位置见 [`crate::platform::app_config_dir`]。
 pub fn app_config_dir() -> PathBuf {
-    let dir = dirs_home().join("AppData").join("Roaming").join(APP_DIR);
-    let _ = fs::create_dir_all(&dir);
-    dir
-}
-
-fn dirs_home() -> PathBuf {
-    std::env::var("USERPROFILE")
-        .or_else(|_| std::env::var("HOME"))
-        .map(PathBuf::from)
-        .unwrap_or_else(|_| PathBuf::from("."))
+    crate::platform::app_config_dir()
 }
 
 /// 读取或创建持久化的节点 ID（跨重启稳定，用于区分自己与对端）。
@@ -62,11 +53,9 @@ pub fn load_or_create_node_id() -> String {
     id
 }
 
-/// 主机名（取不到时回退 "pc"）。
+/// 主机名（各平台取法见 [`crate::platform::hostname`]）。
 pub fn hostname() -> String {
-    std::env::var("COMPUTERNAME")
-        .or_else(|_| std::env::var("HOSTNAME"))
-        .unwrap_or_else(|_| "pc".into())
+    crate::platform::hostname()
 }
 
 /// 读取 config.json（不存在或损坏时返回空对象）。

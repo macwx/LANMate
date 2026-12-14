@@ -408,13 +408,21 @@
   }catch(e){console.error("window controls",e)}
 
   /* ---- 1. 在线对端（2s 轮询） ---- */
+  /* 接收策略：confirm=true 时对方分发的文件需手动确认（信任的设备 trusted 除外）。
+     声明在前、稍后再从后端读取，避免启动初期收到消息时变量还未初始化 */
+  let recvPolicy={confirm:false,trusted:[]};
+  /* 发现包里的 os 是 "windows" / "macos" / "linux"，转成展示名 */
+  function osLabel(os){
+    const o=String(os||"").toLowerCase();
+    return o==="macos"?"macOS":o==="windows"?"Windows":o==="linux"?"Linux":(os||"—");
+  }
   async function refreshPeers(){
     try{
       const peers=await invoke("get_peers");
       MACHINES.length=0;
       peers.forEach(p=>MACHINES.push({id:p.id,name:p.user,host:p.device,ip:p.addr,
         group:"局域网",online:true,
-        os:p.os?p.os.charAt(0).toUpperCase()+p.os.slice(1):"Windows",
+        os:osLabel(p.os),
         version:p.version||"—",mem:"—",disk:"—",
         status:p.status||"online",sig:p.signature||"",
         allowDeploy:false,share:true,unread:0}));
@@ -530,11 +538,19 @@
   listen("chat-inbound",ev=>{
     const c=ev.payload;
     const s=ensureSession(c.from);
-    /* 批量分发协议 AUTOPULL|fid|name|sizeBytes：消息卡片 + 自动下载到接收目录 */
+    /* 批量分发协议 AUTOPULL|fid|name|sizeBytes：消息卡片 + 自动下载到接收目录。
+       接收策略设为「需确认」且对方不是信任设备时，只出文件卡片、不自动下载，由用户点击接收 */
     const pull=c.text.match(/^AUTOPULL\|([^|]+)\|([^|]+)\|(\d+)$/);
     if(pull){
+      const needConfirm=!!recvPolicy.confirm&&!(recvPolicy.trusted||[]).includes(c.from);
       s.messages.push({from:"peer",type:"file",time:nowTime(),
-        file:{name:pull[2],size:fmtSize(+pull[3]),fid:pull[1],dir:"in",state:"shared",peerId:c.from,auto:true}});
+        file:{name:pull[2],size:fmtSize(+pull[3]),fid:pull[1],dir:"in",state:"shared",peerId:c.from,auto:true,pending:needConfirm}});
+      if(needConfirm){
+        s.unread=(s.unread||0)+1;updateStatusbar();
+        showBanner((c.from_name||"对方")+" 发来文件","「"+pull[2]+"」等待你接收，点击前往聊天","warn",()=>openChatWith(c.from));
+        if(state.page==="chat")renderChat();
+        return;
+      }
       if(state.activeSession===s.id&&state.page==="chat"&&state.chatTab==="msg"){
         renderChatRight();
       }else{
@@ -1307,7 +1323,10 @@
           <div class="msg-badge-row"><span class="m-time">${msg.time}</span></div></div></div></div>`;
       }
       const[ico,cls]=fileIco(f.name);
-      const acts=me?"":dlBtn;
+      /* 待确认的分发文件：多一个「信任并接收」 */
+      const nm=String(f.name).replace(/\\/g,"\\\\").replace(/'/g,"\\'");
+      const trustBtn=(f.pending&&f.fid&&!me)?'<button class="btn btn-text btn-sm" onclick="trustAndDownload(\''+f.peerId+'\',\''+f.fid+'\',\''+nm+'\')">信任并接收</button>':"";
+      const acts=me?"":trustBtn+dlBtn;
       const sub=me?"<span style='color:var(--success)'>✓ 已共享 · 对方可下载</span>":"";
       return `<div class="msg-row ${me?"me":""}" style="max-width:70%"><div class="msg-col">${me?"":`<div class="msg-name">${esc((M(s.peer)||{}).name||"")}</div>`}
         <div class="bubble"><div class="file-card">
@@ -1349,7 +1368,7 @@
       showToast("接收目录已更改为："+recvDir);
     }catch(e){showToast("更改失败："+e)}
   };
-  /* 设置：本机昵称回填 + 保存（持久化，重启应用后广播完全生效） */
+  /* 设置：本机昵称回填 + 保存（持久化；广播每轮取最新身份，其他人 2 秒内可见） */
   const nick=document.getElementById("setNickname");
   if(nick&&selfInfo)nick.value=selfInfo.user;
   window.saveNickname=async function(){
@@ -1359,10 +1378,10 @@
     try{
       await invoke("set_nickname",{nickname:v});
       if(selfInfo)selfInfo.user=v;
-      showToast("昵称已保存为「"+v+"」（重启应用后其他人可见）");
+      showToast("昵称已保存为「"+v+"」");
     }catch(e){showToast("保存失败："+e)}
   };
-  /* 设置：在线状态 / 个性签名（广播载荷重启后对其他人生效） */
+  /* 设置：在线状态 / 个性签名（随下一轮广播对其他人生效） */
   try{
     const st=document.getElementById("setStatus");
     const sg=document.getElementById("setSignature");
@@ -1377,11 +1396,53 @@
     try{
       await invoke("set_status",{status,signature});
       if(selfInfo){selfInfo.status=status;selfInfo.signature=signature||null}
-      showToast("身份信息已保存（重启应用后对其他人生效）");
+      showToast("身份信息已保存");
     }catch(e){showToast("保存失败："+e)}
   };
 
-  /* ---- 8.5 安装与自启（installer.rs：用户级安装 + 桌面/开始菜单快捷方式 + HKCU Run 自启） ---- */
+  /* ---- 8.4b 接收策略：自动接收分发文件 / 信任的设备（默认自动接收，与旧版一致） ---- */
+  try{recvPolicy=await invoke("recv_policy_get")}catch(e){}
+  function renderTrustedPeers(){
+    const box=document.getElementById("trustedPeers");if(!box)return;
+    const chips=(recvPolicy.trusted||[]).map(id=>{
+      const m=M(id)||{};
+      return '<span style="display:inline-flex;align-items:center;gap:6px;padding:2px 10px;border:1px solid var(--border-strong);border-radius:999px;font-size:12px">'
+        +esc(m.name||id.slice(0,12))
+        +'<a href="javascript:void(0)" style="opacity:.55" title="取消信任" onclick="untrustPeer(\''+esc(id)+'\')">✕</a></span>';
+    });
+    box.innerHTML=chips.length?chips.join(""):'<span style="font-size:12px;color:var(--text-tertiary)">暂无。收到需确认的分发文件时，点「信任并接收」即可加入</span>';
+  }
+  window.toggleAutoRecv=async function(el){
+    const on=!el.classList.contains("on");
+    try{
+      await invoke("recv_policy_set",{confirm:!on});
+      recvPolicy.confirm=!on;
+      el.classList.toggle("on",on);
+      showToast(on?"已开启：分发的文件自动接收":"已关闭：分发的文件需点击接收，信任的设备仍自动接收");
+    }catch(e){showToast("设置失败："+e)}
+  };
+  window.untrustPeer=async function(id){
+    try{recvPolicy=await invoke("trusted_peer_set",{peerId:id,trusted:false});renderTrustedPeers()}catch(e){showToast("操作失败："+e)}
+  };
+  /* 需确认的分发文件：点「信任并接收」→ 对方进入信任列表并立即开始下载 */
+  window.trustAndDownload=async function(peerId,fid,name){
+    try{recvPolicy=await invoke("trusted_peer_set",{peerId,trusted:true});renderTrustedPeers()}catch(e){}
+    downloadShared(peerId,fid,name);
+  };
+  {
+    const sw=document.getElementById("setAutoRecv");
+    if(sw)sw.classList.toggle("on",!recvPolicy.confirm);
+  }
+  renderTrustedPeers();
+
+  /* ---- 8.5 安装与自启（各平台机制不同，后端 installer.rs 按平台实现；
+          Windows：复制 exe + 桌面/开始菜单快捷方式 + 注册表自启；
+          macOS：复制 .app 到「应用程序」+ LaunchAgent 自启；Linux：仅 XDG 自启，无「安装」） ---- */
+  /* 本机版本与运行平台（安装、自更新两节都依赖） */
+  window.__SELF_INFO__={version:"?",exePath:"",os:"",arch:""};
+  try{window.__SELF_INFO__=await invoke("self_update_info")}catch(e){}
+  const SELF_OS=window.__SELF_INFO__.os, SELF_ARCH=window.__SELF_INFO__.arch;
+  const IS_MAC=SELF_OS==="macos";
   window.installStateRefresh=async function(){
     try{
       const st=await invoke("get_install_state");
@@ -1389,6 +1450,10 @@
       const btn=document.getElementById("btnInstallApp");
       const un=document.getElementById("btnUninstallApp");
       const sw=document.getElementById("setAutostart");
+      // Linux 由 deb / AppImage 负责安装：隐藏「安装」「卸载」两行，只留开机自启
+      if(st.install_supported===false){
+        [btn,un].forEach(b=>{if(b)b.closest(".set-row").style.display="none"});
+      }
       if(txt){
         if(st.installed){
           txt.textContent="已安装 ✓";
@@ -1408,7 +1473,7 @@
     if(btn){btn.disabled=true;btn.textContent="安装中…"}
     try{
       await invoke("install_app");
-      showToast("安装完成，已创建桌面与开始菜单快捷方式");
+      showToast(IS_MAC?"已安装到「应用程序」文件夹":"安装完成，已创建桌面与开始菜单快捷方式");
     }catch(e){showToast("安装失败："+e)}
     if(btn){btn.disabled=false;btn.textContent="安装"}
     await window.installStateRefresh();
@@ -1416,7 +1481,7 @@
   window.doUninstallApp=async function(){
     try{
       await invoke("uninstall_app");
-      showToast("已卸载：快捷方式与开机自启已移除");
+      showToast(IS_MAC?"已移除开机自启与安装副本":"已卸载：快捷方式与开机自启已移除");
     }catch(e){showToast("卸载失败："+e)}
     await window.installStateRefresh();
   };
@@ -1430,9 +1495,9 @@
   };
   try{window.installStateRefresh()}catch(e){}
 
-  /* ---- 8.6 应用自更新（局域网 NEEDUPD 拉取 / GitHub Releases / 自定义 latest.json 源） ---- */
-  window.__SELF_INFO__={version:"?",exePath:""};
-  try{window.__SELF_INFO__=await invoke("self_update_info")}catch(e){}
+  /* ---- 8.6 应用自更新（局域网 NEEDUPD 拉取 / GitHub Releases / 自定义 latest.json 源） ----
+     只有 Windows 能在应用内替换程序（下载 exe 后一键置换重启）；
+     macOS / Linux 的安装包（.dmg / AppImage / deb）由浏览器下载后手动安装。 */
   window.__AWAIT_UPDATE_PKG__=false;   // 已发 NEEDUPD，等对端回共享 exe
   window.__UPDATE_DL_NAME__=null;      // 正在下载的更新包名（download-done 时匹配）
   window.__LAST_UPDATE_RES__=null;
@@ -1446,6 +1511,24 @@
       if(sa!==sb)return sa>sb;
     }
     return false;
+  }
+  /* 是否当前平台的安装包：Windows 取免安装的 lanmate-app.exe（应用内替换只认它，不认安装器）；
+     macOS 取同架构的 .dmg（x64 / aarch64 各一个）；Linux 取同架构的 .AppImage */
+  function isPlatformAsset(name){
+    const n=String(name||"");
+    if(SELF_OS==="windows")return /^lanmate-app\.exe$/i.test(n);
+    const arm=/(aarch64|arm64)/i.test(n), intel=/(x64|x86_64|amd64)/i.test(n);
+    if(SELF_OS==="macos")return /\.dmg$/i.test(n)&&(SELF_ARCH==="aarch64"?arm:intel);
+    return /\.AppImage$/i.test(n)&&(SELF_ARCH==="aarch64"?arm:intel);
+  }
+  /* 自定义更新源 latest.json 里按平台区分安装包时使用的键
+     （windows-x86_64 / macos-aarch64 / macos-x86_64 / linux-x86_64 / linux-aarch64） */
+  function platformKey(){
+    return SELF_OS+"-"+SELF_ARCH;
+  }
+  /* 邻居能否给本机提供程序包：同一系统，架构一致或对方未上报 */
+  function samePlatform(p){
+    return p.os===SELF_OS&&(!p.arch||p.arch===SELF_ARCH);
   }
 
   window.saveUpdateUrl=async function(){
@@ -1470,14 +1553,14 @@
     if(txt)txt.textContent="正在检查更新…";
     const my=window.__SELF_INFO__.version;
     const res={latest:null,notes:"",url:"",sha:"",lanPeers:[]};
-    /* ① 局域网邻居 */
+    /* ① 局域网邻居（只看与本机同平台的：其它系统的程序包用不了） */
     try{
       const peers=await invoke("get_peers");
       (peers||[]).forEach(p=>{
-        if(p.version&&verGt(p.version,my))res.lanPeers.push({id:p.id,name:p.user,ver:p.version});
+        if(p.version&&verGt(p.version,my)&&samePlatform(p))res.lanPeers.push({id:p.id,name:p.user,ver:p.version});
       });
     }catch(e){}
-    /* ② GitHub Releases */
+    /* ② GitHub Releases：挑当前平台的安装包 */
     try{
       const ctl=new AbortController();const t=setTimeout(()=>ctl.abort(),5000);
       const r=await fetch("https://api.github.com/repos/macwx/LANMate/releases/latest",{signal:ctl.signal});
@@ -1490,13 +1573,18 @@
             res.latest=tag;res.notes=String(j.body||"").slice(0,300);res.sha="";
           }
           if(!res.url){
-            const asset=(j.assets||[]).find(a=>/\.exe$/i.test(a.name||""));
-            res.url=asset?asset.browser_download_url:"https://github.com/macwx/LANMate/releases/latest";
+            const assets=j.assets||[];
+            // Windows 找不到免安装 exe 时退而取任意 exe（可能是安装器，下载后需手动运行）
+            const asset=assets.find(a=>isPlatformAsset(a.name))
+              ||(SELF_OS==="windows"?assets.find(a=>/\.exe$/i.test(a.name||"")):null);
+            res.url=asset?asset.browser_download_url:(SELF_OS==="windows"?"https://github.com/macwx/LANMate/releases/latest":"");
           }
         }
       }
     }catch(e){/* 无外网：静默降级，局域网渠道兜底 */}
-    /* ③ 自定义更新源 latest.json（显式配置优先） */
+    /* ③ 自定义更新源 latest.json（显式配置优先）。
+       顶层 url / sha256 沿用为 Windows 免安装 exe；其它平台从 platforms 里按
+       "macos-aarch64" / "macos-x86_64" / "linux-x86_64" / "linux-aarch64" 取各自的安装包 */
     try{
       const u=await invoke("get_update_url");
       if(u){
@@ -1506,8 +1594,12 @@
         if(r2.ok){
           const j2=await r2.json();
           if(j2&&j2.version&&verGt(j2.version,my)){
-            res.latest=String(j2.version);res.notes=String(j2.notes||"").slice(0,300);
-            res.url=String(j2.url||"");res.sha=String(j2.sha256||"");
+            const plat=(j2.platforms||{})[platformKey()];
+            if(plat||SELF_OS==="windows"){
+              res.latest=String(j2.version);res.notes=String(j2.notes||"").slice(0,300);
+              res.url=String((plat&&plat.url)||j2.url||"");
+              res.sha=String((plat&&plat.sha256)||j2.sha256||"");
+            }
           }
         }
       }
@@ -1527,15 +1619,20 @@
       if(ctrl)ctrl.innerHTML='<button class="btn btn-secondary btn-sm" id="btnCheckUpdate" onclick="checkForUpdate()">检查更新</button>';
       return;
     }
+    const IN_PLACE=SELF_OS==="windows";   // 只有 Windows 能在应用内直接替换程序
     let s="";
     if(res.latest)s="发现新版本 "+res.latest+"（当前 "+my+"）"+(res.notes?"："+res.notes.split("\n")[0]:"");
-    if(res.lanPeers.length)s+=(s?" · ":"")+"局域网内 "+res.lanPeers.map(p=>p.name+"（"+p.ver+"）").join("、")+" 可直接获取";
+    if(res.lanPeers.length){
+      s+=(s?" · ":"")+"局域网内 "+res.lanPeers.map(p=>p.name+"（"+p.ver+"）").join("、")
+        +(IN_PLACE?" 可直接获取":" 已是新版本");
+    }
+    if(!IN_PLACE&&res.latest&&!res.url)s+="，请获取 "+(SELF_OS==="macos"?"macOS":"Linux")+" 版安装包";
     txt.textContent=s;
     if(ctrl){
       let h='<button class="btn btn-secondary btn-sm" id="btnCheckUpdate" onclick="checkForUpdate()">检查更新</button>';
-      if(res.lanPeers.length)
+      if(IN_PLACE&&res.lanPeers.length)
         h='<button class="btn btn-primary btn-sm" onclick="updateFromLan(\''+esc(res.lanPeers[0].id)+'\')">从 '+esc(res.lanPeers[0].name)+' 获取</button>'+h;
-      if(res.url)h+='<button class="btn btn-secondary btn-sm" onclick="openUpdateUrl()">下载页</button>';
+      if(res.url)h+='<button class="btn btn-secondary btn-sm" onclick="openUpdateUrl()">'+(/\.(exe|dmg|AppImage|deb)$/i.test(res.url)?"下载安装包":"下载页")+'</button>';
       ctrl.innerHTML=h;
     }
   }
@@ -1940,7 +2037,7 @@
     showToast("已复制到剪贴板");
   };
   document.addEventListener("keydown",ev=>{
-    if(ev.ctrlKey&&ev.key==="Enter"&&state.page==="notes"
+    if((ev.ctrlKey||ev.metaKey)&&ev.key==="Enter"&&state.page==="notes"
       &&document.activeElement&&document.activeElement.id==="noteInput"){
       ev.preventDefault();noteAdd();
     }

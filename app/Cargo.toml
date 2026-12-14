@@ -7,7 +7,7 @@ members = [
 ]
 
 [workspace.package]
-version = "0.8.2"
+version = "0.9.0"
 edition = "2021"
 license = "MIT"
 
@@ -19,8 +19,11 @@ sha2 = "0.10"
 base64 = "0.22"
 sysinfo = "0.32"
 rusqlite = { version = "0.32", features = ["bundled"] }
-windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_UI_WindowsAndMessaging"] }
+dirs = "5"
 zip = { version = "2.2", default-features = false, features = ["deflate"] }
+# 以下两项仅 Windows 使用，由 app crate 以 [target.'cfg(windows)'.dependencies] 引入
+windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_UI_WindowsAndMessaging"] }
+winreg = "0.52"
 
 [profile.release]
 # thin LTO + 并行 codegen：链接期优化多核化。

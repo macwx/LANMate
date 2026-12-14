@@ -12,6 +12,7 @@ pub mod error;
 pub mod files;
 pub mod nettools;
 pub mod peer;
+pub mod platform;
 pub mod store;
 pub mod transport;
 pub mod util;
@@ -25,6 +26,7 @@ pub use discovery::{self_info, decode_packet, encode_packet, DiscoveryHandle};
 pub use error::{LanError, Result};
 pub use nettools::ScanHost;
 pub use peer::PeerInfo;
+pub use platform::{arch_id, os_id};
 pub use transport::{Inbound, TransportHandle};
 
 /// 语义化版本比较（x.y.z 数字段）：a 是否严格大于 b。

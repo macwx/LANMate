@@ -14,3 +14,8 @@ socket2 = "0.5"
 encoding_rs = "0.8"
 sysinfo = { workspace = true }
 rusqlite = { workspace = true }
+dirs = { workspace = true }
+
+# macOS / Linux：地址反解主机名（Windows 用系统自带 nbtstat，不需要额外依赖）
+[target.'cfg(unix)'.dependencies]
+dns-lookup = "0.9"

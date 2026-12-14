@@ -1,4 +1,4 @@
-//! 工具函数：本机地址、广播地址、主机名。
+//! 工具函数：本机地址、广播地址。主机名/用户名见 [`crate::platform`]。
 
 use std::net::{IpAddr, Ipv4Addr};
 
@@ -46,13 +46,6 @@ pub fn primary_local_addr() -> Option<IpAddr> {
     let s = std::net::UdpSocket::bind("0.0.0.0:0").ok()?;
     s.connect("223.5.5.5:80").ok()?; // 阿里 DNS，仅用于路由探测
     Some(s.local_addr().ok()?.ip())
-}
-
-/// 用户显示名（Windows 用户名），可用于 PeerInfo.user 默认值。
-pub fn display_user() -> String {
-    std::env::var("USERNAME")
-        .or_else(|_| std::env::var("USER"))
-        .unwrap_or_else(|_| "用户".into())
 }
 
 #[cfg(test)]

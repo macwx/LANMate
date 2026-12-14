@@ -299,6 +299,7 @@ mod tests {
             device: "lo".into(),
             user: "自己".into(),
             os: "windows".into(),
+            arch: Some("x86_64".into()),
             version: "0.1.0".into(),
             addr: "127.0.0.1".parse().unwrap(),
             tcp_port: TCP_PORT,

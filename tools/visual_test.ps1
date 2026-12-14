@@ -66,8 +66,15 @@ function WindowText($hwnd){
 function FindByName($hwnd,$text){
     $win = Get-AppWin $hwnd
     if(-not $win){ return $null }
+    $all=$win.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)
+    # 第一遍只认名称完全相等的元素：置顶公告横幅里含「测试-悟空 发布公告…」的长文本、
+    # 会话预览等模糊匹配项不会抢先命中，否则点会话会点到公告上
+    foreach($el in $all){
+        $n=$el.Current.Name; if(-not $n){continue}
+        if($n -eq $text){ return $el }
+    }
     $target=$null
-    foreach($el in $win.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)){
+    foreach($el in $all){
         $n=$el.Current.Name; if(-not $n){continue}
         if($n -like "*$text*"){
             $isBtn=$el.Current.ControlType.ProgrammaticName -match "Button"
@@ -132,6 +139,31 @@ function ClickPoint($hwnd,$fx,$fy){
     [V2]::mouse_event(0x02,0,0,0,[UIntPtr]::Zero);[V2]::mouse_event(0x04,0,0,0,[UIntPtr]::Zero)
     Start-Sleep -Milliseconds 500
 }
+function ClickAbs($hwnd,$x,$y){
+    [V2]::SetForegroundWindow($hwnd) | Out-Null; Start-Sleep -Milliseconds 250
+    [V2]::SetCursorPos([int]$x,[int]$y) | Out-Null; Start-Sleep -Milliseconds 150
+    [V2]::mouse_event(0x02,0,0,0,[UIntPtr]::Zero);[V2]::mouse_event(0x04,0,0,0,[UIntPtr]::Zero)
+    Start-Sleep -Milliseconds 900
+}
+# 点击「名称匹配 $pattern 的元素」正下方 $dy 像素处。
+# 会话列表项、文件站共享者这类目标没有按钮语义，按名称找又会撞上置顶公告横幅里的同名字样
+# （点「测试-悟空」会点到公告上），所以改以它们上方固定不变的标题为锚点定位。
+function ClickBelow($hwnd,$pattern,$dy){
+    $win = Get-AppWin $hwnd
+    if(-not $win){ return $false }
+    foreach($el in $win.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)){
+        $n=$el.Current.Name; if(-not $n){continue}
+        if($n -like $pattern){
+            $rr=$el.Current.BoundingRectangle
+            if($rr.Width -gt 0){
+                ClickAbs $hwnd ([int]($rr.X+$rr.Width/2)) ([int]($rr.Bottom+$dy))
+                return $true
+            }
+        }
+    }
+    Write-Output "anchor MISS: $pattern"
+    return $false
+}
 function SetChatInput($hwnd,$value){
     $win = Get-AppWin $hwnd
     if(-not $win){ return $false }
@@ -157,7 +189,9 @@ Remove-Item $LOG -ErrorAction SilentlyContinue
 Remove-Item "$ROOT\tools\probe_recv\*" -Force -ErrorAction SilentlyContinue
 New-Item -ItemType Directory -Force -Path "$ROOT\tools\probe_recv" | Out-Null
 $origCfg = $null; if(Test-Path $CFG){ $origCfg = Get-Content $CFG -Raw }
-[System.IO.File]::WriteAllText($CFG, '{ "nickname": "E2E-Tester" }', (New-Object System.Text.UTF8Encoding($false)))
+# 接收目录指到测试目录（v0.8.2 起默认接收目录是「下载\LANMate」，不指定的话 F6 会去用户的下载目录里找文件）
+New-Item -ItemType Directory -Force -Path $RECV | Out-Null
+[System.IO.File]::WriteAllText($CFG, '{ "nickname": "E2E-Tester", "recv_dir": "' + $RECV.Replace('\','\\') + '" }', (New-Object System.Text.UTF8Encoding($false)))
 $df = "$ROOT\tools\e2e_dispatch_test.txt"
 [System.IO.File]::WriteAllText($df, ("lanmate-e2e-dispatch-payload-" + ("x"*200) + "`n") * 9000)
 
@@ -199,7 +233,8 @@ $inChat = GotoPage $h "搜索会话" "聊天" 0.033 0.19
 $found=$false
 for($i=0;$i -lt 10;$i++){ $text=WindowText $h; if($text -match "探针测试消息"){$found=$true;break}; Start-Sleep -Seconds 1 }
 Check "F2a probe msg in session list" ($found -and $inChat)
-ClickText $h "测试-悟空" | Out-Null; Start-Sleep -Milliseconds 800
+# 打开 probe 会话（搜索框正下方的第一个会话项）
+ClickBelow $h "搜索会话" 45 | Out-Null; Start-Sleep -Milliseconds 800
 $okInput = SetChatInput $h "hello-lanmate-e2e"
 $btnOk = ClickText $h "发送"
 if(-not $btnOk){ [System.Windows.Forms.SendKeys]::SendWait("{ENTER}") }
@@ -242,7 +277,7 @@ ClickText $h "✕" | Out-Null; Start-Sleep -Milliseconds 600
 # F5 file station browse
 ClickText $h "文件站" | Out-Null; Start-Sleep -Milliseconds 1000
 ClickText $h "浏览他人" | Out-Null; Start-Sleep -Milliseconds 800
-ClickText $h "测试-悟空" | Out-Null
+ClickBelow $h "在线共享者*" 48 | Out-Null   # 共享者列表里的 probe（标题「在线共享者（n）」正下方）
 $okTree=$false
 for($i=0;$i -lt 8;$i++){ Start-Sleep -Seconds 1; $text=WindowText $h; if($text -match "1\.png"){$okTree=$true;break} }
 Shot "v05-fs-others.png"

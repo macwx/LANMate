@@ -1,24 +1,23 @@
-//! 网络小工具：网段扫描 / 端口探测 / ping / 路由追踪。
+//! 网络小工具：网段扫描 / 端口探测 / ping / 路由追踪 / ARP 邻居。
 //!
-//! 全部为本地实现：扫描用 TCP connect（无需管理员权限），
-//! ping/tracert 调 Windows 系统命令并按 GBK 解码输出。
+//! 扫描用 TCP connect（无需管理员权限）；ping / 路由追踪 / ARP 调系统命令，
+//! 命令与参数按平台选择（见 `ping_args` / `trace_command` / `arp_table`）。
+//! 输出先按 UTF-8 解码，失败再按中文 Windows 控制台的 GBK 解码。
 
 use serde::Serialize;
 use std::collections::{BTreeMap, VecDeque};
 use std::net::{IpAddr, Ipv4Addr, SocketAddr, TcpStream, ToSocketAddrs};
-use std::os::windows::process::CommandExt;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-/// GUI 进程调用控制台程序时不闪黑框。
-const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+use crate::platform::{NoWindow, system_command};
 
 /// 单台主机的扫描结果。
 #[derive(Serialize, Clone)]
 pub struct ScanHost {
     pub ip: String,
-    /// NetBIOS 计算机名（解析失败为空串）
+    /// 计算机名（Windows 取 NetBIOS 名，其它平台反向解析）；解析失败为空串
     pub name: String,
     /// TCP 连接耗时（毫秒，取该机所有开放端口的最小值；无连通为 0）
     pub ms: u64,
@@ -137,33 +136,53 @@ pub fn scan_subnet(
     hosts
 }
 
-/// 并发为主机列表解析 NetBIOS 计算机名（最多 16 线程）。
+/// 并发为主机列表解析计算机名（最多 32 线程）。
+/// macOS / Linux 的反向解析在局域网没有可用 DNS 时会长时间阻塞，所以设 6 秒总时限，超时的主机名字留空；
+/// Windows 的 nbtstat 自带单次 2 秒超时，等全部线程结束。
 fn resolve_names<T>(
     items: &mut [T],
     set_name: impl Fn(&mut T) -> &mut String,
     ip_of: impl Fn(&T) -> String,
 ) {
+    use std::sync::mpsc;
     let len = items.len();
     if len == 0 {
         return;
     }
-    let ips: Vec<String> = items.iter().map(ip_of).collect();
-    let names: Mutex<Vec<(usize, String)>> = Mutex::new(Vec::new());
-    let idx = AtomicUsize::new(0);
-    std::thread::scope(|s| {
-        for _ in 0..len.min(32) {
-            s.spawn(|| loop {
-                let i = idx.fetch_add(1, Ordering::Relaxed);
-                if i >= len {
-                    break;
-                }
-                if let Some(n) = netbios_name(&ips[i]) {
-                    names.lock().unwrap().push((i, n));
-                }
-            });
+    let ips: Arc<Vec<String>> = Arc::new(items.iter().map(ip_of).collect());
+    let idx = Arc::new(AtomicUsize::new(0));
+    let (tx, rx) = mpsc::channel::<(usize, String)>();
+    for _ in 0..len.min(32) {
+        let tx = tx.clone();
+        let idx = idx.clone();
+        let ips = ips.clone();
+        std::thread::spawn(move || loop {
+            let i = idx.fetch_add(1, Ordering::Relaxed);
+            if i >= len {
+                break;
+            }
+            if let Some(n) = resolve_host_name(&ips[i]) {
+                let _ = tx.send((i, n));
+            }
+        });
+    }
+    drop(tx);
+    let deadline = (!cfg!(windows)).then(|| Instant::now() + Duration::from_secs(6));
+    let mut names = Vec::new();
+    loop {
+        // 没有时限时给一个很大的等待值，直到全部线程结束（通道关闭）
+        let wait = deadline
+            .map(|d| d.saturating_duration_since(Instant::now()))
+            .unwrap_or(Duration::from_secs(3600));
+        if wait.is_zero() {
+            break;
         }
-    });
-    for (i, name) in names.into_inner().unwrap() {
+        match rx.recv_timeout(wait) {
+            Ok(x) => names.push(x),
+            Err(_) => break, // 全部线程结束，或已到时限
+        }
+    }
+    for (i, name) in names {
         if let Some(item) = items.get_mut(i) {
             *set_name(item) = name;
         }
@@ -171,7 +190,8 @@ fn resolve_names<T>(
 }
 
 /// 带硬超时的命令执行（超时强杀子进程返回 None），用于 nbtstat 这类可能对离线主机长时间等待的工具。
-fn run_with_timeout(cmd: &mut std::process::Command, timeout_ms: u64) -> Option<std::process::Output> {
+/// 只收集标准输出；子进程退出码不参与判断（ping 对不通时也靠输出文本判定）。
+fn run_with_timeout(cmd: &mut std::process::Command, timeout_ms: u64) -> Option<Vec<u8>> {
     use std::io::Read;
     cmd.stdout(std::process::Stdio::piped());
     cmd.stderr(std::process::Stdio::null());
@@ -187,14 +207,7 @@ fn run_with_timeout(cmd: &mut std::process::Command, timeout_ms: u64) -> Option<
     });
     loop {
         match child.try_wait() {
-            Ok(Some(_status)) => {
-                let buf = reader.join().unwrap_or_default();
-                return Some(std::process::Output {
-                    status: std::os::windows::process::ExitStatusExt::from_raw(0),
-                    stdout: buf,
-                    stderr: Vec::new(),
-                });
-            }
+            Ok(Some(_status)) => return reader.join().ok(),
             Ok(None) => {
                 if Instant::now() >= deadline {
                     let _ = child.kill();
@@ -225,16 +238,50 @@ pub fn parse_nbtstat_output(text: &str) -> Option<String> {
     None
 }
 
-/// nbtstat 反查 Windows 计算机名，失败返回 None。
-pub fn netbios_name(host: &str) -> Option<String> {
+/// 反查 IP 对应的计算机名：Windows 用 nbtstat（NetBIOS 名，不依赖局域网 DNS）；
+/// macOS / Linux 用系统反向解析（DNS / mDNS）。查不到返回 None。
+pub fn resolve_host_name(host: &str) -> Option<String> {
     if !valid_host(host) {
         return None;
     }
-    let out = run_with_timeout(
-        std::process::Command::new("nbtstat").args(["-A", host]).creation_flags(CREATE_NO_WINDOW),
-        2000,
-    )?;
-    Some(parse_nbtstat_output(&decode_output(&out.stdout))?).filter(|s| !s.is_empty())
+    if cfg!(windows) {
+        return netbios_name(host);
+    }
+    #[cfg(unix)]
+    {
+        return reverse_dns_name(host);
+    }
+    #[cfg(not(unix))]
+    {
+        None
+    }
+}
+
+/// nbtstat 反查 Windows 计算机名，失败返回 None。
+fn netbios_name(host: &str) -> Option<String> {
+    let out = run_with_timeout(system_command("nbtstat").args(["-A", host]).no_window(), 2000)?;
+    Some(parse_nbtstat_output(&decode_output(&out))?).filter(|s| !s.is_empty())
+}
+
+#[cfg(unix)]
+fn reverse_dns_name(host: &str) -> Option<String> {
+    let ip: IpAddr = host.parse().ok()?;
+    dns_lookup::lookup_addr(&ip)
+        .ok()
+        .map(|s| s.trim().trim_end_matches('.').to_string())
+        .filter(|s| !s.is_empty())
+}
+
+/// ping 命令参数。Windows `-n 次数 -w 毫秒`；macOS `-c 次数 -W 毫秒`；Linux `-c 次数 -W 秒`（每次等待 1 秒）。
+fn ping_args(host: &str, count: u32) -> Vec<String> {
+    let count = count.to_string();
+    if cfg!(windows) {
+        vec!["-n".into(), count, "-w".into(), "1000".into(), host.into()]
+    } else if cfg!(target_os = "macos") {
+        vec!["-c".into(), count, "-W".into(), "1000".into(), host.into()]
+    } else {
+        vec!["-c".into(), count, "-W".into(), "1".into(), host.into()]
+    }
 }
 
 /// TCP 端口探测：true = 可连通。
@@ -257,9 +304,9 @@ pub fn port_check(host: &str, port: u16, timeout_ms: u64) -> Result<bool, String
 
 /// 调系统 ping（4 次，单次等待 1 秒），返回完整输出文本。
 pub fn run_ping(host: &str) -> Result<String, String> {
-    let out = std::process::Command::new("ping")
-        .args(["-n", "4", "-w", "1000", host])
-        .creation_flags(CREATE_NO_WINDOW)
+    let out = system_command("ping")
+        .args(ping_args(host, 4))
+        .no_window()
         .output()
         .map_err(|e| e.to_string())?;
     let mut s = decode_output(&out.stdout);
@@ -333,7 +380,7 @@ pub struct ArpEntry {
     pub mac: String,
     /// OUI 厂商名（未识别为空串）
     pub vendor: String,
-    /// NetBIOS 计算机名（解析失败为空串）
+    /// 计算机名（Windows 取 NetBIOS 名，其它平台反向解析）；解析失败为空串
     pub name: String,
     /// true=动态 / false=静态
     pub dynamic: bool,
@@ -399,33 +446,61 @@ pub fn oui_vendor(mac: &[u8; 6]) -> &'static str {
     ""
 }
 
-/// 解析 `arp -a` 输出为邻居列表（自动 UTF-8/GBK 解码）。
+/// 是否 IPv4 点分十进制字面量。
+fn is_ipv4_literal(s: &str) -> bool {
+    s.split('.').count() == 4
+        && s.split('.')
+            .all(|p| !p.is_empty() && p.len() <= 3 && p.chars().all(|c| c.is_ascii_digit()))
+}
+
+/// 宽松解析地址表里的 MAC：冒号或连字符分隔，每段 1~2 位十六进制。
+/// macOS 的 arp 输出会省略前导 0（如 `0:11:22:33:44:55`），所以不能直接用 [`parse_mac`]。
+fn parse_mac_loose(s: &str) -> Option<[u8; 6]> {
+    let norm = s.to_ascii_lowercase().replace('-', ":");
+    let mut parts = norm.split(':');
+    let mut out = [0u8; 6];
+    for b in out.iter_mut() {
+        let p = parts.next()?;
+        if p.is_empty() || p.len() > 2 || !p.chars().all(|c| c.is_ascii_hexdigit()) {
+            return None;
+        }
+        *b = u8::from_str_radix(p, 16).ok()?;
+    }
+    parts.next().is_none().then_some(out)
+}
+
+/// 解析 `arp -a` 输出为邻居列表（自动 UTF-8/GBK 解码）。兼容三种格式：
+/// - Windows：`192.168.1.1  aa-bb-cc-dd-ee-ff  动态`
+/// - macOS：`? (192.168.1.1) at aa:bb:cc:dd:ee:ff on en0 ifscope [ethernet]`
+/// - Linux：`? (192.168.1.1) at aa:bb:cc:dd:ee:ff [ether] on enp3s0`
+///
+/// 没有 MAC 的条目（如 `(incomplete)`）跳过。
 pub fn parse_arp_output(text: &str) -> Vec<ArpEntry> {
     let mut out = Vec::new();
     for line in text.lines() {
-        let t = line.trim();
-        // 形如：192.168.1.23   aa-bb-cc-dd-ee-ff   动态（英文系统为 dynamic/static）
-        if !t.starts_with(|c: char| c.is_ascii_digit()) {
-            continue;
-        }
-        let mut it = t.split_whitespace();
-        let (Some(ip), Some(mac), tail) = (it.next(), it.next(), it.next()) else {
+        let words: Vec<&str> = line.split_whitespace().collect();
+        let Some(ip_pos) = words
+            .iter()
+            .position(|w| is_ipv4_literal(w.trim_matches(['(', ')'])))
+        else {
             continue;
         };
-        if ip.split('.').count() != 4 {
-            continue;
-        }
-        let norm = mac.to_lowercase().replace('-', ":");
-        let Ok(bytes) = parse_mac(&norm) else {
+        // MAC 紧跟在 IP（Windows）或 at 关键字（macOS/Linux）之后，只在其后 3 个词内查找
+        let Some(mac) = words[ip_pos + 1..]
+            .iter()
+            .take(3)
+            .find_map(|w| parse_mac_loose(w))
+        else {
             continue;
         };
-        let dynamic = tail
-            .map(|w| !(w.contains("静态") || w.eq_ignore_ascii_case("static")))
-            .unwrap_or(true);
+        let rest = words[ip_pos + 1..].join(" ").to_ascii_lowercase();
+        let dynamic = !(rest.contains("静态") || rest.contains("static") || rest.contains("permanent"));
+        let vendor = oui_vendor(&mac).to_string();
+        let mac: Vec<String> = mac.iter().map(|b| format!("{b:02x}")).collect();
         out.push(ArpEntry {
-            ip: ip.to_string(),
-            mac: norm,
-            vendor: oui_vendor(&bytes).to_string(),
+            ip: words[ip_pos].trim_matches(['(', ')']).to_string(),
+            mac: mac.join(":"),
+            vendor,
             name: String::new(),
             dynamic,
         });
@@ -435,11 +510,13 @@ pub fn parse_arp_output(text: &str) -> Vec<ArpEntry> {
 
 /// 读取本机 ARP 表（并发反查每条邻居的计算机名）。
 pub fn arp_table() -> Result<Vec<ArpEntry>, String> {
-    let out = std::process::Command::new("arp")
-        .arg("-a")
-        .creation_flags(CREATE_NO_WINDOW)
-        .output()
-        .map_err(|e| e.to_string())?;
+    let mut cmd = system_command("arp");
+    cmd.arg("-a");
+    // macOS/Linux 的 arp -a 会把地址反解成主机名，-n 保持 IP 字面量便于解析
+    if cfg!(not(windows)) {
+        cmd.arg("-n");
+    }
+    let out = cmd.no_window().output().map_err(|e| e.to_string())?;
     let text = decode_output(&out.stdout);
     let mut entries = parse_arp_output(&text);
     resolve_names(&mut entries, |e| &mut e.name, |e| e.ip.clone());
@@ -451,9 +528,9 @@ pub fn ping_once(host: &str) -> Result<Option<u64>, String> {
     if !valid_host(host) {
         return Err("目标地址含非法字符".into());
     }
-    let out = std::process::Command::new("ping")
-        .args(["-n", "1", "-w", "1000", host])
-        .creation_flags(CREATE_NO_WINDOW)
+    let out = system_command("ping")
+        .args(ping_args(host, 1))
+        .no_window()
         .output()
         .map_err(|e| e.to_string())?;
     if !out.status.success() {
@@ -484,17 +561,51 @@ pub fn ping_once(host: &str) -> Result<Option<u64>, String> {
     Ok(None)
 }
 
-/// 调系统 tracert 路由追踪（不解析域名，最多 15 跳），逐行回调输出。
+/// 路由追踪命令（最多 15 跳，不反解域名）。
+/// Windows `tracert`；macOS `traceroute -w 1000`（毫秒）；Linux `traceroute -w 1`（秒），未安装时退回 `tracepath`。
+fn trace_command(host: &str) -> std::process::Command {
+    let mut cmd = if cfg!(windows) {
+        let mut c = system_command("tracert");
+        c.args(["-d", "-h", "15", host]);
+        c
+    } else if cfg!(target_os = "macos") {
+        let mut c = system_command("traceroute");
+        c.args(["-n", "-m", "15", "-w", "1000", host]);
+        c
+    } else {
+        let mut c = system_command("traceroute");
+        c.args(["-n", "-m", "15", "-w", "1", "-q", "1", host]);
+        c
+    };
+    cmd.no_window();
+    cmd
+}
+
+/// 路由追踪，逐行回调输出。
 pub fn run_tracert(host: &str, mut on_line: impl FnMut(String)) -> Result<(), String> {
     use std::io::Read;
-    use std::process::{Command, Stdio};
-    let mut child = Command::new("tracert")
-        .args(["-d", "-h", "15", host])
-        .creation_flags(CREATE_NO_WINDOW)
+    use std::process::Stdio;
+    let mut child = match trace_command(host)
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
-        .map_err(|e| e.to_string())?;
+    {
+        Ok(c) => c,
+        // 部分发行版默认只带 tracepath，没有 traceroute
+        Err(e)
+            if e.kind() == std::io::ErrorKind::NotFound
+                && cfg!(not(any(windows, target_os = "macos"))) =>
+        {
+            let mut fallback = system_command("tracepath");
+            fallback.args(["-n", "-m", "15", host]).no_window();
+            fallback
+                .stdout(Stdio::piped())
+                .stderr(Stdio::piped())
+                .spawn()
+                .map_err(|e| e.to_string())?
+        }
+        Err(e) => return Err(e.to_string()),
+    };
     let mut stdout = child.stdout.take().ok_or("无法读取 tracert 输出")?;
     // tracert 用 \r 原地刷新逐跳进度，按 \r / \n 任一分行即可拿到渐进输出
     let mut buf: Vec<u8> = Vec::new();
@@ -603,6 +714,56 @@ mod tests {
         assert_eq!(v2.len(), 1);
         assert_eq!(v2[0].vendor, "Intel");
         assert!(v2[0].dynamic);
+        // 接口行（只有 IP 没有 MAC）不应被当成邻居条目
+        assert!(parse_arp_output("接口: 192.168.1.23 --- 0x8\n").is_empty());
+    }
+
+    #[test]
+    fn arp_output_parses_macos_and_linux() {
+        let macos = "? (192.168.1.1) at aa:bb:cc:dd:ee:ff on en0 ifscope [ethernet]\n\
+                     ? (192.168.1.23) at 0:11:22:33:44:55 on en0 ifscope [ethernet]\n\
+                     ? (192.168.1.50) at (incomplete) on en0 ifscope [ethernet]\n\
+                     printer.local (192.168.1.9) at 00:0c:29:11:22:33 on en0 ifscope permanent [ethernet]\n";
+        let v = parse_arp_output(macos);
+        assert_eq!(v.len(), 3, "无 MAC 的 incomplete 条目应跳过");
+        assert_eq!(v[0].ip, "192.168.1.1");
+        assert!(v[0].dynamic);
+        assert_eq!(v[1].mac, "00:11:22:33:44:55", "省略前导 0 的 MAC 应补齐");
+        assert_eq!(v[2].vendor, "VMware");
+        assert!(!v[2].dynamic, "permanent 条目为静态");
+
+        let linux = "? (192.168.1.1) at aa:bb:cc:dd:ee:ff [ether] on enp3s0\n\
+                     server (192.168.1.5) at aa:bb:cc:dd:ee:ff [ether] PERMANENT on enp3s0\n";
+        let v2 = parse_arp_output(linux);
+        assert_eq!(v2.len(), 2);
+        assert!(v2[0].dynamic);
+        assert!(!v2[1].dynamic, "PERMANENT 标志为静态");
+    }
+
+    #[test]
+    fn loose_mac_accepts_short_octets_and_rejects_junk() {
+        assert_eq!(parse_mac_loose("0:11:22:33:44:55").unwrap(), [0x00, 0x11, 0x22, 0x33, 0x44, 0x55]);
+        assert_eq!(parse_mac_loose("AA-BB-CC-DD-EE-FF").unwrap(), [0xaa, 0xbb, 0xcc, 0xdd, 0xee, 0xff]);
+        assert!(parse_mac_loose("(incomplete)").is_none());
+        assert!(parse_mac_loose("0:11:22:33:44:55:66").is_none(), "多于 6 段");
+        assert!(parse_mac_loose("aa:bb:cc:dd:ee").is_none(), "少于 6 段");
+        assert!(parse_mac_loose("aa:bb:cc:dd:ee:gg").is_none(), "非十六进制");
+    }
+
+    #[test]
+    fn ping_args_match_platform_conventions() {
+        let a = ping_args("192.168.1.1", 4);
+        let expect: Vec<String> = if cfg!(windows) {
+            ["-n", "4", "-w", "1000", "192.168.1.1"]
+        } else if cfg!(target_os = "macos") {
+            ["-c", "4", "-W", "1000", "192.168.1.1"]
+        } else {
+            ["-c", "4", "-W", "1", "192.168.1.1"]
+        }
+        .iter()
+        .map(|s| s.to_string())
+        .collect();
+        assert_eq!(a, expect, "macOS 的 -W 单位是毫秒，Linux 是秒");
     }
 
     #[test]

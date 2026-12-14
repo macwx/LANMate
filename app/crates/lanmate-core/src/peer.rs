@@ -18,8 +18,11 @@ pub struct PeerInfo {
     pub device: String,
     /// 用户显示名
     pub user: String,
-    /// 操作系统标识，如 "windows"
+    /// 操作系统标识："windows" / "macos" / "linux"
     pub os: String,
+    /// CPU 架构："x86_64" / "aarch64"；旧版本广播无此字段 → None
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub arch: Option<String>,
     /// 应用版本
     pub version: String,
     /// 对端主 IP（以发现包来源地址为准）
@@ -40,6 +43,12 @@ impl PeerInfo {
     /// 列表展示名：用户名（设备名）
     pub fn display_name(&self) -> String {
         format!("{}（{}）", self.user, self.device)
+    }
+
+    /// 是否与本机同一平台（系统一致，架构一致或对端未上报架构）。
+    /// 用于判断能否把本机程序包共享给对端更新。
+    pub fn same_platform(&self, os: &str, arch: &str) -> bool {
+        self.os == os && self.arch.as_deref().map(|a| a == arch).unwrap_or(true)
     }
 
     pub fn to_json(&self) -> Result<Vec<u8>> {
@@ -103,6 +112,7 @@ mod tests {
             device: "PC01".into(),
             user: "张三".into(),
             os: "windows".into(),
+            arch: Some("x86_64".into()),
             version: "0.1.0".into(),
             addr: IpAddr::V4(Ipv4Addr::new(192, 168, 1, 10)),
             tcp_port: crate::TCP_PORT,
@@ -112,16 +122,31 @@ mod tests {
         }
     }
 
-    /// 旧版本（无 status/signature 字段）的广播报文必须能被新版解析（向后兼容）。
+    /// 旧版本（无 arch/status/signature 字段）的广播报文必须能被新版解析（向后兼容）。
     #[test]
-    fn legacy_announce_without_status_parses() {
+    fn legacy_announce_without_optional_fields_parses() {
         let p = peer("legacy");
         let mut v = serde_json::to_value(&p).unwrap();
-        v.as_object_mut().unwrap().remove("status");
-        v.as_object_mut().unwrap().remove("signature");
+        let obj = v.as_object_mut().unwrap();
+        obj.remove("arch");
+        obj.remove("status");
+        obj.remove("signature");
         let back: PeerInfo = serde_json::from_value(v).expect("旧版报文应可解析");
+        assert_eq!(back.arch, None);
         assert_eq!(back.status, None);
         assert_eq!(back.signature, None);
+        let json = String::from_utf8(back.to_json().unwrap()).unwrap();
+        assert!(!json.contains("\"arch\""), "未上报的架构不序列化");
+    }
+
+    #[test]
+    fn same_platform_gates_os_and_arch() {
+        let mut p = peer("x");
+        assert!(p.same_platform("windows", "x86_64"));
+        assert!(!p.same_platform("macos", "x86_64"), "系统不同不可共享程序包");
+        assert!(!p.same_platform("windows", "aarch64"), "架构不同不可共享程序包");
+        p.arch = None; // 旧版本对端未上报架构：按同架构处理
+        assert!(p.same_platform("windows", "aarch64"));
     }
 
     #[test]

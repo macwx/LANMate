@@ -931,6 +931,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "dns-lookup"
+version = "0.9.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "54810764899241c707428f4a1989351f30c0c2bda5ea07ff2e43148f8935039f"
+dependencies = [
+ "libc",
+ "socket2 0.3.19",
+ "winapi",
+]
+
+[[package]]
 name = "dom_query"
 version = "0.28.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2209,7 +2220,7 @@ dependencies = [
 
 [[package]]
 name = "lanmate-app"
-version = "0.8.2"
+version = "0.9.0"
 dependencies = [
  "base64 0.22.1",
  "dirs 5.0.1",
@@ -2228,8 +2239,10 @@ dependencies = [
 
 [[package]]
 name = "lanmate-core"
-version = "0.8.2"
+version = "0.9.0"
 dependencies = [
+ "dirs 5.0.1",
+ "dns-lookup",
  "encoding_rs",
  "if-addrs",
  "rusqlite",
@@ -2242,7 +2255,7 @@ dependencies = [
 
 [[package]]
 name = "lanmate-service"
-version = "0.8.2"
+version = "0.9.0"
 dependencies = [
  "lanmate-core",
 ]
@@ -3714,6 +3727,17 @@ name = "smallvec"
 version = "1.16.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3244542535d5de959d90ec55d1b5ff0fd2bb7b1310223907d5f11932847f7b59"
+
+[[package]]
+name = "socket2"
+version = "0.3.19"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "122e570113d28d773067fab24266b66753f6ea915758651696b6e35e49f88d6e"
+dependencies = [
+ "cfg-if",
+ "libc",
+ "winapi",
+]
 
 [[package]]
 name = "socket2"

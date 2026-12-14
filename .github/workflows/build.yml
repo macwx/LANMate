@@ -1,0 +1,140 @@
+name: Build
+
+# 五个平台各出一套安装包：
+#   Windows x86_64   → NSIS 安装器 + 免安装 lanmate-app.exe
+#   macOS Intel      → .dmg（蓝莓特LANMate_<版本>_x64.dmg）
+#   macOS Apple 芯片 → .dmg（蓝莓特LANMate_<版本>_aarch64.dmg）
+#   Linux x86_64     → .deb + .AppImage
+#   Linux arm64      → .deb + .AppImage
+# 推送 v* 标签时，产物会挂到对应的 GitHub Release；其余情况只作为工作流产物保留 14 天。
+# 前端 index.html 与 Cargo.lock 均已入库，这里不重新生成、不升级依赖（--locked）。
+
+on:
+  workflow_dispatch:
+  push:
+    tags: ["v*"]
+  pull_request:
+    branches: [main]
+    paths:
+      - "app/**"
+      - "prototype/**"
+      - "tools/build_ui.py"
+      - ".github/workflows/build.yml"
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: write # 推送标签时需要往 Release 上传文件
+
+jobs:
+  build:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: windows-x86_64
+            os: windows-latest
+            target: x86_64-pc-windows-msvc
+            bundles: nsis
+            config: ""
+          - name: macos-x64
+            os: macos-15-intel
+            target: x86_64-apple-darwin
+            bundles: app,dmg
+            config: ""
+          - name: macos-arm64
+            os: macos-15
+            target: aarch64-apple-darwin
+            bundles: app,dmg
+            config: ""
+          - name: linux-x86_64
+            os: ubuntu-24.04
+            target: x86_64-unknown-linux-gnu
+            bundles: appimage,deb
+            # Linux 包名（deb 包名、.desktop 文件名）只接受 ASCII，改用英文产品名
+            config: '{"productName":"LANMate"}'
+          - name: linux-arm64
+            os: ubuntu-24.04-arm
+            target: aarch64-unknown-linux-gnu
+            bundles: appimage,deb
+            config: '{"productName":"LANMate"}'
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: app -> target
+
+      # Tauri 在 Linux 上依赖 WebKitGTK；托盘图标依赖 ayatana appindicator
+      - name: Install Linux build dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev libssl-dev build-essential pkg-config
+
+      # 核心协议层单测（发现 / 消息 / 文件站 / 网络工具）。
+      # 发现与 ping 类测试依赖运行器网络环境，非 Windows 平台先作为参考信息，不阻断打包。
+      - name: Core unit tests
+        working-directory: app
+        continue-on-error: ${{ runner.os != 'Windows' }}
+        run: cargo test --locked -p lanmate-core
+
+      - name: Install Tauri CLI
+        run: npm install -g @tauri-apps/cli@^2
+
+      # TAURI_CONFIG：Tauri CLI 在构建时并入 tauri.conf.json 的配置片段
+      - name: Build bundles
+        working-directory: app/app
+        shell: bash
+        env:
+          TAURI_CONFIG: ${{ matrix.config }}
+        run: |
+          set -euo pipefail
+          args=(--target "${{ matrix.target }}" --bundles "${{ matrix.bundles }}")
+          if [ -n "$TAURI_CONFIG" ]; then args+=(--config "$TAURI_CONFIG"); fi
+          tauri build "${args[@]}"
+
+      # 汇总产物到 dist/：包管理器安装包 + 免安装可执行文件 + 校验值
+      - name: Collect artifacts
+        shell: bash
+        run: |
+          set -euo pipefail
+          out="app/target/${{ matrix.target }}/release"
+          mkdir -p dist
+          case "${{ matrix.target }}" in
+            *-windows-*) cp "$out/bundle/nsis/"*-setup.exe dist/ ;;
+            *-apple-darwin) cp "$out/bundle/dmg/"*.dmg dist/ ;;
+            *-linux-*)     cp "$out/bundle/appimage/"*.AppImage "$out/bundle/deb/"*.deb dist/ ;;
+          esac
+          if [ "${{ runner.os }}" = "Windows" ]; then
+            cp "$out/lanmate-app.exe" dist/lanmate-app.exe
+          fi
+          (cd dist && for f in *; do openssl dgst -sha256 -r "$f"; done > SHA256SUMS.txt)
+          ls -la dist
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: LANMate-${{ matrix.name }}
+          path: dist/*
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Attach to GitHub Release
+        if: startsWith(github.ref, 'refs/tags/')
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="${GITHUB_REF#refs/tags/}"
+          gh release view "$tag" >/dev/null 2>&1 || gh release create "$tag" --title "$tag" --generate-notes
+          gh release upload "$tag" dist/* --clobber
