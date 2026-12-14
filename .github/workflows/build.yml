@@ -120,7 +120,23 @@ jobs:
           if [ "${{ runner.os }}" = "Windows" ]; then
             cp "$out/lanmate-app.exe" dist/lanmate-app.exe
           fi
-          (cd dist && for f in *; do openssl dgst -sha256 -r "$f"; done > SHA256SUMS.txt)
+          # 用 Python 计算校验值：Windows 上的 openssl 打不开含中文的文件名（蓝莓特LANMate_…）
+          python - <<'EOF'
+          import hashlib, os
+          lines = []
+          for f in sorted(os.listdir('dist')):
+              p = os.path.join('dist', f)
+              if not os.path.isfile(p) or f == 'SHA256SUMS.txt':
+                  continue
+              h = hashlib.sha256()
+              with open(p, 'rb') as fh:
+                  for chunk in iter(lambda: fh.read(1 << 20), b''):
+                      h.update(chunk)
+              lines.append(f"{h.hexdigest()} *{f}")
+          with open(os.path.join('dist', 'SHA256SUMS.txt'), 'w', encoding='utf-8', newline='\n') as out:
+              out.write("\n".join(lines) + "\n")
+          print("\n".join(lines))
+          EOF
           ls -la dist
 
       - uses: actions/upload-artifact@v4
