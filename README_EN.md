@@ -29,6 +29,7 @@ Typical scenarios:
 - Intranet environments with no internet or restricted internet access
 - Transferring files directly between machines without uploading anything to the cloud
 - Daily ops work: batch file distribution, remote hardware inspection, subnet scanning, network troubleshooting
+- Lightweight office collaboration: nudge to get attention, hold-to-talk voice, a shared chat room with polls, big-screen danmaku for events, draw & guess, find my computer, collecting files, speed test
 
 ## Screenshots
 
@@ -114,8 +115,8 @@ Typical scenarios:
 | 🫥 System Tray | The close button hides to tray; messages keep arriving in the background (on Linux the window closes and the app exits, since trays are not reliably available) |
 | 🔔 Notifications | System notification, plus taskbar flash (Windows) or Dock bounce (macOS) when unfocused |
 | ⌨️ Global Hotkey | `Alt+Z` summons the main window anytime |
-| 🪟 Modern UI | Tauri 2 with a custom title bar, light theme, Chinese interface |
-| 🔒 Privacy First | Data flows directly between the two machines, never through any third party; all persisted data stays in the local user directory (`%APPDATA%\lanmate` on Windows, `~/Library/Application Support/lanmate` on macOS, `~/.config/lanmate` on Linux) |
+| 🪟 Modern UI | Tauri 2 with a custom title bar, Chinese / English UI, light and dark themes |
+| 🔒 Privacy First | Data flows directly between the two machines, never through any third party; all persisted data stays in the local user directory (`%APPDATA%\lanmate` on Windows, `~/Library/Application Support/lanmate` on macOS, `~/.config/lanmate` on Linux); the microphone is used only while you hold "Hold to talk" |
 
 ## Architecture
 
@@ -133,8 +134,8 @@ lanMate/
 │   │   │   └── ...
 │   │   └── lanmate-service/    # Background service (reserved)
 │   └── app/                    # Tauri 2 desktop shell
-│       ├── src/main.rs         # Window / command bridge
-│       ├── ui/                 # Static frontend (vanilla HTML/JS, no framework)
+│       ├── src/main.rs         # Window / command bridge (wall.rs big screen, power.rs lock/shutdown, screenshot.rs capture)
+│       ├── ui/                 # Static frontend (vanilla HTML/JS, no framework; extras.js interactive features, wall.html big screen)
 │       └── capabilities/       # Tauri 2 ACL permission list
 ├── design/                     # Visual spec / UX spec
 ├── prototype/                  # Clickable UI prototype
@@ -144,15 +145,15 @@ lanMate/
 - **Core**: Rust (stable, std threading model — no tokio; sufficient for LAN scale and compiles fast)
 - **UI**: Tauri 2 + WebView2, vanilla HTML/JS static pages (embedded into the exe at compile time — single-file distribution)
 - **Protocol**: UDP broadcast discovery (2s heartbeat, 10s offline timeout; if no neighbour broadcast is heard for 12 seconds, the app registers with each machine's file station in the subnet so both sides come online) → TCP custom framing (magic `LMN1` + length + JSON, ≤1MiB) → HTTP file station (Range-based resume)
-- **Build pipeline**: `prototype/lanmate-prototype.html` → `tools/build_ui.py` (clientification + 88 static checks) → `cargo build --release`
+- **Build pipeline**: `prototype/lanmate-prototype.html` → `tools/build_ui.py` (clientification + 95 static checks) → `cargo build --release`
 
 ### Port Convention
 
 | Port | Protocol | Purpose |
 |---|---|---|
 | 43110/UDP | Broadcast | Peer discovery and heartbeat |
-| 43111/TCP | LMN1 frame | Text messages, file/image/notice delivery |
-| 43112/TCP | HTTP/1.1 | File station (served by the sender, Range resume supported) |
+| 43111/TCP | LMN1 frame | Text messages, files / images / voice / notices, interaction signalling (TLS once encrypted transfer is on) |
+| 43112/TCP | HTTP/1.1 | File station (served by the sender, Range resume supported; also the browser transfer page, TLS once encrypted transfer is on) |
 
 ## Getting Started
 
@@ -203,7 +204,7 @@ cargo run
 # Release build (target/release/lanmate-app, or lanmate-app.exe on Windows; single-file, directly runnable)
 cargo build --release
 
-# Run core library tests (47 tests, incl. discovery/messaging/file transfer/fallback registration/browser upload/encrypted transfer e2e, chat history & inbox records, and network tools)
+# Run core library tests (49 tests, incl. discovery/messaging/file transfer/fallback registration/browser upload/encrypted transfer e2e, chat history & inbox records, and network tools)
 cargo test -p lanmate-core
 
 # Build installers (.dmg / .deb / .AppImage / NSIS) with the same configuration GitHub Actions uses
@@ -232,6 +233,21 @@ Linux package names must be ASCII; add `--config '{"productName":"LANMate"}'` wh
 - **Wake a lab machine remotely**: Toolbox → Wake-on-LAN → enter the target MAC (WoL must be enabled in BIOS; look the MAC up in ARP Neighbors first)
 - **Watch the gateway's stability**: Toolbox → Ping Monitor → enter the gateway IP and start; loss and latency curves update live
 
+## Interaction Quick Reference
+
+- **Nudge**: click "👋 Nudge" in the chat window — the other window shakes and beeps (once every 5 seconds)
+- **Hold to talk**: hold "🎙 Hold to talk", release to send, Esc to cancel (hold Space when the button is focused)
+- **Find my computer**: select a machine → "🔔 Find my computer" — its screen shows the owner and machine name full screen and beeps
+- **Chat room**: "Chat room" in the sidebar — one channel for everyone online; messages are not saved into anyone's one-to-one history
+- **Polls & sign-up chains**: "📊 New poll" / "🔗 New sign-up chain" in the chat-room header; the organizer tallies live and syncs the result to everyone
+- **Big-screen mode**: on the PC connected to a TV or projector click "🖥 Big-screen mode" — chat-room messages float across as danmaku; "🖼 Send photo to big screen" casts photos; Esc exits
+- **Drawing board (draw & guess)**: "🎨 Drawing board" — the artist types the answer privately, others guess, a correct guess is celebrated on every board
+- **Request files**: "📥 Request files" on the machine card — the colleague picks the files and they arrive in your chat
+- **Clipboard relay**: mark a machine as "my device" then click "📋 Send clipboard" — paste directly on the other side
+- **Remote lock / shutdown**: "🔒 Request lock" / "⏻ Request shutdown" — it runs only after the colleague confirms
+- **Speed test**: "🗺 Speed test" — measures the real transfer speed between two computers and cleans up afterwards
+- **Phone via QR code**: scan the QR code on the Files page — download or upload in the phone browser without installing anything
+
 ## Command Line Tool
 
 `lanmate-cli` sends files or a text message to a computer on the LAN running LANMate, from a terminal, a script or a headless server. On the recipient it behaves like "Batch Dispatch": files are accepted automatically by default.
@@ -249,9 +265,9 @@ On Linux and macOS, make the downloaded CLI executable first: `chmod +x lanmate-
 
 - **Core unit tests** (49): discovery/messaging/file-station/fallback-registration/browser-upload/encrypted-transfer e2e, chat history & inbox records, protocol codecs, subnet scanning, ping decoding, MAC parsing, magic packet, ARP parsing & OUI lookup, etc.
 - **App unit tests** (17): shortcut (.lnk) creation, registry write/read/delete, install state, .app bundle path, macOS / Linux autostart files, folder copy, share table persistence, self-update file replacement
-- **UI static checks** (88): dead references, empty-collection guards, feature wiring, version consistency
+- **UI static checks** (95): dead references, empty-collection guards, feature wiring, version consistency
 - **Headless E2E** (28): works on locked screens; an injected executor drives the exact same product functions a user would click, with milestone-trace assertions covering dual-machine discovery, messaging, drag-drop send, file station download, inbox records, batch dispatch, notices, mass image send, export, subnet scan, notes, WoL, ARP, ping_once, the software deployment page, install/autostart and the NEEDUPD update flow end-to-end
-- **Interactive features E2E, unattended** (35 checks, `tools/test_interactive_headless.ps1`): nudge, voice messages, chat room, polls and sign-up chains, find my computer, file requests, clipboard, lock requests, speed test, phone QR code, big-screen danmaku and photo wall, drawing board, chat-history restore; runs on its own ports, config directory and process names so it can run alongside other test runs
+- **Interactive features E2E, unattended** (35 checks, `tools/test_interactive_headless.ps1`): nudge, voice messages, chat room, polls and sign-up chains, find my computer, file requests, clipboard, lock requests, speed test, phone QR code, big-screen danmaku and photo wall, drawing board, chat-history restore; run `tools/build_interactive_test_bin.ps1` first to build the test binaries, then it runs on its own ports, config directory and process names alongside other test runs
 
 ## Roadmap
 
@@ -262,14 +278,17 @@ On Linux and macOS, make the downloaded CLI executable first: `chmod +x lanmate-
 - [x] v0.5 Toolbox (subnet scan / network diagnostics / quick folders) + quick notes
 - [x] v0.6 Wake-on-LAN / ARP neighbors with vendor lookup / continuous ping monitor
 - [x] v0.7 Local install (desktop & Start-menu shortcuts) + launch at startup + one-click uninstall
-- [x] v0.9 macOS (Intel / Apple silicon) and Linux (x86_64 / arm64) support, discovery fallback when broadcast is blocked, receive policy (ask first / trusted devices), live nickname and status sync
-- [x] v0.13 Configurable, persisted receive folder + inbox history
-- [x] NSIS installer, plus macOS .dmg and Linux .deb / .AppImage (built automatically on five targets by GitHub Actions)
-- [x] macOS (Intel / Apple silicon) and Linux (x86_64 / arm64) support
+- [x] v0.8 Self-update (LAN P2P update source + GitHub check + custom latest.json source + self-replace and restart)
+- [x] v0.9 macOS (Intel / Apple silicon) and Linux (x86_64 / arm64) support, discovery fallback when broadcast is blocked, receive policy (ask first / trusted devices), live nickname and status sync, images survive restarts, resizable session list and input box
 - [x] v0.10 Browser transfer, command line tool, optional encrypted transfer, block incoming files, portable mode and silent start
-- [x] v0.11 Dark theme, screenshot sending, software deployment page
+- [x] v0.11 Dark theme, screenshot sending, software deployment page, English UI
 - [x] v0.12 Notice center, mass message delivery status, shared folder discovery, network traffic
-- [x] Nudge, voice messages, shared chat room, polls & sign-up chains, find my computer, request files, clipboard relay, remote lock / shutdown requests, two-computer speed test, phone QR code, big-screen danmaku and photo wall, shared drawing board
+- [x] v0.13 Configurable, persisted receive folder + inbox history
+- [x] v0.14 Nudge, voice messages, shared chat room, polls & sign-up chains, find my computer, request files, clipboard relay, remote lock / shutdown requests, speed test, phone QR code, big-screen mode (danmaku + photo wall)
+- [x] v0.15 Shared drawing board (draw & guess)
+- [x] v0.16 Screenshot window fix, recording and interaction polish
+- [x] NSIS installer, plus macOS .dmg and Linux .deb / .AppImage (built automatically on five targets by GitHub Actions)
+
 - [ ] macOS notarized signing, mobile apps (Android / iOS), mDNS discovery (need external prerequisites)
 
 ## Author
@@ -282,7 +301,7 @@ On Linux and macOS, make the downloaded CLI executable first: `chmod +x lanmate-
 ## Acknowledgements
 
 - [Tauri](https://tauri.app/) — lightweight cross-platform desktop framework
-- Rust ecosystem crates: [if-addrs](https://crates.io/crates/if-addrs), [sha2](https://crates.io/crates/sha2), [sysinfo](https://crates.io/crates/sysinfo), [rusqlite](https://crates.io/crates/rusqlite), and others
+- Rust ecosystem crates: [if-addrs](https://crates.io/crates/if-addrs), [sha2](https://crates.io/crates/sha2), [sysinfo](https://crates.io/crates/sysinfo), [rusqlite](https://crates.io/crates/rusqlite), [qrcode](https://crates.io/crates/qrcode), and others
 - FeiQ — the classic memory of LAN communication tools
 
 ## License

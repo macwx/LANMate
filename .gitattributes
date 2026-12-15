@@ -1,0 +1,3 @@
+# 两个 README 固定 LF 换行：Windows 上 autocrlf 会把整文件转成 CRLF，diff 变成整篇噪音
+README.md text eol=lf
+README_EN.md text eol=lf
