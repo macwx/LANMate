@@ -691,7 +691,7 @@
         await sleep(15000);
         invoke("wall_close").catch(()=>{});
         let wallClosed=false;
-        for(let i=0;i<20;i++){
+        for(let i=0;i<100;i++){
           await sleep(300);
           try{wallClosed=!(await invoke("wall_is_open"))}catch(e){wallClosed=true}
           if(wallClosed)break;

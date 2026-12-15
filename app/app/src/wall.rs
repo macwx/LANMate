@@ -46,6 +46,9 @@ pub fn wall_is_open(app: AppHandle) -> bool {
 #[tauri::command]
 pub fn wall_close(app: AppHandle) {
     if let Some(w) = app.get_webview_window(WALL_LABEL) {
-        let _ = w.close();
+        // 直接销毁：普通的 close 走关闭询问流程，锁屏等状态下 WebView 的拆除可能拖几十秒
+        if w.destroy().is_err() {
+            let _ = w.close();
+        }
     }
 }
