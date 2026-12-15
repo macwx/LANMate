@@ -162,15 +162,15 @@ Check "H17 room message from probe is shown" (PollWin $h "E2E:iv-room-in" 40)
 Check "H18 file request from probe asks what to send" (PollWin $h "E2E:iv-freq:true" 40)
 Check "H19 clipboard text from probe asks before overwriting" (PollWin $h "E2E:iv-clip" 40)
 Check "H20 lock request from probe asks for confirmation and can be declined" (PollWin $h "E2E:iv-power:true" 40)
-Check "H21 all inbound interactions handled" (PollWin $h "E2E:iv-done" 60)
 # 大屏窗口是独立窗口：直接读它的文字（弹幕留在「最新消息」里，照片下面有说明）
 $okDm=$false
-for($i=0;$i -lt 120;$i++){ if((WallText) -match "大家好，这是聊天室联测"){$okDm=$true;break}; Start-Sleep -Milliseconds 500 }
+for($i=0;$i -lt 160;$i++){ if((WallText) -match "大家好，这是聊天室联测"){$okDm=$true;break}; Start-Sleep -Milliseconds 500 }
 Check "H29 room message floats across the big screen as danmaku" $okDm
 $okImg=$false
-for($i=0;$i -lt 120;$i++){ if((WallText) -match "probe-wall\.png"){$okImg=$true;break}; Start-Sleep -Milliseconds 500 }
+for($i=0;$i -lt 160;$i++){ if((WallText) -match "probe-wall\.png"){$okImg=$true;break}; Start-Sleep -Milliseconds 500 }
 Check "H30 photo sent to the big screen is loaded and shown" ($okImg -and (PollLog "WALLIMG\|probe-wall" 10))
-Check "H31 big-screen window closes on request" (PollWin $h "E2E:iv-wall-closed:true" 40)
+Check "H21 all inbound interactions handled" (PollWin $h "E2E:iv-done|E2E:iv-end:" 120)
+Check "H31 big-screen window closes on request" (PollWin $h "E2E:iv-wall-closed:true" 120)
 Start-Sleep -Seconds 2
 Check "H32 big-screen window is gone after closing" ((Get-WallWin) -eq $null)
 

@@ -572,7 +572,7 @@
       try{
         let el=byId("e2eTrace");
         if(!el){el=document.createElement("div");el.id="e2eTrace";el.style.cssText="position:fixed;left:0;bottom:0;z-index:9999;font-size:10px;white-space:pre-wrap";document.body.appendChild(el)}
-        const hist=(el.textContent||"").split("\n").filter(Boolean).slice(-39);
+        const hist=(el.textContent||"").split("\n").filter(Boolean).slice(-14);
         hist.push("E2E:"+s);el.textContent=hist.join("\n");
       }catch(e){}
     };
@@ -604,7 +604,7 @@
         let finishWatch=()=>{};
         const watched=new Promise(r=>{finishWatch=r});
         (async()=>{
-          const deadline=Date.now()+180000;
+          const deadline=Date.now()+150000;
           while(Date.now()<deadline){
             const txt=document.body.innerText;
             const layer=byId("findMeLayer");
@@ -690,8 +690,13 @@
         /* 留出时间让最后几条消息（弹幕、投来的照片）到达并显示，再关大屏 */
         await sleep(15000);
         invoke("wall_close").catch(()=>{});
-        await sleep(1000);
-        trace("iv-wall-closed:"+!(await invoke("wall_is_open").catch(()=>true)));
+        let wallClosed=false;
+        for(let i=0;i<20;i++){
+          await sleep(300);
+          try{wallClosed=!(await invoke("wall_is_open"))}catch(e){wallClosed=true}
+          if(wallClosed)break;
+        }
+        trace("iv-wall-closed:"+wallClosed);
       }catch(e){trace("iv-EX:"+String((e&&e.message)||e).slice(0,80))}
     })();
   }
