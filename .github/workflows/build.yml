@@ -105,6 +105,19 @@ jobs:
           if [ -n "$EXTRA_CONFIG" ]; then args+=(--config "$EXTRA_CONFIG"); fi
           tauri build "${args[@]}"
 
+      # macOS 15 起「本地网络」权限靠代码签名识别 App：未签名的包开关会失效，只能收不能发。
+      # 配置里的 signingIdentity "-" 会做 ad-hoc 签名；这里做门禁，签名缺失或无效直接失败。
+      - name: Verify macOS code signature
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          set -euo pipefail
+          app="$(ls -d "app/target/${{ matrix.target }}/release/bundle/macos/"*.app | head -1)"
+          test -n "$app"
+          test -f "$app/Contents/_CodeSignature/CodeResources"
+          codesign --verify --strict --verbose=2 "$app"
+          codesign -dv --verbose=4 "$app" 2>&1 | grep -E '^(Identifier|Signature|CDHash)='
+
       # 命令行工具（在脚本、服务器上向局域网里的电脑发送文件或文字）
       - name: Build CLI
         working-directory: app

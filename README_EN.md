@@ -183,7 +183,7 @@ The installers per platform:
 Machines on different systems can message each other and exchange files directly. Two system prompts must be allowed on first run, otherwise peers cannot be discovered:
 
 - **Windows**: click **Allow access** in the firewall prompt
-- **macOS**: the app is not notarized by Apple, so right-click it and choose **Open** the first time (or click **Open Anyway** in System Settings → Privacy & Security); choose **Allow** when asked for local-network access
+- **macOS**: the app is not notarized by Apple (it only carries an ad-hoc code signature, which macOS 15+ needs to identify the app for local-network access; unsigned builds can receive but cannot send); right-click it and choose **Open** the first time (or click **Open Anyway** in System Settings → Privacy & Security); choose **Allow** when asked for local-network access (if no prompt appears, enable LANMate in System Settings → Privacy & Security → Local Network, delete stale entries for it if present, then reopen the app)
 - **Linux**: GNOME hides tray icons by default; enable the AppIndicator extension if you want one
 
 The close button hides the window to the tray on Windows / macOS (quit from the tray menu); on Linux it quits the app. In-app update with automatic replacement and restart is Windows-only; on macOS / Linux a new version leads you to the matching installer.
@@ -289,9 +289,10 @@ On Linux and macOS, make the downloaded CLI executable first: `chmod +x lanmate-
 - [x] v0.15 Shared drawing board (draw & guess)
 - [x] v0.16 Screenshot window fix, recording and interaction polish
 - [x] v0.17 Adapter selection (pick the advertised address with multiple adapters / VPN), live local address in the status bar
+- [x] v0.17.1 Ad-hoc code signing for macOS builds (fixes local-network permission not applying on macOS 15+, where the app could receive but not send), plus a CI signing gate
 - [x] NSIS installer, plus macOS .dmg and Linux .deb / .AppImage (built automatically on five targets by GitHub Actions)
 
-- [ ] macOS notarized signing, mobile apps (Android / iOS), mDNS discovery (need external prerequisites)
+- [ ] macOS notarized signing (Developer ID + notarization, requires an Apple Developer account), mobile apps (Android / iOS), mDNS discovery (need external prerequisites)
 
 ## Author
 
