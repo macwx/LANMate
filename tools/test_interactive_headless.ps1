@@ -73,7 +73,7 @@ function Start-Probe($extras){
     $env:PROBE_HTTP_PORT = "44113"; $env:PROBE_TCP_PORT = "44115"
     if($extras){
         $env:PROBE_NUDGE = "1"; $env:PROBE_VOICE = $WAV; $env:PROBE_VOICE_MS = "3000"; $env:PROBE_EXTRA_DELAY = "40"
-        $env:PROBE_CTL = "RING;;ROOM|大家好，这是聊天室联测;;FREQ|本周周报;;CLIP|剪贴板接力测试文本;;POWER|lock;;WALLIMG|probe-wall.png|{base}"
+        $env:PROBE_CTL = "RING;;ROOM|大家好，这是聊天室联测;;FREQ|本周周报;;CLIP|剪贴板接力测试文本;;POWER|lock;;WALLIMG|probe-wall.png|{base};;DRAW|S|probe-1|1|1|1000,1000;9000,9000;;DRAW|E|probe-1;;DRAW|G|苹果"
     }
     Start-Process -FilePath $PROBE -WindowStyle Hidden
     foreach($k in "PROBE_KEEP_SECS","PROBE_WAIT_USER","LANMATE_NODE_ID","PROBE_ROOT","PROBE_HTTP_PORT","PROBE_TCP_PORT","PROBE_NUDGE","PROBE_VOICE","PROBE_VOICE_MS","PROBE_EXTRA_DELAY","PROBE_CTL"){ [Environment]::SetEnvironmentVariable($k,$null) }
@@ -170,6 +170,9 @@ $okImg=$false
 for($i=0;$i -lt 160;$i++){ if((WallText) -match "probe-wall\.png"){$okImg=$true;break}; Start-Sleep -Milliseconds 500 }
 Check "H30 photo sent to the big screen is loaded and shown" ($okImg -and (PollLog "WALLIMG\|probe-wall" 10))
 Check "H21 all inbound interactions handled" (PollWin $h "E2E:iv-done|E2E:iv-end:" 120)
+Check "H33 drawing board opens with a canvas" (PollWin $h "E2E:iv-board:true" 30)
+Check "H34 stroke from the probe is rendered on the board" ((PollLog "DRAW\|S\|probe-1" 20) -and (PollWin $h "E2E:iv-draw-side:" 90))
+Check "H35 a correct guess is celebrated on every board" ((PollLog "DRAW\|G\|苹果" 20) -and (PollWin $h "E2E:iv-draw-right:苹果" 60))
 Check "H31 big-screen window closes on request" (PollWin $h "E2E:iv-wall-closed:true" 120)
 Start-Sleep -Seconds 2
 Check "H32 big-screen window is gone after closing" ((Get-WallWin) -eq $null)

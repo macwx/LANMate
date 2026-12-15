@@ -235,6 +235,10 @@
     "对方开着「大屏模式」时照片会立即全屏显示；没开的话，对方打开后也能看到最后投来的照片。": "If \"Big-screen mode\" is on there, the photos show full-screen right away; otherwise they appear when it is turned on.",
     "没有在线的同事": "No colleagues online",
     "选择要投到大屏的照片": "Choose photos to send to the big screen",
+    "🎨 画板": "🎨 Drawing board", "画板 · 你画我猜": "Drawing board · draw & guess",
+    "题目（只有你自己看得到）": "Answer (only you can see it)", "别人猜中会自动庆祝": "guesses are celebrated automatically",
+    "清空": "Clear", "猜一猜…（Enter 发送）": "Take a guess… (Enter to send)", "还没有人猜": "No guesses yet",
+    "画板没打开：忽略笔画（画板是临时的）": "",
     "测速没有完成：对方没有响应": "Speed test did not finish: no response from the other computer",
     "测速没有完成：下载超时": "Speed test did not finish: the download timed out",
   };
@@ -274,6 +278,7 @@
     [/^(.*) · 打开「大屏模式」即可全屏查看$/, "$1 · turn on Big-screen mode to view it full-screen"],
     [/^已把 (\d+) 张照片投到 (.+)$/, "$1 photo(s) sent to the big screen of $2"],
     [/^照片没有投出去：(.+)$/, "Photos were not sent: $1"],
+    [/^(.+) 猜对了！$/, "$1 guessed it!"], [/^题目：(.+)$/, "Answer: $1"],
     [/^在线 · 已发现 (\d+) 台（离线 (\d+) 台）$/, "Online · $1 found ($2 offline)"],
     [/^传输中 (\d+) · 排队 (\d+)$/, "Transferring $1 · Queued $2"],
     [/^本机 (.+)$/, "This PC $1"],

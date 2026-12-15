@@ -521,6 +521,187 @@
     });
   };
 
+  /* ---- 共享画板（你画我猜）：聊天室页打开，笔画实时同步；画的人私密输入题目，猜中自动庆祝 ----
+     坐标统一用 0-9999 的归一化值，和窗口大小无关；笔画按 120 毫秒一批发送。 */
+  const BOARD_COLORS=["#4A2E15","#D93A2B","#2F6ED9","#2E9E5B","#8A4FD9","#D98A1F"];
+  let boardShown=false,boardWord="",boardColor=0,boardStrokes=new Map(),boardLastRight="";
+  let boardCanvas=null,boardCtx=null,boardPending=null,boardFlushTimer=0;
+  function boardNorm(ev){const r=boardCanvas.getBoundingClientRect();return [Math.round((ev.clientX-r.left)/r.width*9999),Math.round((ev.clientY-r.top)/r.height*9999)]}
+  function boardPoint(x,y){const r=boardCanvas.getBoundingClientRect();return [x/9999*r.width,y/9999*r.height]}
+  function boardLine(st,pts){
+    if(!boardCtx||!st||!st.pts.length||!pts.length)return;
+    boardCtx.strokeStyle=BOARD_COLORS[st.color%BOARD_COLORS.length];
+    boardCtx.lineWidth=(st.width||2)*2;
+    boardCtx.lineCap="round";boardCtx.lineJoin="round";
+    boardCtx.beginPath();
+    const all=st.pts.concat(pts);
+    for(let i=st.pts.length-1;i<all.length;i++){const a=boardPoint(all[i-1][0],all[i-1][1]),b=boardPoint(all[i][0],all[i][1]);boardCtx.moveTo(a[0],a[1]);boardCtx.lineTo(b[0],b[1])}
+    boardCtx.stroke();
+    st.pts=st.pts.concat(pts);
+  }
+  function boardApply(sid,color,width,pts){
+    if(!pts||!pts.length)return;
+    let st=boardStrokes.get(sid);
+    if(!st){st={color:color||0,width:width||2,pts:[]};boardStrokes.set(sid,st)}
+    boardLine(st,pts);
+  }
+  function boardParsePts(s){
+    return String(s||"").split(";").map(p=>p.split(",").map(Number)).filter(a=>a.length===2&&a.every(n=>Number.isFinite(n)))
+  }
+  function boardSend(sid,color,width,pts,pending){
+    const body=pts.map(p=>p[0]+","+p[1]).join(";");
+    ctlBroadcast("DRAW|"+pending+"|"+sid+"|"+(color||0)+"|"+(width||2)+"|"+body);
+  }
+  function boardFlush(){
+    if(!boardPending||!boardPending.pts.length)return;
+    const p=boardPending;boardPending=null;
+    boardSend(p.sid,p.color,p.width,p.pts,"P");
+    boardPending=p;boardPending.pts=[];
+  }
+  function boardFeed(pts,isStart){
+    if(!boardCanvas)return;
+    if(!isStart&&!boardPending)return;
+    if(isStart){
+      const sid="s"+Date.now().toString(36)+Math.random().toString(16).slice(2,6);
+      boardPending={sid,color:boardColor,width:2,pts:[]};
+      boardApply(sid,boardColor,2,pts);
+      boardSend(sid,boardColor,2,pts,"S");
+      return;
+    }
+    boardApply(boardPending.sid,boardPending.color,boardPending.width,pts);
+    boardPending.pts=boardPending.pts.concat(pts);
+  }
+  function boardEnd(){
+    if(!boardPending)return;
+    const p=boardPending;boardPending=null;
+    boardSend(p.sid,p.color,p.width,[],"E");
+  }
+  function boardWire(){
+    boardCanvas=byId("drawCanvas");if(!boardCanvas)return;
+    boardCtx=boardCanvas.getContext("2d");
+    let drawing=false;
+    boardCanvas.addEventListener("pointerdown",ev=>{
+      ev.preventDefault();drawing=true;
+      try{boardCanvas.setPointerCapture(ev.pointerId)}catch(e){}
+      boardFeed([boardNorm(ev)],true);
+    });
+    boardCanvas.addEventListener("pointermove",ev=>{if(drawing)boardFeed([boardNorm(ev)],false)});
+    const stop=()=>{if(drawing){drawing=false;boardFlush();boardEnd()}};
+    boardCanvas.addEventListener("pointerup",stop);
+    boardCanvas.addEventListener("pointercancel",stop);
+    clearInterval(boardFlushTimer);
+    boardFlushTimer=setInterval(()=>{if(boardPending&&boardPending.pts.length)boardFlush()},120);
+  }
+  function boardRenderGuesses(list){
+    const box=byId("drawGuesses");if(!box)return;
+    box.innerHTML=list.slice(-8).map(g=>'<div style="font-size:12px;color:var(--text-secondary)"><b>'+esc(g.by)+'</b>：'+esc(g.text)+'</div>').join("")||'<div style="font-size:12px;color:var(--text-tertiary)">还没有人猜</div>';
+  }
+  window.boardOpen=function(){
+    if(boardShown){
+      const m=byId("drawBoardModal");
+      if(m){m.classList.add("open");return}
+      boardShown=false;   // 之前用 ✕ 关掉了：重开一个新的
+    }
+    boardShown=true;boardStrokes=new Map();
+    const mask=modal("画板 · 你画我猜",
+      '<div style="display:flex;gap:8px;align-items:center">'
+      +'<input id="drawWord" type="password" maxlength="20" placeholder="题目（只有你自己看得到）" '+INPUT+'>'
+      +'<span style="font-size:12px;color:var(--text-tertiary);white-space:nowrap">别人猜中会自动庆祝</span>'
+      +'<button class="btn btn-secondary btn-sm" id="drawClear">清空</button></div>'
+      +'<canvas id="drawCanvas" width="1560" height="900" style="width:100%;height:auto;border:1px solid var(--border-default);border-radius:10px;background:#fff;touch-action:none;cursor:crosshair"></canvas>'
+      +'<div style="display:flex;gap:6px;align-items:center">'
+      +BOARD_COLORS.map((c,i)=>'<button class="draw-color" data-c="'+i+'" style="width:22px;height:22px;border-radius:50%;border:2px solid '+(i===boardColor?"var(--brand-600)":"transparent")+';background:'+c+'"></button>').join("")
+      +'<span style="flex:1"></span>'
+      +'<input id="drawGuess" maxlength="40" placeholder="猜一猜…（Enter 发送）" '+INPUT+'>'
+      +'<button class="btn btn-primary btn-sm" id="drawGuessSend">发送</button></div>'
+      +'<div id="drawGuesses" style="max-height:84px;overflow:auto;display:flex;flex-direction:column;gap:2px"></div>',
+      [{text:"关闭"}]);
+    mask.id="drawBoardModal";
+    wireBoardControls(mask);
+    boardWire();
+    boardRenderGuesses([]);
+  };
+  function wireBoardControls(mask){
+    mask.addEventListener("click",ev=>{
+      const c=ev.target.closest(".draw-color");
+      if(c){boardColor=+c.dataset.c||0;mask.querySelectorAll(".draw-color").forEach(b=>b.style.borderColor=(+b.dataset.c===boardColor?"var(--brand-600)":"transparent"));return}
+    });
+    const word=byId("drawWord");
+    if(word)word.addEventListener("input",ev=>{boardWord=ev.target.value||""});
+    const clear=byId("drawClear");
+    if(clear)clear.onclick=()=>{
+      boardStrokes=new Map();
+      if(boardCtx&&boardCanvas)boardCtx.clearRect(0,0,boardCanvas.width,boardCanvas.height);
+      ctlBroadcast("DRAW|C");
+    };
+    const guess=byId("drawGuess");
+    const send=()=>{
+      const text=((guess&&guess.value)||"").trim();
+      if(!text)return;
+      if(guess)guess.value="";
+      ctlBroadcast("DRAW|G|"+text);
+      boardGuesses.push({by:me.name||"我",text});
+      boardRenderGuesses(boardGuesses);
+      boardCheckWord(myGuessName(text));
+    };
+    if(guess)guess.addEventListener("keydown",ev=>{if(ev.key==="Enter"){ev.preventDefault();send()}});
+    const btn=byId("drawGuessSend");
+    if(btn)btn.onclick=send;
+  }
+  const boardGuesses=[];
+  function myGuessName(){return me.name||"我"}
+  function boardCheckWord(text){
+    const w=boardWord.trim();
+    if(!w)return;
+    if(text.trim().toLowerCase()===w.toLowerCase()){
+      boardLastRight=w;
+      ctlBroadcast("DRAW|R|"+w);
+      boardCelebrate(myGuessName(),w);
+    }
+  }
+  function boardCelebrate(by,word){
+    const host=byId("drawBoardModal")||document.body;
+    let el=byId("drawParty");
+    if(!el){el=document.createElement("div");el.id="drawParty";el.style.cssText="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;pointer-events:none;z-index:90";host.appendChild(el)}
+    el.innerHTML='<div style="background:rgba(30,28,26,.92);color:#fff;border-radius:16px;padding:22px 34px;text-align:center"><div style="font-size:44px">🎉</div><div style="font-size:22px;font-weight:700;margin-top:6px">'+esc(by)+' 猜对了！</div><div style="font-size:16px;opacity:.85;margin-top:4px">题目：'+esc(word)+'</div></div>';
+    setTimeout(()=>{if(el)el.innerHTML=""},8000);
+    beep(880);
+  }
+  function boardIncoming(p,t){
+    const a=t.split("|");
+    const kind=a[1];
+    if(!boardShown)return;   // 画板没打开：忽略笔画（画板是临时的）
+    if(kind==="S")boardApply(a[2],+a[3],+a[4],boardParsePts(a[5]));
+    else if(kind==="P")boardApply(a[2],0,0,boardParsePts(a[5]));
+    else if(kind==="E"){/* 结束：无需处理 */}
+    else if(kind==="C"){
+      boardStrokes=new Map();
+      if(boardCtx&&boardCanvas)boardCtx.clearRect(0,0,boardCanvas.width,boardCanvas.height);
+    }
+    else if(kind==="G"){
+      const text=a.slice(2).join("|");
+      boardGuesses.push({by:p.from_name||"同事",text});
+      boardRenderGuesses(boardGuesses);
+      boardCheckWord(text);
+    }
+    else if(kind==="R"){
+      const word=a.slice(2).join("|");
+      boardLastRight=word;
+      boardCelebrate(p.from_name||"有人",word);
+    }
+  }
+  /* 无人值守联测用：画一笔、设置题目、读取笔画数与最近一次猜中的题目 */
+  window.__e2eBoardDraw=function(){
+    if(!boardShown||!boardCanvas)return false;
+    boardFeed([[200,200]],true);
+    boardFeed([[8000,8000]],false);
+    boardFlush();boardEnd();
+    return true;
+  };
+  window.__e2eBoardWord=function(w){boardWord=String(w||"");const el=byId("drawWord");if(el)el.value=boardWord;return boardWord};
+  window.__e2eBoardStrokes=function(){return boardStrokes.size};
+  window.__e2eBoardLastRight=function(){return boardLastRight};
+
   /* ---- 统一接收控制消息 ---- */
   listen("ctl-inbound",ev=>{
     const p=ev.payload||{};
@@ -532,6 +713,7 @@
       speedStart(p,a[1],a[2],+a[3]);return;
     }
     if(t==="SPEED-DONE"){speedFinish();return}
+    if(t.indexOf("DRAW|")===0){boardIncoming(p,t);return}
     if(t.indexOf("WALLIMG|")===0){
       /* 投到大屏的照片：记下来（大屏窗口打开时会读同一份记录）；大屏没开时提示一下 */
       const a=t.split("|");
@@ -668,6 +850,11 @@
         invoke("wall_open").catch(()=>{});
         await sleep(1200);
         trace("iv-wall-open:"+(await invoke("wall_is_open").catch(()=>false)));
+        /* 共享画板：打开画板、设私密题目、画一笔；探针稍后发来的笔画和猜测在收尾阶段核对 */
+        boardOpen();await sleep(400);
+        window.__e2eBoardWord("苹果");
+        const drew=window.__e2eBoardDraw?window.__e2eBoardDraw():false;
+        trace("iv-board:"+(!!byId("drawCanvas")&&drew));
         trace("iv-card:"+sent);
         /* 公共聊天室 + 投票 */
         showPage("room");await sleep(300);
@@ -687,8 +874,16 @@
         trace("iv-chain:"+chained);
         localStorage.setItem("nvE2EPhase","history");
         await watched;
-        /* 留出时间让最后几条消息（弹幕、投来的照片）到达并显示，再关大屏 */
-        await sleep(15000);
+        /* 留出时间让最后几条消息（弹幕、投来的照片、画板笔画与猜测）到达并显示，再关大屏 */
+        await sleep(6000);
+        const t2=Date.now()+60000;
+        while(Date.now()<t2){
+          if(!seen.side&&window.__e2eBoardStrokes&&window.__e2eBoardStrokes()>=2){seen.side=1;trace("iv-draw-side:"+window.__e2eBoardStrokes())}
+          if(!seen.rightOk&&window.__e2eBoardLastRight&&window.__e2eBoardLastRight()){seen.rightOk=1;trace("iv-draw-right:"+window.__e2eBoardLastRight())}
+          if(seen.side&&seen.rightOk)break;
+          await sleep(500);
+        }
+        await sleep(1000);
         invoke("wall_close").catch(()=>{});
         let wallClosed=false;
         for(let i=0;i<100;i++){

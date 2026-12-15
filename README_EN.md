@@ -89,6 +89,7 @@ Typical scenarios:
 | 🔒 Remote Lock / Shutdown Request | Send a lock or shutdown request; it only runs after the colleague confirms, so nobody can be shut down remotely |
 | 🗺 Speed Test | Measure the real file-transfer speed between two computers (timed 16 MB download) to tell whether the bottleneck is the cable, the switch or the Wi-Fi; temporary data is removed afterwards |
 | 🖥 Big-screen Mode | A computer on a TV or projector opens a full-screen view: chat-room messages float across as danmaku and photos from colleagues show full screen; Esc or the ✕ in the corner to exit |
+| 🎨 Drawing Board (draw & guess) | Open a shared board in the chat room to draw and guess together; the artist types the answer privately and a correct guess is celebrated on every board |
 | 📱 QR Code for Phones | The Files page draws its browser address as a QR code — scan it with a phone instead of typing the address |
 
 ### Admin Toolkit
@@ -250,7 +251,7 @@ On Linux and macOS, make the downloaded CLI executable first: `chmod +x lanmate-
 - **App unit tests** (17): shortcut (.lnk) creation, registry write/read/delete, install state, .app bundle path, macOS / Linux autostart files, folder copy, share table persistence, self-update file replacement
 - **UI static checks** (88): dead references, empty-collection guards, feature wiring, version consistency
 - **Headless E2E** (28): works on locked screens; an injected executor drives the exact same product functions a user would click, with milestone-trace assertions covering dual-machine discovery, messaging, drag-drop send, file station download, inbox records, batch dispatch, notices, mass image send, export, subnet scan, notes, WoL, ARP, ping_once, the software deployment page, install/autostart and the NEEDUPD update flow end-to-end
-- **Interactive features E2E, unattended** (32 checks, `tools/test_interactive_headless.ps1`): nudge, voice messages, chat room, polls and sign-up chains, find my computer, file requests, clipboard, lock requests, speed test, phone QR code, big-screen danmaku and photo wall, chat-history restore; runs on its own ports, config directory and process names so it can run alongside other test runs
+- **Interactive features E2E, unattended** (35 checks, `tools/test_interactive_headless.ps1`): nudge, voice messages, chat room, polls and sign-up chains, find my computer, file requests, clipboard, lock requests, speed test, phone QR code, big-screen danmaku and photo wall, drawing board, chat-history restore; runs on its own ports, config directory and process names so it can run alongside other test runs
 
 ## Roadmap
 
@@ -268,7 +269,7 @@ On Linux and macOS, make the downloaded CLI executable first: `chmod +x lanmate-
 - [x] v0.10 Browser transfer, command line tool, optional encrypted transfer, block incoming files, portable mode and silent start
 - [x] v0.11 Dark theme, screenshot sending, software deployment page
 - [x] v0.12 Notice center, mass message delivery status, shared folder discovery, network traffic
-- [x] Nudge, voice messages, shared chat room, polls & sign-up chains, find my computer, request files, clipboard relay, remote lock / shutdown requests
+- [x] Nudge, voice messages, shared chat room, polls & sign-up chains, find my computer, request files, clipboard relay, remote lock / shutdown requests, two-computer speed test, phone QR code, big-screen danmaku and photo wall, shared drawing board
 - [ ] macOS notarized signing, mobile apps (Android / iOS), mDNS discovery (need external prerequisites)
 
 ## Author
