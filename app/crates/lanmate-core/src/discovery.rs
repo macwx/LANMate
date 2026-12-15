@@ -145,7 +145,7 @@ pub fn start_shared(self_peer: Arc<Mutex<PeerInfo>>) -> Result<DiscoveryHandle> 
                 // 每轮取最新身份和广播地址：改昵称、切换网络后无需重启应用
                 let targets = broadcast_addrs();
                 let mut me = self_peer_tx.lock().unwrap().clone();
-                me.addr = crate::util::primary_local_addr()
+                me.addr = crate::util::advertised_local_addr()
                     .unwrap_or_else(|| "127.0.0.1".parse().unwrap());
                 let packet = encode_packet(&me);
                 for baddr in &targets {

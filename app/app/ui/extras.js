@@ -869,7 +869,7 @@
         boardOpen();await sleep(400);
         window.__e2eBoardWord("苹果");
         const drew=window.__e2eBoardDraw?window.__e2eBoardDraw():false;
-        trace("iv-board:"+(!!byId("drawCanvas")&&drew));
+        window.__ivBoardOk=!!(byId("drawCanvas")&&drew);   // 收尾阶段再记进进度（进度只保留最近十几行）
         trace("iv-card:"+sent);
         /* 公共聊天室 + 投票 */
         showPage("room");await sleep(300);
@@ -891,6 +891,23 @@
         await watched;
         /* 留出时间让最后几条消息（弹幕、投来的照片、画板笔画与猜测）到达并显示，再关大屏 */
         await sleep(6000);
+        trace("iv-board:"+!!window.__ivBoardOk);
+        /* 网卡选择：能列出本机网卡；切到某块网卡后对外地址随之变化；恢复自动 */
+        let nicListed=false,nicSwitched=false;
+        try{
+          const nics=await invoke("list_net_interfaces");
+          nicListed=Array.isArray(nics)&&nics.length>=1;
+          if(nicListed){
+            await invoke("set_bind_ip",{ip:nics[0].ip});
+            const info1=await invoke("get_self_info");
+            const bind1=await invoke("get_bind_ip");
+            await invoke("set_bind_ip",{ip:""});
+            const bind2=await invoke("get_bind_ip");
+            nicSwitched=(info1.addr===nics[0].ip)&&bind1===nics[0].ip&&bind2==="";
+          }
+        }catch(e){}
+        trace("iv-nic-list:"+nicListed);
+        trace("iv-nic-set:"+nicSwitched);
         const t2=Date.now()+60000;
         while(Date.now()<t2){
           if(!seen.side&&window.__e2eBoardStrokes&&window.__e2eBoardStrokes()>=2){seen.side=1;trace("iv-draw-side:"+window.__e2eBoardStrokes())}

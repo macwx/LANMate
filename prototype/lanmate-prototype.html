@@ -541,6 +541,7 @@ svg.ic-s{width:16px;height:16px}
         <div class="page-head">
           <h2>机器列表</h2>
           <div class="head-actions">
+            <select class="select" id="nicSel" style="width:170px" title="选择对外使用的网卡（广播和显示的本机地址）" onchange="pickNetInterface(this.value)"></select>
             <button class="btn btn-secondary" onclick="openNoticeModal()">📢 发公告</button>
             <button class="btn btn-secondary" id="scanBtn">开始扫描网段</button>
             <div class="dropdown" id="groupMenuWrap">
@@ -813,7 +814,7 @@ svg.ic-s{width:16px;height:16px}
     <span><span class="st-dot on"></span>在线 · 已发现 <b id="stTotal">17</b> 台（离线 <b id="stOffline">8</b> 台）</span>
     <span id="stTasks">传输中 2 · 排队 1</span>
     <span class="sep"></span>
-    <span class="mono">本机 192.168.1.23</span>
+    <span class="mono">本机 <span id="stSelfIp">—</span></span>
   </div>
 
   <!-- 日志抽屉 -->

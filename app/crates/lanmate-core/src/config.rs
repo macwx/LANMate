@@ -120,6 +120,15 @@ pub fn bool_setting(key: &str) -> bool {
         .unwrap_or(false)
 }
 
+/// 设置里选定的对外网卡地址；未选或格式不对时为 None（按默认出站网卡）。
+pub fn bind_ip() -> Option<std::net::Ipv4Addr> {
+    load_config()
+        .get("bind_ip")
+        .and_then(|v| v.as_str())
+        .map(str::trim)
+        .and_then(|s| s.parse().ok())
+}
+
 /// 「不接收文件」开关（config.json 的 `block_incoming`，默认关闭）。
 /// 打开后，对方批量分发的文件和浏览器上传都不接收。
 pub fn incoming_blocked() -> bool {

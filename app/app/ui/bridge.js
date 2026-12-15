@@ -90,6 +90,7 @@
       "/工具/":[{n:"ipscan.exe",s:"890 KB",t:"2026-10-12"},{n:"putty.zip",s:"3.2 MB",t:"2026-09-20"}],
       "/驱动/":[{n:"Realtek网卡驱动.zip",s:"58 MB",t:"2026-11-01"}]}});
     renderMachines();renderChat();renderTransfers();
+    {const _dip=document.getElementById("stSelfIp");if(_dip)_dip.textContent="192.168.1.23"}
     openChatWith("demo-wukong");   // 打开悟空会话（聊天页右侧可见消息与输入区）
     // 修正在线人数徽标与昵称回填
     const fc=document.getElementById("fsOnlineCnt");if(fc)fc.textContent="1";
@@ -495,6 +496,32 @@
   }
   await refreshPeers();
   setInterval(refreshPeers,2000);
+
+  /* ---- 网卡选择：多网卡（有线 / Wi-Fi / VPN）时指定对外广播和显示的本机地址 ---- */
+  function updateSelfIp(){
+    invoke("get_self_info").then(p=>{
+      const el=document.getElementById("stSelfIp");
+      if(el&&p&&p.addr&&p.addr!=="0.0.0.0")el.textContent=p.addr;
+    }).catch(()=>{});
+  }
+  async function loadNicSelect(){
+    const sel=document.getElementById("nicSel");if(!sel)return;
+    try{
+      const list=await invoke("list_net_interfaces");
+      const cur=await invoke("get_bind_ip");
+      const opts='<option value="">自动（默认网卡）</option>'+list.map(n=>'<option value="'+esc(n.ip)+'"'+(n.ip===cur?" selected":"")+'>'+esc(n.name+" · "+n.ip)+'</option>').join("");
+      if(sel.dataset.sig!==opts){sel.innerHTML=opts;sel.dataset.sig=opts}
+    }catch(e){}
+  }
+  window.pickNetInterface=function(ip){
+    invoke("set_bind_ip",{ip}).then(()=>{
+      showToast(ip?("已切换到网卡 "+ip+"，对方将看到这个地址"):"已恢复自动选择网卡");
+      loadNicSelect();updateSelfIp();
+    }).catch(e=>showToast("切换网卡失败："+e));
+  };
+  updateSelfIp();loadNicSelect();
+  setInterval(updateSelfIp,3000);
+  setInterval(loadNicSelect,10000);
 
   /* ---- 2. 聊天 ---- */
   function ensureSession(pid){

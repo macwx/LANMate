@@ -173,6 +173,8 @@ Check "H21 all inbound interactions handled" (PollWin $h "E2E:iv-done|E2E:iv-end
 Check "H33 drawing board opens with a canvas" (PollWin $h "E2E:iv-board:true" 30)
 Check "H34 stroke from the probe is rendered on the board" ((PollLog "DRAW\|S\|probe-1" 20) -and (PollWin $h "E2E:iv-draw-side:" 90))
 Check "H35 a correct guess is celebrated on every board" ((PollLog "DRAW\|G\|苹果" 20) -and (PollWin $h "E2E:iv-draw-right:苹果" 60))
+Check "H36 local network interfaces can be listed" (PollWin $h "E2E:iv-nic-list:true" 20)
+Check "H37 choosing an adapter changes the advertised local address" (PollWin $h "E2E:iv-nic-set:true" 20)
 Check "H31 big-screen window closes on request" (PollWin $h "E2E:iv-wall-closed:true" 120)
 Start-Sleep -Seconds 2
 Check "H32 big-screen window is gone after closing" ((Get-WallWin) -eq $null)

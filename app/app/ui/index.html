@@ -576,6 +576,7 @@ body.nudge-shake{animation:lanNudge .7s ease-in-out}
         <div class="page-head">
           <h2>机器列表</h2>
           <div class="head-actions">
+            <select class="select" id="nicSel" style="width:170px" title="选择对外使用的网卡（广播和显示的本机地址）" onchange="pickNetInterface(this.value)"></select>
             <button class="btn btn-secondary" onclick="openNoticeModal()">📢 发公告</button>
             <button class="btn btn-secondary" id="scanBtn">刷新设备</button>
             
@@ -843,7 +844,7 @@ body.nudge-shake{animation:lanNudge .7s ease-in-out}
     <span><span class="st-dot on"></span>在线 · 已发现 <b id="stTotal">17</b> 台（离线 <b id="stOffline">8</b> 台）</span>
     <span id="stTasks">传输中 2 · 排队 1</span>
     <span class="sep"></span>
-    <span class="mono">本机 192.168.1.23</span>
+    <span class="mono">本机 <span id="stSelfIp">—</span></span>
   </div>
 
   <!-- 日志抽屉 -->
@@ -1020,7 +1021,7 @@ body.nudge-shake{animation:lanNudge .7s ease-in-out}
             <h4>关于</h4>
             <div style="display:flex;align-items:center;gap:12px;padding:8px 0">
               <svg viewBox="0 0 32 26" width="42" height="34"><path d="M9 13 L6.5 4.5 L14.5 8.5 Z" fill="#F2762E"/><path d="M23 13 L25.5 4.5 L17.5 8.5 Z" fill="#F2762E"/><path d="M3.5 24 C3.5 17.5 9 13.5 16 13.5 C23 13.5 28.5 17.5 28.5 24 Z" fill="#F2762E"/><circle cx="13" cy="18.6" r="1.3" fill="#4A2E15"/><circle cx="19" cy="18.6" r="1.3" fill="#4A2E15"/></svg>
-              <div><div style="font-size:15px;font-weight:600">蓝莓特 LANMate</div><div class="mono">版本 0.16.0 · Tauri 2 · Windows / macOS / Linux</div></div>
+              <div><div style="font-size:15px;font-weight:600">蓝莓特 LANMate</div><div class="mono">版本 0.17.0 · Tauri 2 · Windows / macOS / Linux</div></div>
             </div>
             <div class="set-row"><div class="s-ico"><svg class="ic ic-s"><use href="#ic-refresh"/></svg></div><div class="s-main"><div class="s-name">检查更新</div><div class="s-desc" id="updStateTxt">当前已是最新版本</div></div><div class="s-ctrl" id="updCtrl"><button class="btn btn-secondary btn-sm" id="btnCheckUpdate" onclick="checkForUpdate()">检查更新</button></div></div>
             <div class="set-row"><div class="s-ico"><svg class="ic ic-s"><use href="#ic-deploy"/></svg></div><div class="s-main"><div class="s-name">自定义更新源</div><div class="s-desc">可选。指向 latest.json（{version, notes, url, sha256}），企业内网可自建更新服务器</div></div><div class="s-ctrl"><input class="select" id="setUpdateUrl" placeholder="https://…" style="width:170px"><button class="btn btn-secondary btn-sm" onclick="saveUpdateUrl()">保存</button></div></div>

@@ -670,8 +670,53 @@ fn save_nickname_to_config(nickname: &str) -> std::io::Result<()> {
 #[tauri::command]
 fn get_self_info(state: State<AppState>) -> PeerInfo {
     let mut p = state.self_peer.lock().unwrap().clone();
-    p.addr = lanmate_core::util::primary_local_addr().unwrap_or(p.addr);
+    p.addr = lanmate_core::util::advertised_local_addr().unwrap_or(p.addr);
     p
+}
+
+#[derive(Serialize)]
+struct NetInterface {
+    name: String,
+    ip: String,
+}
+
+/// 本机可选的网卡及 IPv4 地址（多网卡 / 有 VPN 时供用户指定对外使用的地址）。
+#[tauri::command]
+fn list_net_interfaces() -> Vec<NetInterface> {
+    let mut v: Vec<NetInterface> = lanmate_core::util::net_interfaces()
+        .into_iter()
+        .map(|(name, ip)| NetInterface { name, ip: ip.to_string() })
+        .collect();
+    v.sort_by(|a, b| a.ip.cmp(&b.ip).then(a.name.cmp(&b.name)));
+    v
+}
+
+/// 当前选定的对外网卡地址（空字符串 = 自动跟随系统默认出站网卡）。
+#[tauri::command]
+fn get_bind_ip() -> String {
+    lanmate_core::load_config()
+        .get("bind_ip")
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .to_string()
+}
+
+/// 选择对外使用的网卡：传本机某块网卡的 IPv4 地址，或传空字符串恢复自动。
+#[tauri::command]
+fn set_bind_ip(state: State<AppState>, ip: String) -> Result<(), String> {
+    let ip = ip.trim().to_string();
+    if !ip.is_empty() {
+        let target: std::net::Ipv4Addr = ip.parse().map_err(|_| "地址格式不正确".to_string())?;
+        if !lanmate_core::util::local_ipv4s().contains(&target) {
+            return Err("这个地址不在本机网卡上（网络可能已经变了）".into());
+        }
+    }
+    lanmate_core::save_config_key("bind_ip", serde_json::json!(ip))
+        .map_err(|e| format!("写入配置失败: {e}"))?;
+    if let Some(a) = lanmate_core::util::advertised_local_addr() {
+        state.self_peer.lock().unwrap().addr = a;
+    }
+    Ok(())
 }
 
 /// 主窗口配置里的浏览器启动参数。新建的窗口（截图、大屏）必须用同一套：
@@ -1874,6 +1919,9 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             get_self_info,
             get_peers,
+            list_net_interfaces,
+            get_bind_ip,
+            set_bind_ip,
             send_chat,
             load_history,
             offer_list,

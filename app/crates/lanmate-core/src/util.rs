@@ -48,6 +48,28 @@ pub fn primary_local_addr() -> Option<IpAddr> {
     Some(s.local_addr().ok()?.ip())
 }
 
+/// 本机非回环 IPv4 网卡（接口名, 地址），供设置里选择对外使用的网卡。
+pub fn net_interfaces() -> Vec<(String, Ipv4Addr)> {
+    if_addrs::get_if_addrs()
+        .unwrap_or_default()
+        .into_iter()
+        .filter_map(|ifa| match ifa.ip() {
+            IpAddr::V4(v4) if !v4.is_loopback() => Some((ifa.name.clone(), v4)),
+            _ => None,
+        })
+        .collect()
+}
+
+/// 对外广播与显示用的本机地址：设置里选了网卡且该地址仍在本机上就用它，否则用默认出站地址。
+pub fn advertised_local_addr() -> Option<IpAddr> {
+    if let Some(ip) = crate::config::bind_ip() {
+        if local_ipv4s().contains(&ip) {
+            return Some(IpAddr::V4(ip));
+        }
+    }
+    primary_local_addr()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -115,6 +115,7 @@ Typical scenarios:
 | 🫥 System Tray | The close button hides to tray; messages keep arriving in the background (on Linux the window closes and the app exits, since trays are not reliably available) |
 | 🔔 Notifications | System notification, plus taskbar flash (Windows) or Dock bounce (macOS) when unfocused |
 | ⌨️ Global Hotkey | `Alt+Z` summons the main window anytime |
+| 🧭 Adapter Selection | With several adapters (Ethernet / Wi-Fi / VPN), pick at the top-right of the Machines page which local address LANMate advertises and shows; "Automatic" follows the system's default route. The current address is shown live in the bottom-right corner |
 | 🪟 Modern UI | Tauri 2 with a custom title bar, Chinese / English UI, light and dark themes |
 | 🔒 Privacy First | Data flows directly between the two machines, never through any third party; all persisted data stays in the local user directory (`%APPDATA%\lanmate` on Windows, `~/Library/Application Support/lanmate` on macOS, `~/.config/lanmate` on Linux); the microphone is used only while you hold "Hold to talk" |
 
@@ -265,9 +266,9 @@ On Linux and macOS, make the downloaded CLI executable first: `chmod +x lanmate-
 
 - **Core unit tests** (49): discovery/messaging/file-station/fallback-registration/browser-upload/encrypted-transfer e2e, chat history & inbox records, protocol codecs, subnet scanning, ping decoding, MAC parsing, magic packet, ARP parsing & OUI lookup, etc.
 - **App unit tests** (17): shortcut (.lnk) creation, registry write/read/delete, install state, .app bundle path, macOS / Linux autostart files, folder copy, share table persistence, self-update file replacement
-- **UI static checks** (95): dead references, empty-collection guards, feature wiring, version consistency
+- **UI static checks** (97): dead references, empty-collection guards, feature wiring, version consistency
 - **Headless E2E** (28): works on locked screens; an injected executor drives the exact same product functions a user would click, with milestone-trace assertions covering dual-machine discovery, messaging, drag-drop send, file station download, inbox records, batch dispatch, notices, mass image send, export, subnet scan, notes, WoL, ARP, ping_once, the software deployment page, install/autostart and the NEEDUPD update flow end-to-end
-- **Interactive features E2E, unattended** (35 checks, `tools/test_interactive_headless.ps1`): nudge, voice messages, chat room, polls and sign-up chains, find my computer, file requests, clipboard, lock requests, speed test, phone QR code, big-screen danmaku and photo wall, drawing board, chat-history restore; run `tools/build_interactive_test_bin.ps1` first to build the test binaries, then it runs on its own ports, config directory and process names alongside other test runs
+- **Interactive features E2E, unattended** (37 checks, `tools/test_interactive_headless.ps1`): nudge, voice messages, chat room, polls and sign-up chains, find my computer, file requests, clipboard, lock requests, speed test, phone QR code, big-screen danmaku and photo wall, drawing board, adapter selection, chat-history restore; run `tools/build_interactive_test_bin.ps1` first to build the test binaries, then it runs on its own ports, config directory and process names alongside other test runs
 
 ## Roadmap
 
@@ -287,6 +288,7 @@ On Linux and macOS, make the downloaded CLI executable first: `chmod +x lanmate-
 - [x] v0.14 Nudge, voice messages, shared chat room, polls & sign-up chains, find my computer, request files, clipboard relay, remote lock / shutdown requests, speed test, phone QR code, big-screen mode (danmaku + photo wall)
 - [x] v0.15 Shared drawing board (draw & guess)
 - [x] v0.16 Screenshot window fix, recording and interaction polish
+- [x] v0.17 Adapter selection (pick the advertised address with multiple adapters / VPN), live local address in the status bar
 - [x] NSIS installer, plus macOS .dmg and Linux .deb / .AppImage (built automatically on five targets by GitHub Actions)
 
 - [ ] macOS notarized signing, mobile apps (Android / iOS), mDNS discovery (need external prerequisites)
