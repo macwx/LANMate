@@ -246,8 +246,8 @@ On Linux and macOS, make the downloaded CLI executable first: `chmod +x lanmate-
 
 ## Test Suite
 
-- **Core unit tests** (47): discovery/messaging/file-station/fallback-registration/browser-upload/encrypted-transfer e2e, chat history & inbox records, protocol codecs, subnet scanning, ping decoding, MAC parsing, magic packet, ARP parsing & OUI lookup, etc.
-- **App unit tests** (11): shortcut (.lnk) creation, registry write/read/delete, install state, .app bundle path, macOS / Linux autostart files, folder copy, share table persistence, self-update file replacement
+- **Core unit tests** (49): discovery/messaging/file-station/fallback-registration/browser-upload/encrypted-transfer e2e, chat history & inbox records, protocol codecs, subnet scanning, ping decoding, MAC parsing, magic packet, ARP parsing & OUI lookup, etc.
+- **App unit tests** (17): shortcut (.lnk) creation, registry write/read/delete, install state, .app bundle path, macOS / Linux autostart files, folder copy, share table persistence, self-update file replacement
 - **UI static checks** (88): dead references, empty-collection guards, feature wiring, version consistency
 - **Headless E2E** (28): works on locked screens; an injected executor drives the exact same product functions a user would click, with milestone-trace assertions covering dual-machine discovery, messaging, drag-drop send, file station download, inbox records, batch dispatch, notices, mass image send, export, subnet scan, notes, WoL, ARP, ping_once, the software deployment page, install/autostart and the NEEDUPD update flow end-to-end
 - **Interactive features E2E, unattended** (32 checks, `tools/test_interactive_headless.ps1`): nudge, voice messages, chat room, polls and sign-up chains, find my computer, file requests, clipboard, lock requests, speed test, phone QR code, big-screen danmaku and photo wall, chat-history restore; runs on its own ports, config directory and process names so it can run alongside other test runs
