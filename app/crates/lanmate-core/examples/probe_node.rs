@@ -247,6 +247,26 @@ fn main() {
                 }
                 if let Ok(list) = std::env::var("PROBE_CTL") {
                     for item in list.split(";;").map(|s| s.trim()).filter(|s| !s.is_empty()) {
+                        // 大屏联测：WALLIMG|<文件名>|{base} → 先共享一张 1×1 的 PNG，再按 WALLIMG| 协议发给 app
+                        let item = if let Some(rest) = item.strip_prefix("WALLIMG|") {
+                            let name = rest.split('|').next().unwrap_or("probe-wall.png").to_string();
+                            const PNG: [u8; 70] = [
+                                137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82, 0, 0, 0, 1, 0, 0, 0, 1, 8, 6, 0,
+                                0, 0, 31, 21, 196, 137, 0, 0, 0, 13, 73, 68, 65, 84, 120, 218, 99, 252, 207, 192, 80, 15, 0,
+                                4, 133, 1, 128, 132, 169, 140, 33, 0, 0, 0, 0, 73, 69, 78, 68, 174, 66, 96, 130,
+                            ];
+                            let path = repo_root().join("tools").join("probe_recv").join(&name);
+                            if std::fs::write(&path, PNG).is_ok() {
+                                offers_x.write().unwrap().insert(
+                                    "probe-wall".into(),
+                                    files::FileOffer { id: "probe-wall".into(), name: name.clone(), size: PNG.len() as u64, path },
+                                );
+                            }
+                            let base = format!("http://127.0.0.1:{probe_http_port}");
+                            format!("WALLIMG|probe-wall|{name}|{base}")
+                        } else {
+                            item.to_string()
+                        };
                         match transport::send_chat(&app_x, &format!("CTL|{item}"), &from_id, &from_name) {
                             Ok(_) => log(&format!("[ctl] 已向 app 发送控制消息：{item}")),
                             Err(e) => log(&format!("[ctl] 控制消息 {item} 发送失败：{e}")),
