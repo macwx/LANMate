@@ -17,19 +17,12 @@ pub async fn wall_open(app: AppHandle) -> Result<(), String> {
         return Ok(());
     }
     // 浏览器启动参数必须和主窗口一致：同一份数据目录下参数不同，WebView2 会拒绝再建一个环境
-    let browser_args = app
-        .config()
-        .app
-        .windows
-        .iter()
-        .find(|w| w.label == "main")
-        .and_then(|w| w.additional_browser_args.clone());
     let mut builder = WebviewWindowBuilder::new(&app, WALL_LABEL, WebviewUrl::App("wall.html".into()))
         .title("蓝莓特 · 大屏模式")
         .inner_size(1280.0, 720.0)
         .decorations(false)
         .always_on_top(true);
-    if let Some(args) = browser_args {
+    if let Some(args) = crate::browser_args_of(&app) {
         builder = builder.additional_browser_args(&args);
     }
     builder

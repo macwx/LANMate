@@ -23,6 +23,8 @@ if($env:LANMATE_ISOLATED){
     New-Item -ItemType Directory -Force -Path $env:LANMATE_CONFIG_DIR | Out-Null
     $CFG = "$env:LANMATE_CONFIG_DIR\config.json"
 }
+# 浏览器数据目录每次都是新的：把旧的清掉，别让磁盘越攒越多
+Get-ChildItem "$ROOT	ools" -Directory -Filter "reg_webview_run_*" -ErrorAction SilentlyContinue | Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
 $script:PASS = @(); $script:FAIL = @()
 function Check($name,$cond){ if($cond){$script:PASS+=$name;Write-Output "[PASS] $name"}else{$script:FAIL+=$name;Write-Output "[FAIL] $name"} }
 # 收件箱（v0.13 起）会把测试下载的 1.png 记进用户真实的聊天历史库：开跑前和结束后各清一次，只删这一条测试记录

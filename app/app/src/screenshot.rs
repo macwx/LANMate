@@ -45,10 +45,15 @@ fn capture_error(e: &dyn std::fmt::Display) -> String {
 }
 
 /// 打开覆盖整个主屏幕的选区窗口。
+/// - 必须是 async 命令：窗口创建需要主线程的事件循环，同步命令里创建会死锁；
+/// - 必须继承主窗口的浏览器启动参数，否则同一数据目录下 WebView2 拒绝再建环境（0x8007139F）；
+/// - 残留的旧窗口直接销毁（close 走关闭握手，可能拖住新建）。
 #[tauri::command]
-pub fn open_screenshot_window(app: AppHandle) -> Result<(), String> {
+pub async fn open_screenshot_window(app: AppHandle) -> Result<(), String> {
     if let Some(old) = app.get_webview_window("screenshot") {
-        let _ = old.close();
+        if old.destroy().is_err() {
+            let _ = old.close();
+        }
     }
     let monitor = app
         .primary_monitor()
@@ -56,7 +61,7 @@ pub fn open_screenshot_window(app: AppHandle) -> Result<(), String> {
         .ok_or_else(|| "没有可用的显示器".to_string())?;
     let size = monitor.size();
     let pos = monitor.position();
-    WebviewWindowBuilder::new(
+    let mut builder = WebviewWindowBuilder::new(
         &app,
         "screenshot",
         WebviewUrl::App("shot.html".into()),
@@ -67,9 +72,13 @@ pub fn open_screenshot_window(app: AppHandle) -> Result<(), String> {
     .decorations(false)
     .always_on_top(true)
     .resizable(false)
-    .focused(true)
-    .build()
-    .map_err(|e| format!("打开截图窗口失败：{e}"))?;
+    .focused(true);
+    if let Some(args) = crate::browser_args_of(&app) {
+        builder = builder.additional_browser_args(&args);
+    }
+    builder
+        .build()
+        .map_err(|e| format!("打开截图窗口失败：{e}"))?;
     Ok(())
 }
 

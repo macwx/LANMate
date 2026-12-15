@@ -217,7 +217,7 @@ if gi > 0:
 # 端口：显示真实端口（只读）
 html = html.replace('<input class="pkg-param" style="width:80px" value="9500"><input class="pkg-param" style="width:80px" value="9501"><input class="pkg-param" style="width:80px" value="8899">',
                     '<input class="pkg-param" style="width:80px" value="43110" readonly><input class="pkg-param" style="width:80px" value="43111" readonly><input class="pkg-param" style="width:80px" value="43112" readonly>')
-html = html.replace("版本 1.0.0 · Tauri 2 · Windows / macOS / Linux", "版本 0.15.0 · Tauri 2 · Windows / macOS / Linux")
+html = html.replace("版本 1.0.0 · Tauri 2 · Windows / macOS / Linux", "版本 0.16.0 · Tauri 2 · Windows / macOS / Linux")
 # 接收策略：自动接收开关接真实命令（信任设备列表由 bridge.js 渲染）
 html = html.replace('onclick="showToast(\'原型演示：切换自动接收\')"', 'onclick="toggleAutoRecv(this)"')
 # 「不接收文件」「启动时不显示窗口」两个开关：去掉演示 onclick，由 bridge.js 按 data-bool 绑定真实读写
@@ -302,7 +302,7 @@ html{background:var(--bg-panel)}
 .chat-tools{flex-wrap:wrap}
 @keyframes lanNudge{0%,100%{transform:translateX(0)}10%,50%,90%{transform:translateX(-9px)}30%,70%{transform:translateX(9px)}}
 body.nudge-shake{animation:lanNudge .7s ease-in-out}
-#voiceBtn{user-select:none;-webkit-user-select:none;touch-action:none;white-space:nowrap}
+#voiceBtn{user-select:none;-webkit-user-select:none;touch-action:none;white-space:nowrap;min-width:104px;text-align:center}
 #voiceBtn.rec{background:#FDECEC;color:#C62A2A}
 .voice-msg{display:flex;align-items:center;gap:10px;min-width:170px}
 .voice-play{width:30px;height:30px;border-radius:50%;border:none;background:var(--brand-500);color:#fff;font-size:12px;cursor:pointer;flex-shrink:0;display:flex;align-items:center;justify-content:center}
@@ -435,7 +435,7 @@ checks = {
     "ARP已接线": "arp_table" in js and "arpRefresh" in js,
     "Ping监控页已加": 'id="toolsPingmon"' in html and 'id="pmChart"' in html and 'id="btnPmToggle"' in html,
     "Ping监控已接线": "ping_once" in js and "pmToggle" in js and "pmDraw" in js,
-    "版本已升0.15.0": "版本 0.15.0" in html,
+    "版本已升0.16.0": "版本 0.16.0" in html,
     "收件箱页签已加": 'data-ttab="inbox"' in html and 'id="cntInbox"' in html,
     "收件箱已接线": "received_list" in js and "refreshInbox" in js and "received_forget" in js and "received_clear" in js and "openInboxPath" in js,
     "接收策略已接": "toggleAutoRecv(this)" in html and 'id="trustedPeers"' in html,

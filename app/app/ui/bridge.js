@@ -1003,7 +1003,7 @@
     if(state.chatTab==="mass"){showToast("群发模式不支持抖一抖");return}
     const s=activeSessionObj();if(!s){showToast("请先选择一个会话");return}
     const btn=document.getElementById("nudgeBtn");
-    if(btn&&btn.dataset.cool==="1")return;
+    if(btn&&btn.dataset.cool==="1"){showToast("别太频繁，5 秒后才能再抖一次");return}
     if(btn){btn.dataset.cool="1";setTimeout(()=>{if(btn)delete btn.dataset.cool},5000)}
     invoke("send_chat",{peerId:s.peer,text:"NUDGE|"}).then(r=>{
       if(!r.ok){showToast("抖动没有送达："+(r.error||"对方已离线"));return}
@@ -1050,10 +1050,12 @@
     mr.start(250);
     const btn=document.getElementById("voiceBtn");
     if(btn)btn.classList.add("rec");
+    showToast("录音中…松开发送，Esc 取消");
     const tick=()=>{
       if(!rec)return;
       const secs=Math.floor((Date.now()-rec.start)/1000);
-      if(btn)btn.textContent="● 录音中 "+secs+" 秒 · 松开发送 · Esc 取消";
+      /* 按钮标签保持短小：长度变化会撑动工具栏 */
+      if(btn)btn.textContent="● "+secs+" 秒";
       if(secs>=60){voiceStop(true);return}
       rec.timer=setTimeout(tick,200);
     };
@@ -1117,6 +1119,15 @@
     voiceBtn.addEventListener("pointerup",()=>{voiceHeld=false;voiceStop(true)});
     voiceBtn.addEventListener("pointercancel",()=>{voiceHeld=false;voiceStop(false)});
     voiceBtn.addEventListener("lostpointercapture",()=>{if(voiceHeld){voiceHeld=false;voiceStop(false)}});
+    /* 键盘操作：按钮聚焦后按住空格 = 按住说话（Esc 取消照旧） */
+    voiceBtn.addEventListener("keydown",ev=>{
+      if(ev.key!==" "||ev.repeat||rec)return;
+      ev.preventDefault();voiceHeld=true;voiceStart();
+    });
+    voiceBtn.addEventListener("keyup",ev=>{
+      if(ev.key!==" ")return;
+      ev.preventDefault();voiceHeld=false;voiceStop(true);
+    });
   }
   document.addEventListener("keydown",ev=>{
     if(ev.key==="Escape"&&rec){voiceStop(false);showToast("已取消录音")}

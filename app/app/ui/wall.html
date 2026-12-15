@@ -82,7 +82,7 @@
   function rememberPhoto(p){
     try{
       const list=JSON.parse(localStorage.getItem("lanmate.wallPhotos")||"[]");
-      list.push(p);localStorage.setItem("lanmate.wallPhotos",JSON.stringify(list.slice(-20)));
+      list.push(Object.assign({ts:Date.now()},p));localStorage.setItem("lanmate.wallPhotos",JSON.stringify(list.slice(-20)));
     }catch(e){}
   }
 
@@ -108,7 +108,8 @@
   /* 打开时先把之前投来、还没看过的最后一张照片显示出来 */
   try{
     const list=JSON.parse(localStorage.getItem("lanmate.wallPhotos")||"[]");
-    const last=list[list.length-1];
+    const fresh=list.filter(p=>Date.now()-(p.ts||0)<2*3600*1000);
+    const last=fresh[fresh.length-1];
     if(last)showPhoto(last.url,last.name,last.by);
   }catch(e){}
 })();

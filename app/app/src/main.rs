@@ -674,6 +674,17 @@ fn get_self_info(state: State<AppState>) -> PeerInfo {
     p
 }
 
+/// 主窗口配置里的浏览器启动参数。新建的窗口（截图、大屏）必须用同一套：
+/// 同一份数据目录下参数不同，WebView2 会拒绝再建一个环境（HRESULT 0x8007139F）。
+pub(crate) fn browser_args_of(app: &AppHandle) -> Option<String> {
+    app.config()
+        .app
+        .windows
+        .iter()
+        .find(|w| w.label == "main")
+        .and_then(|w| w.additional_browser_args.clone())
+}
+
 #[tauri::command]
 fn get_peers(state: State<AppState>) -> Vec<PeerInfo> {
     state.discovery.snapshot()
@@ -1879,8 +1890,8 @@ fn main() {
             bool_setting_set,
             tls_info,
             tls_set,
-            lang_get,
-            lang_set,
+            lang_get,
+            lang_set,
             theme_get,
             theme_set,
             screenshot::screen_capture,
@@ -1908,8 +1919,8 @@ fn main() {
             scan_subnet,
             net_ping,
             net_tracert,
-            net_port_check,
-            net_smb_shares,
+            net_port_check,
+            net_smb_shares,
             net_traffic,
             wol_send,
             arp_table,

@@ -52,7 +52,14 @@
 
   /* ---- 公共小工具 ---- */
   let me={id:"",name:"",device:"",ip:""};
-  invoke("get_self_info").then(p=>{if(p)me={id:p.id,name:p.user||"",device:p.device||"",ip:p.addr||"",httpPort:p.http_port||43112}}).catch(()=>{});
+  async function refreshMe(){
+    try{
+      const p=await invoke("get_self_info");
+      if(p)me={id:p.id,name:p.user||"",device:p.device||"",ip:p.addr||"",httpPort:p.http_port||43112};
+    }catch(e){}
+  }
+  refreshMe();
+  setInterval(refreshMe,30000);   // 换网络 / 改昵称后，找电脑、投照片用到的地址和名字随之更新
 
   let beepCtx=null;
   function beep(freq){
@@ -435,6 +442,11 @@
     const finish=()=>{
       invoke("send_chat",{peerId:run.peer,text:"CTL|SPEED-DONE"}).catch(()=>{});
       if(d.path)invoke("speed_file_delete",{path:d.path}).catch(()=>{});
+      /* 测速数据是临时的：把传输记录里那一行也去掉 */
+      try{
+        const i=TRANSFERS.done.findIndex(x=>x.name===run.name);
+        if(i>=0){TRANSFERS.done.splice(i,1);if(typeof renderTransfers==="function")renderTransfers();}
+      }catch(e){}
     };
     if(!d.ok){showToast("测速没有完成："+(d.error||"下载失败"));finish();return}
     const secs=Math.max(0.05,(Date.now()-run.start)/1000);
@@ -491,6 +503,7 @@
   window.wallSendPhotos=async function(){
     const ids=MACHINES.filter(m=>m.online&&m.id!==me.id).map(m=>m.id);
     if(!ids.length){showToast("没有在线的同事");return}
+    await refreshMe();
     const myBase="http://"+me.ip+":"+me.httpPort;
     const pick=(target)=>{
       T.dialog.open({multiple:true,title:"选择要投到大屏的照片",filters:[{name:"图片",extensions:["png","jpg","jpeg","gif","webp","bmp"]}]}).then(async paths=>{
@@ -522,7 +535,7 @@
   };
 
   /* ---- 共享画板（你画我猜）：聊天室页打开，笔画实时同步；画的人私密输入题目，猜中自动庆祝 ----
-     坐标统一用 0-9999 的归一化值，和窗口大小无关；笔画按 120 毫秒一批发送。 */
+     坐标统一用 0-9999 的归一化值，和窗口大小无关；笔画按 200 毫秒一批发送。 */
   const BOARD_COLORS=["#4A2E15","#D93A2B","#2F6ED9","#2E9E5B","#8A4FD9","#D98A1F"];
   let boardShown=false,boardWord="",boardColor=0,boardStrokes=new Map(),boardLastRight="";
   let boardCanvas=null,boardCtx=null,boardPending=null,boardFlushTimer=0;
@@ -590,7 +603,7 @@
     boardCanvas.addEventListener("pointerup",stop);
     boardCanvas.addEventListener("pointercancel",stop);
     clearInterval(boardFlushTimer);
-    boardFlushTimer=setInterval(()=>{if(boardPending&&boardPending.pts.length)boardFlush()},120);
+    boardFlushTimer=setInterval(()=>{if(boardPending&&boardPending.pts.length)boardFlush()},200);
   }
   function boardRenderGuesses(list){
     const box=byId("drawGuesses");if(!box)return;
