@@ -5,5 +5,8 @@
   <!-- macOS 15 起访问局域网需要用户授权，这段文字显示在系统弹窗里。 -->
   <key>NSLocalNetworkUsageDescription</key>
   <string>蓝莓特 LANMate 需要访问局域网，用于发现附近的同事并收发消息与文件。</string>
+  <!-- 录制语音消息时使用麦克风，缺少这项说明时应用会在申请麦克风后直接退出。 -->
+  <key>NSMicrophoneUsageDescription</key>
+  <string>录制语音消息发送给局域网内的同事时需要使用麦克风</string>
 </dict>
 </plist>

@@ -31,7 +31,16 @@ pub fn portable_dir() -> Option<PathBuf> {
 /// 应用配置目录（不存在则创建）。
 /// 便携模式：程序目录下的 `data`；
 /// 否则 Windows `%APPDATA%\lanmate`、macOS `~/Library/Application Support/lanmate`、Linux `~/.config/lanmate`。
+/// 环境变量 `LANMATE_CONFIG_DIR` 可指定别的目录：同一台机器上并排跑两套联测时各用各的配置和聊天记录。
 pub fn app_config_dir() -> PathBuf {
+    if let Ok(dir) = std::env::var("LANMATE_CONFIG_DIR") {
+        let dir = dir.trim();
+        if !dir.is_empty() {
+            let dir = PathBuf::from(dir);
+            let _ = std::fs::create_dir_all(&dir);
+            return dir;
+        }
+    }
     let dir = portable_dir().unwrap_or_else(|| {
         dirs::config_dir()
             .or_else(dirs::home_dir)

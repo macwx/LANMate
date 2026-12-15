@@ -550,6 +550,23 @@ fn parse_range(header: &str, size: u64) -> std::result::Result<(u64, u64), &'sta
     Ok((start, end))
 }
 
+/// 文件站的响应类型。语音消息靠它才能在对方聊天窗里直接播放
+/// （WebKit 不播放类型为通用二进制的媒体）；其余文件保持通用二进制，照旧按附件下载。
+fn content_type_for(name: &str) -> &'static str {
+    let ext = name.rsplit('.').next().unwrap_or("");
+    match ext.to_ascii_lowercase().as_str() {
+        "webm" => "video/webm",
+        "mp4" | "m4v" => "video/mp4",
+        "m4a" => "audio/mp4",
+        "mp3" => "audio/mpeg",
+        "wav" => "audio/wav",
+        "ogg" | "oga" => "audio/ogg",
+        "opus" => "audio/opus",
+        "flac" => "audio/flac",
+        _ => "application/octet-stream",
+    }
+}
+
 fn serve_file<S: Read + Write>(stream: &mut S, offer: &FileOffer, range: Option<&str>) -> Result<u64> {
     // 源文件打不开（被移动/删除）时回规范 410，而不是裸断连——
     // 否则客户端只会看到"响应头未完成即断开"这种不知所云的错误
@@ -590,7 +607,8 @@ fn serve_file<S: Read + Write>(stream: &mut S, offer: &FileOffer, range: Option<
         percent_encode(&offer.name)
     );
     let mut head = format!(
-        "HTTP/1.1 {status}\r\nContent-Type: application/octet-stream\r\nContent-Length: {content_len}\r\nAccept-Ranges: bytes\r\nContent-Disposition: {disposition}\r\nConnection: close\r\n"
+        "HTTP/1.1 {status}\r\nContent-Type: {}\r\nContent-Length: {content_len}\r\nAccept-Ranges: bytes\r\nContent-Disposition: {disposition}\r\nConnection: close\r\n",
+        content_type_for(&offer.name)
     );
     if status.starts_with("206") {
         head.push_str(&format!("Content-Range: bytes {start}-{end}/{size}\r\n"));
@@ -1222,5 +1240,19 @@ mod tests {
 
         station.stop();
         let _ = std::fs::remove_dir_all(&tmp);
+    }
+}
+
+#[cfg(test)]
+mod content_type_tests {
+    use super::content_type_for;
+
+    #[test]
+    fn audio_names_get_playable_type() {
+        assert_eq!(content_type_for("语音_19_30_00.webm"), "video/webm");
+        assert_eq!(content_type_for("语音.M4A"), "audio/mp4");
+        assert_eq!(content_type_for("a.ogg"), "audio/ogg");
+        assert_eq!(content_type_for("笔记.txt"), "application/octet-stream");
+        assert_eq!(content_type_for("无扩展名"), "application/octet-stream");
     }
 }

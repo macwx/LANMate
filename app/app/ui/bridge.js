@@ -477,7 +477,7 @@
         group:"局域网",online:true,
         os:osLabel(p.os),
         version:p.version||"—",mem:"—",disk:"—",
-        status:p.status||"online",sig:p.signature||"",
+        status:p.status||"online",sig:p.signature||"",httpPort:p.http_port||43112,
         allowDeploy:false,share:true,unread:0}));
       for(let i=SESSIONS.length-1;i>=0;i--){
         const s=SESSIONS[i];
@@ -516,6 +516,11 @@
         const pull=t.match(/^AUTOPULL\|([^|]+)\|([^|]+)\|(\d+)$/);
         if(pull)return{from,type:"file",time:fmtTs(r.ts),
           file:{name:pull[2],size:fmtSize(+pull[3]),fid:pull[1],dir:from==="me"?"out":"in",state:"shared",peerId:s.peer}};
+        if(t==="NUDGE|")return{from,type:"sys",time:fmtTs(r.ts),
+          text:from==="me"?"你向对方发送了一个抖动":((M(s.peer)||{}).name||"对方")+" 向你发送了一个抖动"};
+        const voice=t.match(/^VOICE\|([^|]+)\|([^|]+)\|(\d+)\|(\d+)$/);
+        if(voice)return{from,type:"voice",time:fmtTs(r.ts),
+          file:{name:voice[2],size:fmtSize(+voice[3]),fid:voice[1],dir:from==="me"?"out":"in",state:"shared",peerId:s.peer,ms:+voice[4]}};
         const share=parseNotify(t);
         if(share)return{from,type:share.img?"image":"file",time:fmtTs(r.ts),
           file:Object.assign(share,{dir:from==="me"?"out":"in",state:"shared",peerId:s.peer})};
@@ -539,7 +544,8 @@
   /* 文件站直链（预览/下载共用）：本机用 127.0.0.1，对端用其广播地址 */
   function stationURL(peerId,fid){
     const ip=peerId?((M(peerId)||{}).ip||""):"127.0.0.1";
-    return "http://"+ip+":43112/file/"+encodeURIComponent(fid);
+    const port=(M(peerId)||{}).httpPort||43112;
+    return "http://"+ip+":"+port+"/file/"+encodeURIComponent(fid);
   }
   /* 共享通知文本 → 消息数据。新协议 FILE|fid|name|sizeBytes 与 IMG|...；兼容旧版「我共享了文件…」 */
   function parseNotify(t){    let m=t.match(/^(FILE|IMG)\|([^|]+)\|([^|]+)\|(\d+)$/);
@@ -632,6 +638,30 @@
         if(state.page==="chat")renderChat();
       }
       setTimeout(()=>startDownload(c.from,pull[1],pull[2],true),300);
+      return;
+    }
+    /* 抖一抖：记一行系统消息，窗口抖动并响铃 */
+    if(c.text==="NUDGE|"){
+      s.messages.push({from:"peer",type:"sys",text:(c.from_name||"对方")+" 向你发送了一个抖动",time:nowTime()});
+      if(state.activeSession===s.id&&state.page==="chat"&&state.chatTab==="msg"){renderChatRight()}
+      else{
+        s.unread=(s.unread||0)+1;updateStatusbar();
+        showBanner((c.from_name||"对方")+" 向你发送了一个抖动","点击查看聊天","brand",()=>openChatWith(c.from));
+        if(state.page==="chat")renderChat();
+      }
+      nudgeShake();
+      return;
+    }
+    const voice=c.text.match(/^VOICE\|([^|]+)\|([^|]+)\|(\d+)\|(\d+)$/);
+    if(voice){
+      s.messages.push({from:"peer",type:"voice",time:nowTime(),
+        file:{name:voice[2],size:fmtSize(+voice[3]),fid:voice[1],dir:"in",state:"shared",peerId:c.from,ms:+voice[4]}});
+      if(state.activeSession===s.id&&state.page==="chat"&&state.chatTab==="msg"){renderChatRight()}
+      else{
+        s.unread=(s.unread||0)+1;updateStatusbar();
+        showBanner((c.from_name||"对方")+" 发来一段语音",fmtDur(+voice[4])+" · 点击播放","success",()=>openChatWith(c.from));
+        if(state.page==="chat")renderChat();
+      }
       return;
     }
     const share=parseNotify(c.text);
@@ -782,6 +812,7 @@
       let t=msg.text||"";
       if(msg.type==="file")t="[文件] "+((msg.file&&msg.file.name)||"");
       if(msg.type==="image")t="[图片] "+((msg.file&&msg.file.name)||"");
+      if(msg.type==="voice")t="[语音] "+fmtDur((msg.file&&msg.file.ms)||0);
       lines.push("["+msg.time+"] "+who+": "+t);
     });
     const content=lines.join("\r\n");
@@ -942,6 +973,160 @@
       showToast("群发图片失败："+e);
     }
   }
+
+  /* ---- 4.5 抖一抖：NUDGE| 消息，对方窗口抖动并响铃；本机按钮 5 秒内只能点一次 ---- */
+  let knockCtx=null;
+  function playKnock(){
+    try{
+      const AC=window.AudioContext||window.webkitAudioContext;if(!AC)return;
+      if(!knockCtx)knockCtx=new AC();
+      const thump=t0=>{
+        const o=knockCtx.createOscillator(),g=knockCtx.createGain();
+        o.type="triangle";
+        o.frequency.setValueAtTime(220,t0);o.frequency.exponentialRampToValueAtTime(80,t0+.13);
+        g.gain.setValueAtTime(.0001,t0);g.gain.exponentialRampToValueAtTime(.7,t0+.012);g.gain.exponentialRampToValueAtTime(.0001,t0+.18);
+        o.connect(g);g.connect(knockCtx.destination);o.start(t0);o.stop(t0+.22);
+      };
+      const hit=()=>{const t=knockCtx.currentTime+.02;thump(t);thump(t+.2)};
+      if(knockCtx.state==="suspended")knockCtx.resume().then(hit).catch(()=>{});else hit();
+    }catch(e){}
+  }
+  function nudgeShake(){
+    try{
+      const b=document.body;
+      b.classList.remove("nudge-shake");void b.offsetWidth;b.classList.add("nudge-shake");
+      setTimeout(()=>b.classList.remove("nudge-shake"),900);
+    }catch(e){}
+    playKnock();
+  }
+  window.sendNudge=function(){
+    if(state.chatTab==="mass"){showToast("群发模式不支持抖一抖");return}
+    const s=activeSessionObj();if(!s){showToast("请先选择一个会话");return}
+    const btn=document.getElementById("nudgeBtn");
+    if(btn&&btn.dataset.cool==="1")return;
+    if(btn){btn.dataset.cool="1";setTimeout(()=>{if(btn)delete btn.dataset.cool},5000)}
+    invoke("send_chat",{peerId:s.peer,text:"NUDGE|"}).then(r=>{
+      if(!r.ok){showToast("抖动没有送达："+(r.error||"对方已离线"));return}
+      s.messages.push({from:"me",type:"sys",text:"你向对方发送了一个抖动",time:nowTime()});
+      if(state.activeSession===s.id&&state.page==="chat")renderChatRight();
+    }).catch(e=>showToast("抖动没有送达："+e));
+  };
+
+  /* ---- 4.6 语音消息：按住说话，松开后发送；VOICE|fid|name|size|时长毫秒 ---- */
+  function fmtDur(ms){return Math.max(1,Math.round(ms/1000))+"″"}
+  /* 按容器格式（而不是编码）定扩展名：webm 和 ogg 都可能用 opus 编码 */
+  function voiceExt(mime){
+    if(/webm/.test(mime))return "webm";
+    if(/mp4/.test(mime))return "m4a";
+    if(/ogg|opus/.test(mime))return "ogg";
+    return "webm";
+  }
+  let rec=null,voiceHeld=false;
+  async function voiceStart(){
+    if(state.chatTab==="mass"){showToast("群发模式不支持语音");return}
+    const s=activeSessionObj();
+    if(!s){showToast("请先选择一个会话再发语音");return}
+    const m=M(s.peer);
+    if(!m||!m.online){showToast("对方已离线，无法发送语音");return}
+    if(!navigator.mediaDevices||!window.MediaRecorder){showToast("当前系统不支持录音");return}
+    let stream;
+    try{stream=await navigator.mediaDevices.getUserMedia({audio:true})}
+    catch(e){
+      showToast(e&&e.name==="NotAllowedError"?"麦克风权限被拒绝，请在弹出的提示里选择允许"
+        :(e&&e.name==="NotFoundError"?"没有检测到麦克风":"无法使用麦克风："+((e&&e.message)||e)));
+      return;
+    }
+    /* 首次使用时权限提示会占住时间，等用户松开按钮才拿到麦克风：这次不录，提示重新按住 */
+    if(!voiceHeld){stream.getTracks().forEach(t=>t.stop());showToast("请按住「按住说话」不放来录音");return}
+    let mr;
+    try{
+      const mime=["audio/webm;codecs=opus","audio/webm","audio/mp4","audio/ogg;codecs=opus"]
+        .find(t=>MediaRecorder.isTypeSupported(t))||"";
+      mr=mime?new MediaRecorder(stream,{mimeType:mime}):new MediaRecorder(stream);
+    }catch(e){stream.getTracks().forEach(t=>t.stop());showToast("当前系统不支持录音");return}
+    const chunks=[];
+    mr.ondataavailable=ev=>{if(ev.data&&ev.data.size)chunks.push(ev.data)};
+    rec={mr,chunks,stream,session:s,start:Date.now(),timer:0};
+    mr.start(250);
+    const btn=document.getElementById("voiceBtn");
+    if(btn)btn.classList.add("rec");
+    const tick=()=>{
+      if(!rec)return;
+      const secs=Math.floor((Date.now()-rec.start)/1000);
+      if(btn)btn.textContent="● 录音中 "+secs+" 秒 · 松开发送 · Esc 取消";
+      if(secs>=60){voiceStop(true);return}
+      rec.timer=setTimeout(tick,200);
+    };
+    tick();
+  }
+  function voiceStop(send){
+    if(!rec)return;
+    const r=rec;rec=null;
+    clearTimeout(r.timer);
+    const btn=document.getElementById("voiceBtn");
+    if(btn){btn.classList.remove("rec");btn.textContent="🎙 按住说话"}
+    const ms=Date.now()-r.start;
+    r.mr.onstop=()=>{
+      r.stream.getTracks().forEach(t=>t.stop());
+      if(!send)return;
+      if(ms<600){showToast("说话时间太短");return}
+      voiceSend(r.session,new Blob(r.chunks,{type:r.mr.mimeType}),ms);
+    };
+    try{r.mr.stop()}catch(e){r.stream.getTracks().forEach(t=>t.stop())}
+  }
+  async function voiceSend(s,blob,ms){
+    const m=M(s.peer);
+    if(!m||!m.online){showToast("对方已离线，语音没有发出");return}
+    const d=new Date(),pad=n=>String(n).padStart(2,"0");
+    const name="语音 "+pad(d.getHours())+"."+pad(d.getMinutes())+"."+pad(d.getSeconds())+"."+voiceExt(blob.type);
+    try{
+      /* 录音文件走粘贴图片的上传通道：存进本机共享目录，对方经文件站拉取 */
+      const offer=await buildImageOffer(new File([blob],name,{type:blob.type}),name);
+      s.messages.push({from:"me",type:"voice",time:nowTime(),
+        file:{name:offer.name,size:fmtSize(offer.size),fid:offer.id,dir:"out",state:"shared",peerId:s.peer,ms}});
+      renderChatRight();
+      const r=await invoke("send_chat",{peerId:s.peer,text:"VOICE|"+offer.id+"|"+offer.name+"|"+offer.size+"|"+ms})
+        .catch(e=>({ok:false,error:String(e)}));
+      if(!r.ok){
+        s.messages.push({from:"sys",type:"sys",text:"语音发送失败："+(r.error||"未知原因"),time:nowTime()});
+        if(state.page==="chat")renderChatRight();
+      }
+    }catch(e){showToast("语音发送失败："+e)}
+  }
+  let voiceAudio=null,voicePlaying=null;
+  window.voiceToggle=function(el,url){
+    if(!voiceAudio){
+      voiceAudio=new Audio();
+      voiceAudio.onended=()=>{if(voicePlaying){voicePlaying.classList.remove("playing");voicePlaying=null}};
+    }
+    if(voicePlaying===el){voiceAudio.pause();voicePlaying.classList.remove("playing");voicePlaying=null;return}
+    if(voicePlaying)voicePlaying.classList.remove("playing");
+    voicePlaying=el;el.classList.add("playing");
+    voiceAudio.src=url;
+    voiceAudio.play().catch(()=>{el.classList.remove("playing");voicePlaying=null;showToast("语音播放失败：对方可能已下线")});
+  };
+  const voiceBtn=document.getElementById("voiceBtn");
+  if(voiceBtn){
+    voiceBtn.addEventListener("pointerdown",ev=>{
+      if(ev.button!==0)return;
+      ev.preventDefault();
+      voiceHeld=true;
+      try{voiceBtn.setPointerCapture(ev.pointerId)}catch(e){}
+      voiceStart();
+    });
+    voiceBtn.addEventListener("pointerup",()=>{voiceHeld=false;voiceStop(true)});
+    voiceBtn.addEventListener("pointercancel",()=>{voiceHeld=false;voiceStop(false)});
+    voiceBtn.addEventListener("lostpointercapture",()=>{if(voiceHeld){voiceHeld=false;voiceStop(false)}});
+  }
+  document.addEventListener("keydown",ev=>{
+    if(ev.key==="Escape"&&rec){voiceStop(false);showToast("已取消录音")}
+  });
+  /* 无人值守联测入口：模拟「按住说话若干毫秒后松开」（与鼠标按住、松开调用的是同一组函数） */
+  window.__e2eVoiceHold=async function(ms){
+    voiceHeld=true;await voiceStart();
+    await new Promise(r=>setTimeout(r,ms));
+    voiceStop(true);
+  };
   document.addEventListener("paste",ev=>{
     const items=ev.clipboardData&&ev.clipboardData.items;
     if(!items)return;
@@ -1475,6 +1660,15 @@
   /* 覆盖气泡渲染：文件卡片（带 fid）+ 图片消息（可预览可下载） */
   const _bubbleHTML=window.bubbleHTML;
   window.bubbleHTML=function(msg,s,idx){
+    /* 语音消息气泡：点一下播放 / 暂停，音频直接从对方的文件站读取 */
+    if(msg.type==="voice"&&msg.file){
+      const me=msg.from==="me",f=msg.file;
+      const url=stationURL(me?null:s.peer,f.fid);
+      return `<div class="msg-row ${me?"me":""}" style="max-width:70%"><div class="msg-col">${me?"":`<div class="msg-name">${esc((M(s.peer)||{}).name||"")}</div>`}
+        <div class="bubble"><div class="voice-msg" onclick="voiceToggle(this,'${url}')" title="点击播放">
+          <button type="button" class="voice-play">▶</button><span class="voice-wave"></span><span class="voice-dur">${esc(fmtDur(f.ms||0))}</span></div>
+        <div class="msg-badge-row"><span class="m-time">${msg.time}</span></div></div></div></div>`;
+    }
     if((msg.type==="file"||msg.type==="image")&&msg.file&&msg.file.state==="shared"){
       const me=msg.from==="me";
       const f=msg.file;

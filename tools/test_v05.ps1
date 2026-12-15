@@ -1,7 +1,7 @@
 ﻿# LANMate v0.5 feature E2E: subnet scan / net diag (ping+port) / quick dirs / notes.
 # One headless phase (injected executor) asserting per-feature trace milestones.
 $ErrorActionPreference = "Continue"
-$ROOT  = "C:\Users\46712\WorkBuddy\lanMate"
+$ROOT  = if($env:LANMATE_ROOT){ $env:LANMATE_ROOT } else { "C:\Users\46712\WorkBuddy\lanMate" }
 $EXE   = "$ROOT\app\target\release\lanmate-app.exe"
 $PROBE = "$ROOT\app\target\release\examples\probe_node.exe"
 $LOG   = "$ROOT\tools\probe.log"

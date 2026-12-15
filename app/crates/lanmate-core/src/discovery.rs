@@ -18,7 +18,7 @@ use std::time::{Duration, Instant};
 use serde_json::json;
 
 use crate::config::{
-    ANNOUNCE_INTERVAL_SECS, DISCOVERY_MAGIC, DISCOVERY_PORT, PROTOCOL_VERSION,
+    ANNOUNCE_INTERVAL_SECS, DISCOVERY_MAGIC, PROTOCOL_VERSION,
     load_or_create_node_id,
 };
 use crate::error::Result;
@@ -102,8 +102,8 @@ pub fn self_info(user: Option<String>) -> PeerInfo {
         tls: None,
         version: env!("CARGO_PKG_VERSION").into(),
         addr: "0.0.0.0".parse().unwrap(),
-        tcp_port: crate::TCP_PORT,
-        http_port: crate::HTTP_PORT,
+        tcp_port: crate::tcp_port(),
+        http_port: crate::http_port(),
         status: Some("online".into()),
         signature: None,
     }
@@ -122,7 +122,7 @@ pub fn start_shared(self_peer: Arc<Mutex<PeerInfo>>) -> Result<DiscoveryHandle> 
     sock2.set_reuse_address(true)?; // 同机多实例共存（Windows 广播包会复制给所有绑定者）
     sock2.set_broadcast(true)?;
     sock2.set_read_timeout(Some(Duration::from_millis(500)))?;
-    let bind_addr = SocketAddr::from(([0, 0, 0, 0], DISCOVERY_PORT));
+    let bind_addr = SocketAddr::from(([0, 0, 0, 0], crate::udp_port()));
     sock2.bind(&bind_addr.into())?;
     let sock = Arc::new(UdpSocket::from(sock2));
 
@@ -149,7 +149,7 @@ pub fn start_shared(self_peer: Arc<Mutex<PeerInfo>>) -> Result<DiscoveryHandle> 
                     .unwrap_or_else(|| "127.0.0.1".parse().unwrap());
                 let packet = encode_packet(&me);
                 for baddr in &targets {
-                    if let Err(e) = sock_tx.send_to(&packet, (*baddr, DISCOVERY_PORT)) {
+                    if let Err(e) = sock_tx.send_to(&packet, (*baddr, crate::udp_port())) {
                         #[cfg(debug_assertions)]
                         eprintln!("[discovery-tx] 发送失败 {baddr}: {e}");
                         #[cfg(not(debug_assertions))]
@@ -239,7 +239,7 @@ pub fn fallback_hosts() -> Vec<Ipv4Addr> {
 
 /// 向 target 的文件站登记本机；成功则把对方加入在线表。
 pub fn register_peer(target: Ipv4Addr, self_peer: &PeerInfo, peers: &PeerTable) -> bool {
-    let addr = SocketAddr::new(IpAddr::V4(target), crate::HTTP_PORT);
+    let addr = SocketAddr::new(IpAddr::V4(target), crate::http_port());
     match crate::files::announce(addr, Duration::from_millis(600), self_peer) {
         Ok(mut info) => {
             info.addr = IpAddr::V4(target);
@@ -281,7 +281,7 @@ pub fn listen(duration: Duration) -> Vec<PeerInfo> {
     let _ = sock2.set_reuse_address(true);
     let _ = sock2.set_read_timeout(Some(Duration::from_millis(300)));
     if sock2
-        .bind(&SocketAddr::from(([0, 0, 0, 0], DISCOVERY_PORT)).into())
+        .bind(&SocketAddr::from(([0, 0, 0, 0], crate::udp_port())).into())
         .is_err()
     {
         return Vec::new();

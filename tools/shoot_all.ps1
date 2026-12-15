@@ -1,6 +1,6 @@
 ﻿# LANMate README 截图一条龙：--demo --page=xxx 启动 → 每页一个实例 → PrintWindow 截图
 $ErrorActionPreference = "Continue"
-$ROOT = "C:\Users\46712\WorkBuddy\lanMate"
+$ROOT = if($env:LANMATE_ROOT){ $env:LANMATE_ROOT } else { "C:\Users\46712\WorkBuddy\lanMate" }
 $APP  = "$ROOT\app\target\release\lanmate-app.exe"
 $SHOT = "$ROOT\docs\screenshots"
 New-Item -ItemType Directory -Path $SHOT -Force | Out-Null

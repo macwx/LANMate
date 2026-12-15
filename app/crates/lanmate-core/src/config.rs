@@ -20,9 +20,48 @@ pub const DISCOVERY_MAGIC: &str = "LANMATE";
 /// 应用配置目录名
 pub const APP_DIR: &str = "lanmate";
 
+/// 三个端口都可以用环境变量覆盖（LANMATE_UDP_PORT / LANMATE_TCP_PORT / LANMATE_HTTP_PORT）：
+/// 同一台机器上同时跑两套联测时各用一套端口，互不干扰。没有设置或写得不对就用默认值。
+fn port_from(env_key: &str, default: u16) -> u16 {
+    std::env::var(env_key)
+        .ok()
+        .and_then(|s| s.trim().parse().ok())
+        .filter(|p| *p != 0)
+        .unwrap_or(default)
+}
+
+pub fn udp_port() -> u16 {
+    port_from("LANMATE_UDP_PORT", DISCOVERY_PORT)
+}
+
+pub fn tcp_port() -> u16 {
+    port_from("LANMATE_TCP_PORT", TCP_PORT)
+}
+
+pub fn http_port() -> u16 {
+    port_from("LANMATE_HTTP_PORT", HTTP_PORT)
+}
+
 /// 返回（并按需创建）本应用的配置目录，各平台位置见 [`crate::platform::app_config_dir`]。
 pub fn app_config_dir() -> PathBuf {
     crate::platform::app_config_dir()
+}
+
+#[cfg(test)]
+mod port_tests {
+    use super::port_from;
+
+    #[test]
+    fn unset_or_invalid_port_falls_back_to_default() {
+        assert_eq!(port_from("LANMATE_NO_SUCH_PORT_VARIABLE", 43110), 43110);
+        std::env::set_var("LANMATE_TEST_PORT_VARIABLE", "not-a-port");
+        assert_eq!(port_from("LANMATE_TEST_PORT_VARIABLE", 7), 7);
+        std::env::set_var("LANMATE_TEST_PORT_VARIABLE", "0");
+        assert_eq!(port_from("LANMATE_TEST_PORT_VARIABLE", 7), 7);
+        std::env::set_var("LANMATE_TEST_PORT_VARIABLE", " 45678 ");
+        assert_eq!(port_from("LANMATE_TEST_PORT_VARIABLE", 7), 45678);
+        std::env::remove_var("LANMATE_TEST_PORT_VARIABLE");
+    }
 }
 
 /// 读取或创建持久化的节点 ID（跨重启稳定，用于区分自己与对端）。

@@ -517,6 +517,7 @@ svg.ic-s{width:16px;height:16px}
     <nav class="sidenav">
       <button class="nav-item active" data-page="machines" title="机器列表"><svg class="ic"><use href="#ic-monitor"/></svg><span class="lbl">机器列表</span></button>
       <button class="nav-item" data-page="chat" title="聊天"><svg class="ic"><use href="#ic-chat"/></svg><span class="lbl">聊天</span><span class="nav-badge" id="navBadgeChat">2</span></button>
+      <button class="nav-item" data-page="room" title="公共聊天室"><svg class="ic"><use href="#ic-user"/></svg><span class="lbl">聊天室</span><span class="nav-badge" id="navBadgeRoom">1</span></button>
       <button class="nav-item" data-page="transfers" title="传输管理"><svg class="ic"><use href="#ic-transfer"/></svg><span class="lbl">传输管理</span><span class="nav-badge warn" id="navBadgeTransfer">1</span></button>
       <button class="nav-item" data-page="dispatch" title="批量分发"><svg class="ic"><use href="#ic-dispatch"/></svg><span class="lbl">批量分发</span></button>
       <button class="nav-item" data-page="deploy" title="软件部署"><svg class="ic"><use href="#ic-deploy"/></svg><span class="lbl">软件部署</span></button>
@@ -588,6 +589,8 @@ svg.ic-s{width:16px;height:16px}
                 <button class="emoji-btn" onclick="showToast('原型演示：选择文件（拖拽到输入区也可发送）')">📎 文件</button>
                 <button class="emoji-btn" onclick="showToast('原型演示：表情选择面板')">😀 表情</button>
                 <button class="emoji-btn" onclick="showToast('原型演示：框选屏幕区域并发送')">✂ 截图</button>
+                <button class="emoji-btn" onclick="showToast('原型演示：按住说话，松开后发送语音')">🎙 语音</button>
+                <button class="emoji-btn" onclick="showToast('原型演示：抖一抖')">👋 抖一抖</button>
                 <div class="dropdown" id="quickMenuWrap" style="margin-left:2px">
                   <button class="emoji-btn" onclick="toggleQuickMenu(event)">⚡ 短语 ▾</button>
                   <div class="dropdown-menu" id="quickMenu" style="left:0;right:auto;min-width:200px"></div>
@@ -595,6 +598,33 @@ svg.ic-s{width:16px;height:16px}
               </div>
               <textarea id="chatInput" rows="2" placeholder="输入消息，Enter 发送，Shift+Enter 换行"></textarea>
             </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 2b. 公共聊天室：当前在线的同事共用一个频道，投票与接龙也在这里 -->
+      <section class="page" id="page-room">
+        <div class="page-head">
+          <h2>公共聊天室</h2>
+          <span class="crumb" id="roomMembers">在线 0 人</span>
+          <div class="head-actions">
+            <button class="btn btn-secondary btn-sm" onclick="pollNewOpen()">📊 发起投票</button>
+            <button class="btn btn-secondary btn-sm" onclick="chainNewOpen()">🔗 发起接龙</button>
+            <button class="btn btn-secondary btn-sm" id="wallBtn" onclick="wallToggle()">🖥 大屏模式</button>
+            <button class="btn btn-secondary btn-sm" onclick="wallSendPhotos()">🖼 投照片到大屏</button>
+          </div>
+        </div>
+        <div class="room-layout">
+          <div class="room-main">
+            <div class="scroll-area" id="roomStream"><div class="empty-state"><span class="cat">💬</span>还没有人说话</div></div>
+            <div class="room-input">
+              <textarea id="roomInput" rows="2" placeholder="发到公共聊天室，当前在线的同事都能看到；输入 @昵称 可以提醒对方"></textarea>
+              <button class="btn btn-primary btn-sm" onclick="roomSend()">发送</button>
+            </div>
+          </div>
+          <div class="room-side">
+            <div class="room-side-head">投票与接龙</div>
+            <div class="scroll-area" id="roomPolls"></div>
           </div>
         </div>
       </section>
@@ -1476,6 +1506,16 @@ function detailCardHTML(m){
       <button class="btn btn-secondary" onclick="openSharer('${m.id}')">查看文件站</button>
       <button class="btn btn-secondary" onclick="openAssetModal('${m.id}')">资产详情</button>
     </div>
+    <div class="op-label">互动</div>
+    <div class="op-grid">
+      <button class="btn btn-secondary" onclick="findMachine('${m.id}')">🔔 找电脑</button>
+      <button class="btn btn-secondary" onclick="requestFiles('${m.id}')">📥 收取文件</button>
+      <button class="btn btn-secondary" onclick="sendClipboard('${m.id}')">📋 发剪贴板</button>
+      <button class="btn btn-secondary" id="mydevBtn" data-id="${m.id}" onclick="toggleMyDevice('${m.id}')">☆ 设为我的设备</button>
+      <button class="btn btn-secondary" onclick="askPower('${m.id}','lock')">🔒 请求锁屏</button>
+      <button class="btn btn-secondary" onclick="askPower('${m.id}','off')">⏻ 请求关机</button>
+      <button class="btn btn-secondary" onclick="speedTest('${m.id}')">🗺 测速</button>
+    </div>
     <div style="font-size:11px;color:var(--text-tertiary);margin-top:10px">${m.allowDeploy?"✓ 已允许远程部署":"✕ 未允许远程部署"} · ${m.share?"✓ 已开启文件站":"✕ 未开启文件站"} · 右键菜单（原型静态）含复制 IP / 改分组</div>
   </div>`;
 }
@@ -1533,7 +1573,7 @@ function renderChat(){
     const list=[...SESSIONS].sort((a,b)=>(b.pinned?1:0)-(a.pinned?1:0));
     left.innerHTML=`<div class="search-box" style="margin-bottom:8px;height:28px"><svg class="ic ic-s"><use href="#ic-search"/></svg><input placeholder="搜索会话" oninput="filterSessions(this.value)"></div>`
       +list.map(s=>{const m=M(s.peer);const last=s.messages[s.messages.length-1];
-        const prev=s.mass?"[群发] "+((last&&last.text)||""):(!last?"":(last.type==="file"?"[文件] "+((last.file&&last.file.name)||""):(last.type==="image"?"[图片]":(last.type==="sys"?(last.text||""):last.text||""))));
+        const prev=s.mass?"[群发] "+((last&&last.text)||""):(!last?"":(last.type==="file"?"[文件] "+((last.file&&last.file.name)||""):(last.type==="image"?"[图片]":(last.type==="voice"?"[语音]":(last.type==="sys"?(last.text||""):last.text||"")))));
         const name=s.mass?"群发记录":m.name;
         return `<div class="session-item ${state.activeSession===s.id?"active":""}" data-sid="${s.id}" onclick="selectSession('${s.id}')">
           <div class="avatar" style="background:${s.mass?"var(--brand-500)":avColor(name)}">${s.mass?"📢":esc(name.charAt(0))}</div>
