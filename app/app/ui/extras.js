@@ -52,7 +52,7 @@
 
   /* ---- 公共小工具 ---- */
   let me={id:"",name:"",device:"",ip:""};
-  invoke("get_self_info").then(p=>{if(p)me={id:p.id,name:p.user||"",device:p.device||"",ip:p.addr||""}}).catch(()=>{});
+  invoke("get_self_info").then(p=>{if(p)me={id:p.id,name:p.user||"",device:p.device||"",ip:p.addr||"",httpPort:p.http_port||43112}}).catch(()=>{});
 
   let beepCtx=null;
   function beep(freq){
@@ -473,6 +473,54 @@
     renderQr();
   })();
 
+  /* ---- 大屏模式：接电视或投影的电脑打开全屏窗口；聊天室消息变成弹幕，照片全屏展示（页面 wall.html） ---- */
+  async function wallSetLabel(){
+    const b=byId("wallBtn");
+    if(!b)return;
+    let open=false;
+    try{open=!!(await invoke("wall_is_open"))}catch(e){}
+    b.textContent=open?"🖥 关闭大屏模式":"🖥 大屏模式";
+    return open;
+  }
+  window.wallToggle=async function(){
+    if(await wallSetLabel())invoke("wall_close").catch(()=>{});
+    else invoke("wall_open").catch(e=>showToast("无法打开大屏模式："+e));
+    setTimeout(wallSetLabel,600);
+  };
+  (function(){setInterval(wallSetLabel,3000)})();
+  window.wallSendPhotos=async function(){
+    const ids=MACHINES.filter(m=>m.online&&m.id!==me.id).map(m=>m.id);
+    if(!ids.length){showToast("没有在线的同事");return}
+    const myBase="http://"+me.ip+":"+me.httpPort;
+    const pick=(target)=>{
+      T.dialog.open({multiple:true,title:"选择要投到大屏的照片",filters:[{name:"图片",extensions:["png","jpg","jpeg","gif","webp","bmp"]}]}).then(async paths=>{
+        if(!paths)return;
+        const list=Array.isArray(paths)?paths:[paths];
+        let sent=0;
+        for(const p of list){
+          const r=await invoke("offer_add",{path:p}).catch(()=>null);
+          if(!r)continue;
+          const res=await invoke("send_chat",{peerId:target,text:"CTL|WALLIMG|"+r.id+"|"+r.name+"|"+myBase}).catch(()=>null);
+          if(res&&res.ok)sent++;
+        }
+        showToast(sent?("已把 "+sent+" 张照片投到 "+((M(target)||{}).name||"大屏")):"照片没有投出去：对方可能已离线");
+      }).catch(()=>{});
+    };
+    if(ids.length===1){pick(ids[0]);return}
+    modal("投到哪台机器的大屏？",'<div style="font-size:12px;color:var(--text-secondary)">对方开着「大屏模式」时照片会立即全屏显示；没开的话，对方打开后也能看到最后投来的照片。</div><div id="wallTargets" style="display:flex;flex-direction:column;gap:6px"></div>',
+      [{text:"取消"}]);
+    const box=byId("wallTargets");
+    ids.forEach(id=>{
+      const m=M(id)||{};
+      const b=document.createElement("button");
+      b.className="btn btn-secondary btn-sm";
+      b.style.textAlign="left";
+      b.textContent=m.name||id;
+      b.onclick=()=>{b.closest(".modal-mask").remove();pick(id)};
+      box.appendChild(b);
+    });
+  };
+
   /* ---- 统一接收控制消息 ---- */
   listen("ctl-inbound",ev=>{
     const p=ev.payload||{};
@@ -484,6 +532,21 @@
       speedStart(p,a[1],a[2],+a[3]);return;
     }
     if(t==="SPEED-DONE"){speedFinish();return}
+    if(t.indexOf("WALLIMG|")===0){
+      /* 投到大屏的照片：记下来（大屏窗口打开时会读同一份记录）；大屏没开时提示一下 */
+      const a=t.split("|");
+      if(a.length>=4){
+        try{
+          const list=loadJSON("lanmate.wallPhotos",[]);
+          list.push({url:a[3]+"/file/"+encodeURIComponent(a[1]),name:a[2],by:p.from_name||""});
+          saveJSON("lanmate.wallPhotos",list.slice(-20));
+        }catch(e){}
+        wallSetLabel().then(open=>{
+          if(!open)showBanner((p.from_name||"同事")+" 投来一张照片",(a[2]||"")+" · 打开「大屏模式」即可全屏查看","brand",()=>invoke("wall_open").catch(()=>{}));
+        });
+      }
+      return;
+    }
     if(t.indexOf("ROOM|")===0){roomIncoming(p,t.slice(5));return}
     if(t.indexOf("FREQ|")===0){fileRequest(p,t.slice(5));return}
     if(t.indexOf("CLIP|")===0){clipIncoming(p,t.slice(5));return}
@@ -601,6 +664,10 @@
         const qr=byId("qrBox");
         trace("iv-qr:"+!!(qr&&qr.querySelector("svg")));
         showPage("machines");await sleep(200);
+        /* 大屏模式：打开后应出现独立的大屏窗口；探针稍后发来的聊天室消息和照片会显示在里面 */
+        invoke("wall_open").catch(()=>{});
+        await sleep(1200);
+        trace("iv-wall-open:"+(await invoke("wall_is_open").catch(()=>false)));
         trace("iv-card:"+sent);
         /* 公共聊天室 + 投票 */
         showPage("room");await sleep(300);
@@ -620,6 +687,11 @@
         trace("iv-chain:"+chained);
         localStorage.setItem("nvE2EPhase","history");
         await watched;
+        /* 留出时间让最后几条消息（弹幕、投来的照片）到达并显示，再关大屏 */
+        await sleep(15000);
+        invoke("wall_close").catch(()=>{});
+        await sleep(1000);
+        trace("iv-wall-closed:"+!(await invoke("wall_is_open").catch(()=>true)));
       }catch(e){trace("iv-EX:"+String((e&&e.message)||e).slice(0,80))}
     })();
   }

@@ -1,0 +1,6 @@
+{
+  "identifier": "wall",
+  "description": "大屏模式窗口：接收消息事件、关闭自己",
+  "windows": ["wall"],
+  "permissions": ["core:default", "core:window:allow-close", "core:window:allow-set-fullscreen"]
+}

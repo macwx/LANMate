@@ -30,6 +30,7 @@ use lanmate_core::{
 mod installer;
 mod power;
 mod screenshot;
+mod wall;
 use installer::InstallState;
 
 /// 安装到本机。Windows：复制 exe 并创建桌面/开始菜单快捷方式；macOS：把 .app 复制到「应用程序」。
@@ -1896,7 +1897,10 @@ fn main() {
             speed_probe_create,
             speed_probe_remove,
             speed_file_delete,
-            qr_svg
+            qr_svg,
+            wall::wall_open,
+            wall::wall_is_open,
+            wall::wall_close
         ])
         // 演示模式：--demo [--page=xxx] 启动参数 → 页面加载后注入（README 截图用）
         // E2E：--e2e-autodispatch=path1|path2 → 注入自动分发任务（无需对话框，供自动化测试）

@@ -33,6 +33,7 @@ tools/headless_report.txt
 tools/diag_r2d_text.txt
 # 互动功能无人值守联测的隔离运行目录（程序副本、探针日志、独立配置与浏览器数据）
 tools/nv_*
+tools/reg_*
 
 # 项目本地记忆（WorkBuddy）
 .workbuddy/

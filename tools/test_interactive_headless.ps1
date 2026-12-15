@@ -40,6 +40,22 @@ function WindowText($hwnd){
     ($win.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition) |
         ForEach-Object { $_.Current.Name }) -join "`n"
 }
+# 大屏模式是一个独立的全屏窗口：按进程号找出属于本应用、标题含「大屏模式」的那个窗口
+function Get-WallWin {
+    $proc = Get-Process $APP_PROC -ErrorAction SilentlyContinue | Select-Object -First 1
+    if(-not $proc){ return $null }
+    $cond = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ProcessIdProperty, [int]$proc.Id)
+    foreach($w in $rootEl.FindAll([System.Windows.Automation.TreeScope]::Children, $cond)){
+        if($w.Current.Name -like "*大屏模式*" -or $w.Current.Name -like "*Big-screen*"){ return $w }
+    }
+    return $null
+}
+function WallText {
+    $w = Get-WallWin
+    if(-not $w){ return "" }
+    ($w.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition) |
+        ForEach-Object { $_.Current.Name }) -join "`n"
+}
 function Stop-Both {
     Get-Process $APP_PROC,$PROBE_PROC -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
     Start-Sleep -Seconds 2
@@ -57,7 +73,7 @@ function Start-Probe($extras){
     $env:PROBE_HTTP_PORT = "44113"; $env:PROBE_TCP_PORT = "44115"
     if($extras){
         $env:PROBE_NUDGE = "1"; $env:PROBE_VOICE = $WAV; $env:PROBE_VOICE_MS = "3000"; $env:PROBE_EXTRA_DELAY = "40"
-        $env:PROBE_CTL = "RING;;ROOM|大家好，这是聊天室联测;;FREQ|本周周报;;CLIP|剪贴板接力测试文本;;POWER|lock"
+        $env:PROBE_CTL = "RING;;ROOM|大家好，这是聊天室联测;;FREQ|本周周报;;CLIP|剪贴板接力测试文本;;POWER|lock;;WALLIMG|probe-wall.png|{base}"
     }
     Start-Process -FilePath $PROBE -WindowStyle Hidden
     foreach($k in "PROBE_KEEP_SECS","PROBE_WAIT_USER","LANMATE_NODE_ID","PROBE_ROOT","PROBE_HTTP_PORT","PROBE_TCP_PORT","PROBE_NUDGE","PROBE_VOICE","PROBE_VOICE_MS","PROBE_EXTRA_DELAY","PROBE_CTL"){ [Environment]::SetEnvironmentVariable($k,$null) }
@@ -126,6 +142,14 @@ Check "H24 speed test request reaches probe (CTL|SPEED)" (PollLog "\[in\] 收到
 Check "H25 app downloads the test data and reports a measured speed" (PollWin $h "E2E:iv-speed:[0-9]+\.[0-9]" 90)
 Check "H26 temporary speed data is cleaned up on both sides" ((PollLog "\[speed\] 测速结束" 30) -and (-not (Get-ChildItem $RECVDIR -Filter "测速数据*" -ErrorAction SilentlyContinue)))
 Check "H27 file station shows a QR code for the browser address" (PollWin $h "E2E:iv-qr:true" 20)
+
+# ---- 大屏模式：独立的全屏窗口，聊天室消息变成弹幕，照片全屏展示 ----
+$wallOpened = PollWin $h "E2E:iv-wall-open:true" 20
+Start-Sleep -Seconds 2
+$wallName = ""
+$wv = Get-WallWin
+if($wv){ $wallName = $wv.Current.Name }
+Check "H28 big-screen window opens as a separate full-screen window" ($wallOpened -and ($wallName -ne ""))
 Check "H12 room message reaches probe (CTL|ROOM|)" (PollLog "CTL\|ROOM\|房间消息联测" 15)
 Check "H13 poll is broadcast to probe" (PollLog "CTL\|POLL\|.*午饭吃什么" 15)
 Check "H14 probe vote returns to the organizer" (PollLog "\[ctl\] 已投票" 30)
@@ -138,7 +162,17 @@ Check "H17 room message from probe is shown" (PollWin $h "E2E:iv-room-in" 40)
 Check "H18 file request from probe asks what to send" (PollWin $h "E2E:iv-freq:true" 40)
 Check "H19 clipboard text from probe asks before overwriting" (PollWin $h "E2E:iv-clip" 40)
 Check "H20 lock request from probe asks for confirmation and can be declined" (PollWin $h "E2E:iv-power:true" 40)
-Check "H21 all inbound interactions handled" (PollWin $h "E2E:iv-done" 40)
+Check "H21 all inbound interactions handled" (PollWin $h "E2E:iv-done" 60)
+# 大屏窗口是独立窗口：直接读它的文字（弹幕留在「最新消息」里，照片下面有说明）
+$okDm=$false
+for($i=0;$i -lt 120;$i++){ if((WallText) -match "大家好，这是聊天室联测"){$okDm=$true;break}; Start-Sleep -Milliseconds 500 }
+Check "H29 room message floats across the big screen as danmaku" $okDm
+$okImg=$false
+for($i=0;$i -lt 120;$i++){ if((WallText) -match "probe-wall\.png"){$okImg=$true;break}; Start-Sleep -Milliseconds 500 }
+Check "H30 photo sent to the big screen is loaded and shown" ($okImg -and (PollLog "WALLIMG\|probe-wall" 10))
+Check "H31 big-screen window closes on request" (PollWin $h "E2E:iv-wall-closed:true" 40)
+Start-Sleep -Seconds 2
+Check "H32 big-screen window is gone after closing" ((Get-WallWin) -eq $null)
 
 # ---- 重启后：聊天记录里的抖动与语音应恢复 ----
 # （探针每次启动都会清空自己的日志，重启前先把进度和日志留存下来）
