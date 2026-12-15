@@ -642,7 +642,7 @@
       ctlBroadcast("DRAW|G|"+text);
       boardGuesses.push({by:me.name||"我",text});
       boardRenderGuesses(boardGuesses);
-      boardCheckWord(myGuessName(text));
+      boardCheckWord(text,myGuessName());
     };
     if(guess)guess.addEventListener("keydown",ev=>{if(ev.key==="Enter"){ev.preventDefault();send()}});
     const btn=byId("drawGuessSend");
@@ -650,13 +650,14 @@
   }
   const boardGuesses=[];
   function myGuessName(){return me.name||"我"}
-  function boardCheckWord(text){
+  function boardCheckWord(text,by){
     const w=boardWord.trim();
     if(!w)return;
     if(text.trim().toLowerCase()===w.toLowerCase()){
       boardLastRight=w;
-      ctlBroadcast("DRAW|R|"+w);
-      boardCelebrate(myGuessName(),w);
+      const who=by||myGuessName();
+      ctlBroadcast("DRAW|R|"+who+"|"+w);
+      boardCelebrate(who,w);
     }
   }
   function boardCelebrate(by,word){
@@ -682,12 +683,13 @@
       const text=a.slice(2).join("|");
       boardGuesses.push({by:p.from_name||"同事",text});
       boardRenderGuesses(boardGuesses);
-      boardCheckWord(text);
+      boardCheckWord(text,p.from_name);
     }
     else if(kind==="R"){
-      const word=a.slice(2).join("|");
+      const who=a[2]||p.from_name||"有人";
+      const word=a.slice(3).join("|");
       boardLastRight=word;
-      boardCelebrate(p.from_name||"有人",word);
+      boardCelebrate(who,word);
     }
   }
   /* 无人值守联测用：画一笔、设置题目、读取笔画数与最近一次猜中的题目 */
