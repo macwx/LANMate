@@ -123,6 +123,24 @@
 
   /* E2E 自动执行器：--e2e-steps + --e2e-autodispatch=<file> 注入（自动化集成测试用）。
      按时间线调用与用户点击完全相同的产品函数：自动分发→聊天→文件站→下载→传输页→分发进度→设置 */
+  /* E2E 轨迹落盘：启动参数 --e2e-trace-file=<路径> 指定文件时，每条轨迹连同当前页面文字一起写进去。
+     Windows 上测试脚本靠系统自动化读窗口文字；其它平台没有这个接口，就读这个文件 */
+  window.__e2eFlush=function(hist){
+    const f=window.__E2E_TRACE_FILE__;if(!f||!window.__TAURI__)return;
+    try{
+      window.__TAURI__.core.invoke("export_chat_text",{dest:f,content:hist.join("\n")+"\n<<<PAGE>>>\n"+(document.body.innerText||"").slice(0,12000)});
+    }catch(e){}
+  };
+  /* 页面文字会随着步骤推进变化（例如分发状态稍后才变成「已送达」）：每半秒把最新页面文字再写一次。
+     互动功能的执行器（extras.js）把完整轨迹留在 window.__ivAll，页面上的 div 只留最近几条 */
+  if(window.__E2E_TRACE_FILE__){setInterval(()=>{try{
+    /* 窗口被完全遮住时系统会挂起页面脚本（macOS）：把可见性变化记进轨迹，便于判断测试为什么停住 */
+    const vis=document.visibilityState;
+    if(window.__e2eVis!==vis){window.__e2eVis=vis;__e2eTrace("visibility:"+vis)}
+    const el=document.getElementById("e2eTrace");
+    const hist=window.__ivAll||(el?(el.textContent||"").split("\n"):[]);
+    window.__e2eFlush(hist);
+  }catch(e){}},500)}
   if(window.__E2E_STEPS__){
     /* E2E 执行器里程碑 trace：写入页面固定 div（UIA 可读，不会像 banner 一样自动消失） */
     window.__e2eTrace=function(s){
@@ -133,6 +151,7 @@
         const hist=(el.textContent||"").split("\n").filter(Boolean).slice(-39);
         hist.push("E2E:"+s);
         el.textContent=hist.join("\n");
+try{window.__e2eFlush(hist)}catch(e){}
       }catch(e){}
     };
     setTimeout(async()=>{
@@ -238,7 +257,37 @@
         openModal("settingsModal");
         __e2eTrace("at-settings");
         await new Promise(r=>setTimeout(r,4000));
+        /* ---- v0.18：节点身份认证（设置页里应有「只信任已验证的设备」开关） ---- */
+        try{
+          const sw18=document.querySelector('[data-bool="auth_strict"]');
+          __e2eTrace(sw18?"v18-strict-switch-present":"v18-strict-switch-missing");
+          /* 开关按 data-bool 绑定后应反映配置值（默认关闭） */
+          await new Promise(r=>setTimeout(r,600));
+          __e2eTrace(sw18&&!sw18.classList.contains("on")?"v18-strict-switch-off-by-default":"v18-strict-switch-default-FAIL");
+        }catch(e){__e2eTrace("v18-switch-ERR:"+String(e&&e.message||e).slice(0,60))}
         closeModal("settingsModal");
+        /* ---- v0.18：对端身份带公钥（签名已验证）；信任设备按公钥记录；严格模式不丢已验证的对端 ---- */
+        try{
+          const peers18=await invoke("get_peers");
+          const p18=(peers18||[]).find(p=>p.user==="测试-悟空");
+          __e2eTrace(p18&&p18.auth?"v18-peer-verified":"v18-peer-unverified:"+JSON.stringify(p18||null).slice(0,60));
+          const pol18=await invoke("trusted_peer_set",{peerId:p18.id,trusted:true});
+          __e2eTrace(pol18&&pol18.trusted_keys&&pol18.trusted_keys.length===1&&pol18.trusted_keys[0]===p18.auth?"v18-trust-key-ok":"v18-trust-key-FAIL:"+JSON.stringify(pol18).slice(0,80));
+          if(typeof renderTrustedPeers==="function")renderTrustedPeers();
+          await new Promise(r=>setTimeout(r,800));
+          await invoke("bool_setting_set",{key:"auth_strict",value:true});
+          const on18=await invoke("bool_setting_get",{key:"auth_strict"});
+          __e2eTrace(on18===true?"v18-strict-on-ok":"v18-strict-on-FAIL:"+on18);
+          await new Promise(r=>setTimeout(r,2500));
+          const peers19=await invoke("get_peers");
+          __e2eTrace((peers19||[]).some(p=>p.id===p18.id)?"v18-strict-keeps-verified":"v18-strict-dropped-verified");
+          await invoke("bool_setting_set",{key:"auth_strict",value:false});
+          const back18=await invoke("bool_setting_get",{key:"auth_strict"});
+          __e2eTrace(back18===false?"v18-strict-off-ok":"v18-strict-off-FAIL:"+back18);
+          const pol19=await invoke("trusted_peer_set",{peerId:p18.id,trusted:false});
+          __e2eTrace(pol19&&pol19.trusted_keys.length===0&&pol19.trusted.length===0?"v18-untrust-ok":"v18-untrust-FAIL:"+JSON.stringify(pol19).slice(0,80));
+        }catch(e){__e2eTrace("v18-ERR:"+String(e&&e.message||e).slice(0,80))}
+        await new Promise(r=>setTimeout(r,1500));
         /* ---- v0.11：软件部署页（真实渲染 + 在线设备进入目标列表） ---- */
         try{
           showPage("deploy");deployRenderTargets();
@@ -299,15 +348,19 @@
           const pr=await invoke("net_ping",{host:"127.0.0.1"});
           __e2eTrace(pr&&String(pr).toLowerCase().indexOf("ttl")>=0?"v5-ping-ok":"v5-ping-FAIL:"+String(pr).slice(0,40));
           await new Promise(r=>setTimeout(r,2000));
-          const pc=await invoke("net_port_check",{host:"127.0.0.1",port:43112});
+          /* 端口按本机实际生效的值（隔离联测时不是 43112） */
+          const httpPort4e2e=(selfInfo&&selfInfo.http_port)||43112;
+          const pc=await invoke("net_port_check",{host:"127.0.0.1",port:httpPort4e2e});
           __e2eTrace(pc?"v5-port-ok":"v5-port-FAIL");
           await new Promise(r=>setTimeout(r,2000));
+          /* 常用目录加一个各平台都存在的目录：Windows 用 C:\Windows，其它系统用根目录 */
+          const probeDir4e2e=(selfInfo&&selfInfo.os==="windows")?"C:\\Windows":"/etc";
           const dirs0=await invoke("quick_dirs_get");
-          if(!(dirs0||[]).includes("C:\\Windows"))
-            await invoke("quick_dirs_set",{list:(dirs0||[]).concat(["C:\\Windows"])});
+          if(!(dirs0||[]).includes(probeDir4e2e))
+            await invoke("quick_dirs_set",{list:(dirs0||[]).concat([probeDir4e2e])});
           const dirs1=await invoke("quick_dirs_get");
           quickDirsRender();
-          __e2eTrace(dirs1&&dirs1.includes("C:\\Windows")?"v5-dirs-ok":"v5-dirs-FAIL:"+JSON.stringify(dirs1).slice(0,50));
+          __e2eTrace(dirs1&&dirs1.includes(probeDir4e2e)?"v5-dirs-ok":"v5-dirs-FAIL:"+JSON.stringify(dirs1).slice(0,50));
         }catch(e){__e2eTrace("v5-tools-ERR:"+String(e&&e.message||e).slice(0,60))}
         await new Promise(r=>setTimeout(r,2000));
         try{
@@ -353,9 +406,17 @@
           const st0=await invoke("get_install_state");
           __e2eTrace("at-v7-state:i="+st0.installed+",auto="+st0.autostart);
           await new Promise(r=>setTimeout(r,1500));
-          await invoke("install_app");
+          /* macOS 只有以 .app 形式运行才能「安装到本机」；直接跑可执行文件（联测）时跳过安装，
+             自启开关照常验证 */
+          const ui4e2e=await invoke("self_update_info");
+          const canInstall4e2e=ui4e2e.os!=="macos"||String(ui4e2e.exe_path||"").indexOf(".app/")>=0;
+          if(canInstall4e2e){
+            await invoke("install_app");
           const st1=await invoke("get_install_state");
-          __e2eTrace(st1.installed&&st1.desktop_shortcut&&st1.startmenu_shortcut?"v7-install-ok":"v7-install-FAIL:"+JSON.stringify(st1));
+            __e2eTrace(st1.installed?(st1.desktop_shortcut&&st1.startmenu_shortcut?"v7-install-ok":"v7-install-ok:noshortcut"):"v7-install-FAIL:"+JSON.stringify(st1));
+          }else{
+            __e2eTrace("v7-install-skip:not-bundled");
+          }
           await new Promise(r=>setTimeout(r,1500));
           await invoke("set_autostart",{enable:true});
           const st2=await invoke("get_install_state");
@@ -464,7 +525,10 @@
   /* ---- 1. 在线对端（2s 轮询） ---- */
   /* 接收策略：confirm=true 时对方分发的文件需手动确认（信任的设备 trusted 除外）。
      声明在前、稍后再从后端读取，避免启动初期收到消息时变量还未初始化 */
-  let recvPolicy={confirm:false,trusted:[]};
+  let recvPolicy={confirm:false,trusted:[],trusted_keys:[]};
+  /* 信任设备按节点公钥判定（c.auth 是接收方校验通过的发送方公钥；旧版本对端没有）。
+     节点 ID 可以伪造，公钥对应的私钥造不出来，所以不再按 c.from 判断 */
+  window.isTrustedPeer=function(c){return !!(c&&c.auth&&(recvPolicy.trusted_keys||[]).indexOf(c.auth)>=0)};
   /* 发现包里的 os 是 "windows" / "macos" / "linux"，转成展示名 */
   function osLabel(os){
     const o=String(os||"").toLowerCase();
@@ -648,7 +712,7 @@
         showToast("已拒收 "+(c.from_name||"对方")+" 发来的「"+pull[2]+"」");
         return;
       }
-      const needConfirm=!!recvPolicy.confirm&&!(recvPolicy.trusted||[]).includes(c.from);
+      const needConfirm=!!recvPolicy.confirm&&!isTrustedPeer(c);
       s.messages.push({from:"peer",type:"file",time:nowTime(),
         file:{name:pull[2],size:fmtSize(+pull[3]),fid:pull[1],dir:"in",state:"shared",peerId:c.from,auto:true,pending:needConfirm}});
       if(needConfirm){
@@ -1932,7 +1996,7 @@
   };
   /* 需确认的分发文件：点「信任并接收」→ 对方进入信任列表并立即开始下载 */
   window.trustAndDownload=async function(peerId,fid,name){
-    try{recvPolicy=await invoke("trusted_peer_set",{peerId,trusted:true});renderTrustedPeers()}catch(e){}
+    try{recvPolicy=await invoke("trusted_peer_set",{peerId,trusted:true});renderTrustedPeers()}catch(e){showToast("无法设为信任设备："+String(e&&e.message||e));return}
     downloadShared(peerId,fid,name);
   };
   {
@@ -2278,12 +2342,13 @@
     const fid=parts[1],name=parts[2],size=+parts[3]||0,args=parts[4]||"";
     if(!fid||!name)return;
     const who=c.from_name||"对方";
-    if(!recvPolicy.allow_deploy){
+    /* 未开启远程部署，或发送方身份没有经过验证（旧版本 / 被冒充）：都当作普通文件通知，绝不自动运行 */
+    if(!recvPolicy.allow_deploy||!c.verified){
       // 未允许远程部署：当作普通文件通知，由用户决定是否下载
       const s=ensureSession(c.from);
       s.messages.push({from:"peer",type:"file",time:nowTime(),file:{name,size:fmtSize(size),fid,dir:"in",state:"shared",peerId:c.from}});
       s.unread=(s.unread||0)+1;updateStatusbar();
-      showBanner(who+" 发来安装包","「"+name+"」— 本机未开启远程部署，点击前往聊天后可手动下载","warn",()=>openChatWith(c.from));
+      showBanner(who+" 发来安装包","「"+name+"」— "+(c.verified?"本机未开启远程部署":"对方身份未经验证（版本过旧或身份可疑），不会自动部署")+"，点击前往聊天后可手动下载","warn",()=>openChatWith(c.from));
       if(state.page==="chat")renderChat();
       return;
     }

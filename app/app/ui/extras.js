@@ -172,7 +172,8 @@
   function clipIncoming(p,text){
     if(text.length>CLIP_MAX)return;
     const name=p.from_name||"对方";
-    if(isMyDevice(p.from)){
+    /* 只有「我的设备」且身份经过验证的发来才直接写剪贴板；其余一律让本人点一下再写入 */
+    if(isMyDevice(p.from)&&p.verified){
       clipWrite(text).then(ok=>{if(ok)showToast("已收到 "+name+" 发来的剪贴板，可以直接粘贴")});
       return;
     }
@@ -766,6 +767,8 @@
   if(window.__E2E_INTERACTIVE__){
     const sleep=ms=>new Promise(r=>setTimeout(r,ms));
     const trace=s=>{
+      window.__ivAll=(window.__ivAll||[]).concat(["E2E:"+s]);
+      try{window.__e2eFlush(window.__ivAll)}catch(e){}
       try{
         let el=byId("e2eTrace");
         if(!el){el=document.createElement("div");el.id="e2eTrace";el.style.cssText="position:fixed;left:0;bottom:0;z-index:9999;font-size:10px;white-space:pre-wrap";document.body.appendChild(el)}

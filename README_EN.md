@@ -52,6 +52,7 @@ Typical scenarios:
 | 🖼️ Image Messages | Paste screenshots with Ctrl+V (attached to the input box first, sent with your message); the recipient sees the image inline with click-to-zoom |
 | 📢 Batch Dispatch | Pick files, check multiple machines, push to all — recipients auto-accept; offline machines are queued and can be retried. Recipients can switch to "ask first" in Settings; trusted devices still auto-accept |
 | ⏯️ Transfer Manager | Live speed/ETA display; pause, resume (from breakpoint), and cancel supported |
+| 🛡 Node identity authentication | Since v0.18 every device holds a key and signs messages, notices and discovery packets: packets impersonating someone else are dropped, replayed packets count once, and trusted devices are recorded by public key (a node ID can be forged, a private key cannot). Older versions keep working (shown as unverified; they cannot become trusted devices or deploy software). A "verified devices only" switch is in Settings. Details in [docs/SECURITY.md](docs/SECURITY.md) |
 | 📥 Inbox | Every file you receive (batch dispatch, manual downloads, browser uploads) is listed under Transfers → Inbox and kept after restart; open its location, remove a record or clear them all without deleting the files |
 | 🌐 Browser Transfer | Phones, tablets and other computers need no app: open this computer's address in a browser to download shared files or upload files into its receive folder |
 | 🔐 Encrypted Transfer | Optional: devices verify each other by certificate fingerprint and exchange files and messages over an encrypted channel; older versions and browsers still connect in plain mode |
@@ -128,6 +129,7 @@ lanMate/
 │   │   ├── lanmate-core/       # Protocol core (pure Rust library, independently testable)
 │   │   │   ├── discovery.rs    # UDP broadcast discovery + HTTP fallback + heartbeat
 │   │   │   ├── transport.rs    # TCP 43111 messaging (LMN1 frame protocol)
+│   │   │   ├── identity.rs     # Node identity (Ed25519 keys, packet signing & verification, replay protection)
 │   │   │   ├── files.rs        # HTTP 43112 file station (Range resume)
 │   │   │   ├── assets.rs       # sysinfo-based asset collection
 │   │   │   ├── nettools.rs     # Subnet scan / ping / traceroute / port check / WoL / ARP / OUI vendor lookup
@@ -135,7 +137,8 @@ lanMate/
 │   │   │   └── ...
 │   │   └── lanmate-service/    # Background service (reserved)
 │   └── app/                    # Tauri 2 desktop shell
-│       ├── src/main.rs         # Window / command bridge (wall.rs big screen, power.rs lock/shutdown, screenshot.rs capture)
+│       ├── src/                # Command bridge, split by feature: settings / messaging / transfers / shares /
+│       │                        # nettools / update / deploy (wall.rs big screen, power.rs lock/shutdown, screenshot.rs capture)
 │       ├── ui/                 # Static frontend (vanilla HTML/JS, no framework; extras.js interactive features, wall.html big screen)
 │       └── capabilities/       # Tauri 2 ACL permission list
 ├── design/                     # Visual spec / UX spec
@@ -182,7 +185,7 @@ The installers per platform:
 
 Machines on different systems can message each other and exchange files directly. Two system prompts must be allowed on first run, otherwise peers cannot be discovered:
 
-- **Windows**: click **Allow access** in the firewall prompt
+- **Windows**: click **Allow access** in the firewall prompt. If the installer reports that **WebView2** is missing (common on freshly installed Windows 10, Windows Server and machines without internet access): the UI relies on Microsoft's Edge WebView2 runtime, which the installer downloads during setup by default, so setup fails offline. Download Microsoft's **WebView2 Runtime "Evergreen Standalone Installer"** (the offline package, x64 or x86) on a machine with internet, copy it over, run it once, then install LANMate. The portable `lanmate-app.exe` needs it as well
 - **macOS**: the app is not notarized by Apple (it only carries an ad-hoc code signature, which macOS 15+ needs to identify the app for local-network access; unsigned builds can receive but cannot send); right-click it and choose **Open** the first time (or click **Open Anyway** in System Settings → Privacy & Security); choose **Allow** when asked for local-network access (if no prompt appears, enable LANMate in System Settings → Privacy & Security → Local Network, delete stale entries for it if present, then reopen the app)
 - **Linux**: GNOME hides tray icons by default; enable the AppIndicator extension if you want one
 
@@ -205,7 +208,7 @@ cargo run
 # Release build (target/release/lanmate-app, or lanmate-app.exe on Windows; single-file, directly runnable)
 cargo build --release
 
-# Run core library tests (49 tests, incl. discovery/messaging/file transfer/fallback registration/browser upload/encrypted transfer e2e, chat history & inbox records, and network tools)
+# Run core library tests (66 tests, incl. discovery/messaging/file transfer/fallback registration/browser upload/encrypted transfer e2e, chat history & inbox records, and network tools)
 cargo test -p lanmate-core
 
 # Build installers (.dmg / .deb / .AppImage / NSIS) with the same configuration GitHub Actions uses
@@ -264,10 +267,11 @@ On Linux and macOS, make the downloaded CLI executable first: `chmod +x lanmate-
 
 ## Test Suite
 
-- **Core unit tests** (49): discovery/messaging/file-station/fallback-registration/browser-upload/encrypted-transfer e2e, chat history & inbox records, protocol codecs, subnet scanning, ping decoding, MAC parsing, magic packet, ARP parsing & OUI lookup, etc.
-- **App unit tests** (17): shortcut (.lnk) creation, registry write/read/delete, install state, .app bundle path, macOS / Linux autostart files, folder copy, share table persistence, self-update file replacement
-- **UI static checks** (97): dead references, empty-collection guards, feature wiring, version consistency
+- **Core unit tests** (66): discovery/messaging/file-station/fallback-registration/browser-upload/encrypted-transfer e2e, node identity authentication (key stability, tampered/replayed/downgraded packets rejected, concurrent first run), chat history & inbox records, protocol codecs, subnet scanning, ping decoding, MAC parsing, magic packet, ARP parsing & OUI lookup, etc.
+- **App unit tests** (18 on Windows, 15 elsewhere): shortcut (.lnk) creation, registry write/read/delete, install state, .app bundle path, macOS / Linux autostart files, folder copy, share table persistence, self-update file replacement, deploy package name matching
+- **UI static checks** (98): dead references, empty-collection guards, feature wiring, version consistency
 - **Headless E2E** (28): works on locked screens; an injected executor drives the exact same product functions a user would click, with milestone-trace assertions covering dual-machine discovery, messaging, drag-drop send, file station download, inbox records, batch dispatch, notices, mass image send, export, subnet scan, notes, WoL, ARP, ping_once, the software deployment page, install/autostart and the NEEDUPD update flow end-to-end
+- **Headless regression on macOS / Linux** (`tools/e2e_run.py`): the same in-page executor and probe, with assertions mirroring the two Windows scripts; the app is started with `--e2e-trace-file=<path>` so the page writes its trace and visible text to a file for the script to read (other platforms have no UI Automation). Run `cargo build -p lanmate-app && cargo build -p lanmate-core --example probe_node`, then `python3 tools/e2e_run.py all`
 - **Interactive features E2E, unattended** (37 checks, `tools/test_interactive_headless.ps1`): nudge, voice messages, chat room, polls and sign-up chains, find my computer, file requests, clipboard, lock requests, speed test, phone QR code, big-screen danmaku and photo wall, drawing board, adapter selection, chat-history restore; run `tools/build_interactive_test_bin.ps1` first to build the test binaries, then it runs on its own ports, config directory and process names alongside other test runs
 
 ## Roadmap
@@ -289,6 +293,7 @@ On Linux and macOS, make the downloaded CLI executable first: `chmod +x lanmate-
 - [x] v0.15 Shared drawing board (draw & guess)
 - [x] v0.16 Screenshot window fix, recording and interaction polish
 - [x] v0.17 Adapter selection (pick the advertised address with multiple adapters / VPN), live local address in the status bar
+- [x] v0.18 Node identity authentication (an Ed25519 key per device; messages, notices and discovery packets are signed; trusted devices are recorded by public key; optional "verified devices only" mode), main.rs split into feature modules, clippy and desktop unit tests added to CI
 - [x] v0.17.1 Ad-hoc code signing for macOS builds (fixes local-network permission not applying on macOS 15+, where the app could receive but not send), plus a CI signing gate
 - [x] NSIS installer, plus macOS .dmg and Linux .deb / .AppImage (built automatically on five targets by GitHub Actions)
 
@@ -304,8 +309,22 @@ On Linux and macOS, make the downloaded CLI executable first: `chmod +x lanmate-
 ## Acknowledgements
 
 - [Tauri](https://tauri.app/) — lightweight cross-platform desktop framework
+- [ed25519-dalek](https://crates.io/crates/ed25519-dalek) — signature scheme behind node identity authentication
 - Rust ecosystem crates: [if-addrs](https://crates.io/crates/if-addrs), [sha2](https://crates.io/crates/sha2), [sysinfo](https://crates.io/crates/sysinfo), [rusqlite](https://crates.io/crates/rusqlite), [qrcode](https://crates.io/crates/qrcode), and others
 - FeiQ — the classic memory of LAN communication tools
+
+## Third-party assets
+
+The sticker images under `app/app/ui/emoji/` (`qq`, `huai`, `tieba`, `weibo`, `xiaoren` and other folders) come from
+sticker packs circulated online. They remain the property of their respective authors and are **not** covered by this
+project's MIT license; they are used only inside the built-in sticker panel. If you are the author of one of them and want
+it removed, contact the author and it will be dropped in the next release.
+
+## Security
+
+LANMate is built for networks where the people on the LAN are basically trusted. What it does and does not protect
+against, and the risks of remote deployment and self-update, are described in [docs/SECURITY.md](docs/SECURITY.md)
+(Chinese).
 
 ## License
 

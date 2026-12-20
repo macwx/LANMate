@@ -6,6 +6,9 @@
 //! - GET /info        → 本机身份 JSON（供兜底发现识别对方是不是蓝莓特）
 //! - POST /announce   → 登记对端（请求体为对端身份 JSON），响应为本机身份。
 //!                      广播不通时，双方靠这一个请求互相进入在线表。
+//!
+//! 身份 JSON 里带节点公钥、时间戳和签名（见 `identity` 模块）：签名无效的登记不进在线表；
+//! 不带签名的旧版本对端照常登记（身份记为「未验证」），本机开了「只信任已验证的设备」时不登记。
 
 use std::collections::BTreeMap;
 use std::io::{Read, Write};
@@ -20,6 +23,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 use crate::error::{LanError, Result};
+use crate::identity::{self, Verified};
 use crate::tls::{self, BoxIo, TlsState};
 use crate::peer::PeerInfo;
 use crate::peer::PeerTable;
@@ -317,8 +321,9 @@ fn json_bytes_response<S: Write>(stream: &mut S, code: u16, reason: &str, body: 
     Ok(())
 }
 
-fn json_response<S: Write>(stream: &mut S, value: &PeerInfo) -> Result<()> {
-    json_bytes_response(stream, 200, "OK", &serde_json::to_vec(value)?)
+/// 身份报文响应（/info、/announce）：带节点公钥和签名，对端据此验证这台机器的身份。
+fn identity_response<S: Write>(stream: &mut S, peer: &PeerInfo) -> Result<()> {
+    json_bytes_response(stream, 200, "OK", &serde_json::to_vec(&identity::encode_peer_envelope(peer))?)
 }
 
 fn http_error<S: Write>(stream: &mut S, code: u16, msg: &str, extra: Option<String>) -> std::io::Result<()> {
@@ -343,8 +348,10 @@ fn http_error<S: Write>(stream: &mut S, code: u16, msg: &str, extra: Option<Stri
     stream.write_all(msg.as_bytes())
 }
 
-/// 浏览器上传的文件名：只取最后一段，去掉路径分隔符和控制字符，限制长度。
-fn sanitize_upload_name(raw: &str) -> String {
+/// 来自外部的文件名（浏览器上传、对端文件站报上来的名字）：只取最后一段，
+/// 去掉路径分隔符和控制字符，限制长度。文件名由对方给定，不清洗的话 `..\..\x.exe`
+/// 或绝对路径会让文件落到接收目录之外。
+pub fn sanitize_file_name(raw: &str) -> String {
     let base = raw.rsplit(['/', '\\']).next().unwrap_or("");
     let mut name: String = base
         .chars()
@@ -397,7 +404,7 @@ fn unique_path(dir: &Path, name: &str) -> PathBuf {
 /// 接收浏览器上传：请求体按 Content-Length 流式写入 `dir`，先写 .part，写完再改名。
 fn save_upload<S: Read>(stream: &mut S, head: RequestHead, raw_name: &str, dir: &Path) -> Result<(PathBuf, u64)> {
     std::fs::create_dir_all(dir)?;
-    let dest = unique_path(dir, &sanitize_upload_name(raw_name));
+    let dest = unique_path(dir, &sanitize_file_name(raw_name));
     let file_name = dest
         .file_name()
         .map(|n| n.to_string_lossy().into_owned())
@@ -448,21 +455,26 @@ fn handle_conn<S: Read + Write>(
             json_bytes_response(stream, 200, "OK", &serde_json::to_vec(&list)?)?;
         }
         ("GET", "/info") if identity.is_some() => {
-            json_response(stream, &identity.unwrap().info(port))?;
+            identity_response(stream, &identity.unwrap().info(port))?;
         }
         ("POST", "/announce") if identity.is_some() => {
             let id = identity.unwrap();
             let body = head.into_body(stream, MAX_REQUEST_BODY)?;
-            let Ok(mut peer) = serde_json::from_slice::<PeerInfo>(&body) else {
+            let Ok(v) = serde_json::from_slice::<serde_json::Value>(&body) else {
                 return http_error(stream, 400, "登记报文无法解析", None).map_err(LanError::from);
             };
-            // 自己（多网卡回环扫描到自己）不进在线表；地址以连接来源为准，防多网卡错配。
+            // 自己（多网卡回环扫描到自己）不进在线表。
             // 对端声明文件站端口为 0 表示只想查询、不想被登记（如命令行的设备列表）
-            if peer.id != id.self_peer.lock().unwrap().id && peer.http_port != 0 {
-                peer.addr = src;
-                id.peers.upsert(peer);
+            let myself = id.self_peer.lock().unwrap().id.clone();
+            let query_only = v.get("http_port").and_then(|h| h.as_u64()) == Some(0);
+            if !query_only && v.get("id").and_then(|i| i.as_str()) != Some(myself.as_str()) {
+                // 校验签名后才进在线表；地址以连接来源为准，防多网卡错配（地址不参与签名）
+                if let Some(mut peer) = crate::discovery::admit_peer(&v, &id.peers) {
+                    peer.addr = src;
+                    id.peers.upsert(peer);
+                }
             }
-            json_response(stream, &id.info(port))?;
+            identity_response(stream, &id.info(port))?;
         }
         ("GET", "/") | ("GET", "/index.html") => {
             let head = format!(
@@ -632,6 +644,19 @@ fn serve_file<S: Read + Write>(stream: &mut S, offer: &FileOffer, range: Option<
     Ok(content_len - remaining)
 }
 
+/// 下载收尾：把 `.part` 改成正式文件名。接收目录里已有同名文件时不覆盖，
+/// 另起「名字 (1).ext」（两位同事发来同名的「周报.docx」时，后到的不能顶掉先到的）。
+fn finish_download(part: &Path, dest_dir: &Path, name: &str) -> Result<PathBuf> {
+    let dest = unique_path(dest_dir, name);
+    // 空文件从头到尾没有写过 .part：直接建一个空文件（之前这里会因为 .part 不存在而下载失败）
+    if !part.exists() {
+        std::fs::File::create(&dest)?;
+        return Ok(dest);
+    }
+    std::fs::rename(part, &dest)?;
+    Ok(dest)
+}
+
 // ---------- 客户端 ----------
 
 /// 连接对端文件站。`tls` 为对端公布的证书指纹：有值时走加密通道并校验指纹，否则明文。
@@ -730,7 +755,7 @@ pub fn announce(addr: SocketAddr, timeout: Duration, self_peer: &PeerInfo) -> Re
         .map_err(|e| LanError::PeerUnreachable(format!("{addr}: {e}")))?;
     s.set_read_timeout(Some(Duration::from_millis(1500)))?;
     s.set_write_timeout(Some(Duration::from_millis(1500)))?;
-    let body = serde_json::to_vec(self_peer)?;
+    let body = serde_json::to_vec(&identity::encode_peer_envelope(self_peer))?;
     let req = format!(
         "POST /announce HTTP/1.1\r\nHost: {addr}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
         body.len()
@@ -741,7 +766,12 @@ pub fn announce(addr: SocketAddr, timeout: Duration, self_peer: &PeerInfo) -> Re
     if status != 200 {
         return Err(LanError::BadFrame(format!("/announce 返回 {status}")));
     }
-    Ok(serde_json::from_slice(&resp)?)
+    let v: serde_json::Value = serde_json::from_slice(&resp)?;
+    match identity::decode_peer_envelope(&v) {
+        Verified::Verified(peer) | Verified::Legacy(peer) => Ok(peer),
+        // 对端带了公钥却签名无效：身份可能是伪造的，宁可不登记
+        Verified::Invalid => Err(LanError::BadFrame("对端身份签名校验失败".into())),
+    }
 }
 
 /// 下载（带断点续传 + 取消）。目标文件为 `dest_dir/name`，下载中写入 `name.part`。
@@ -761,10 +791,10 @@ pub fn download(
         .iter()
         .find(|o| o.id == id)
         .ok_or_else(|| LanError::Other("对端已下架该文件".into()))?;
-    let name = offer.name.clone();
+    // 文件名由对端给定：只取最后一段，保证文件落在接收目录里
+    let name = sanitize_file_name(&offer.name);
     let size = offer.size;
 
-    let final_path = dest_dir.join(&name);
     let part_path = dest_dir.join(format!("{name}.part"));
     let mut retries = 0u32;
     loop {
@@ -780,11 +810,9 @@ pub fn download(
             have = 0;
         }
         if have >= size {
-            // Windows rename 目标已存在会失败，先清掉旧文件
-            let _ = std::fs::remove_file(&final_path);
-            std::fs::rename(&part_path, &final_path)?;
+            let done = finish_download(&part_path, dest_dir, &name)?;
             progress(size, size);
-            return Ok(final_path);
+            return Ok(done);
         }
         if retries >= 100 {
             return Err(LanError::Other("重试次数超限，放弃续传".into()));
@@ -857,9 +885,7 @@ pub fn download(
             }
             416 => {
                 // 已下载满（有 .part 但 size 已满足），收尾
-                let _ = std::fs::remove_file(&final_path);
-                std::fs::rename(&part_path, &final_path)?;
-                return Ok(final_path);
+                return finish_download(&part_path, dest_dir, &name);
             }
             code => {
                 // 4xx/5xx：正文就是错误说明，直接透传给用户看
@@ -919,9 +945,7 @@ pub fn download(
         progress(received, size);
 
         if received >= size {
-            let _ = std::fs::remove_file(&final_path);
-            std::fs::rename(&part_path, &final_path)?;
-            return Ok(final_path);
+            return finish_download(&part_path, dest_dir, &name);
         }
         // 有实质进展则重置重试计数（只有连续无进展的失败才累计到上限）
         if received > before {
@@ -974,10 +998,119 @@ mod tests {
 
     #[test]
     fn percent_roundtrip() {
-        let s = "大橘 测试 (1).txt";
+        let s = "蓝莓特 测试 (1).txt";
         let enc = percent_encode(s);
         assert!(!enc.contains(' ') && !enc.contains('大'));
         assert_eq!(percent_decode(&enc), s);
+    }
+
+    /// 接收目录里已有同名文件时不覆盖：另起「名字 (1)」，先收到的文件原样保留。
+    #[test]
+    fn download_keeps_existing_file_with_same_name() {
+        let tmp = std::env::temp_dir().join(format!("lanmate-same-name-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&tmp);
+        let src = tmp.join("src");
+        std::fs::create_dir_all(&src).unwrap();
+        let recv_dir = tmp.join("recv");
+        std::fs::create_dir_all(&recv_dir).unwrap();
+        // 接收目录里已经有一份别人之前发来的「周报.docx」
+        std::fs::write(recv_dir.join("周报.docx"), b"OLD").unwrap();
+
+        let port = HTTP_PORT + 45;
+        let offer = make_offer(&src, "周报.docx", b"NEW");
+        let table: OfferTable = new_table();
+        table.write().unwrap().insert(offer.id.clone(), offer.clone());
+        let table = table.clone();
+    let mut station = start_station(port, table.clone(), None).expect("起站");
+        std::thread::sleep(Duration::from_millis(200));
+        let addr: SocketAddr = format!("127.0.0.1:{port}").parse().unwrap();
+
+        let got = download(addr, &offer.id, &recv_dir, &|_r, _t| {}, None, None).unwrap();
+        assert_eq!(got, recv_dir.join("周报 (1).docx"), "同名文件应另起编号");
+        assert_eq!(std::fs::read(&got).unwrap(), b"NEW");
+        assert_eq!(std::fs::read(recv_dir.join("周报.docx")).unwrap(), b"OLD", "原有文件不应被覆盖");
+
+        // 再收一次：继续编号，不覆盖任何一份
+        let again = download(addr, &offer.id, &recv_dir, &|_r, _t| {}, None, None).unwrap();
+        assert_eq!(again, recv_dir.join("周报 (2).docx"));
+
+        // 空文件也能收到（之前会因为找不到 .part 而失败）
+        let empty = make_offer(&src, "空文件.txt", b"");
+        table.write().unwrap().insert(empty.id.clone(), empty.clone());
+        let got = download(addr, &empty.id, &recv_dir, &|_r, _t| {}, None, None).expect("空文件应能下载");
+        assert_eq!(std::fs::metadata(&got).unwrap().len(), 0);
+
+        station.stop();
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    /// 安全：对端文件站报上来的文件名带「..」、路径分隔符或是绝对路径时，
+    /// 下载的文件也只能落在接收目录里，不能写到目录之外（否则等于让对方往启动目录里放文件）。
+    #[test]
+    fn download_never_escapes_recv_dir() {
+        let tmp = std::env::temp_dir().join(format!("lanmate-traversal-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&tmp);
+        let src = tmp.join("src");
+        std::fs::create_dir_all(&src).unwrap();
+        let recv_dir = tmp.join("recv");
+        std::fs::create_dir_all(&recv_dir).unwrap();
+
+        let port = HTTP_PORT + 44;
+        let base = make_offer(&src, "payload.bin", b"PAYLOAD");
+        let table = new_table();
+        let evil_names = [
+            "..\\..\\evil.txt",
+            "../../evil.txt",
+            "..\\evil.txt",
+            "/tmp/lanmate-evil-absolute.txt",
+            "C:\\Windows\\evil.txt",
+            "..",
+            ".",
+            "",
+            "sub/dir/inside.txt",
+        ];
+        for (i, name) in evil_names.iter().enumerate() {
+            let mut o = base.clone();
+            o.id = format!("evil-{i}");
+            o.name = (*name).to_string();
+            table.write().unwrap().insert(o.id.clone(), o.clone());
+        }
+        let mut station = start_station(port, table, None).expect("起站");
+        std::thread::sleep(Duration::from_millis(200));
+        let addr: SocketAddr = format!("127.0.0.1:{port}").parse().unwrap();
+
+        for (i, name) in evil_names.iter().enumerate() {
+            let got = download(addr, &format!("evil-{i}"), &recv_dir, &|_r, _t| {}, None, None)
+                .unwrap_or_else(|e| panic!("「{name}」应能下载：{e}"));
+            assert_eq!(got.parent().unwrap(), recv_dir, "文件名「{name}」只能落在接收目录里，实际：{}", got.display());
+            assert!(got.is_file());
+            assert_eq!(std::fs::read(&got).unwrap(), b"PAYLOAD");
+        }
+        // 接收目录之外没有多出任何文件
+        assert!(!tmp.join("evil.txt").exists(), "不应写到接收目录的上层");
+        assert!(!std::path::Path::new("/tmp/lanmate-evil-absolute.txt").exists(), "绝对路径不应被采用");
+        assert!(!recv_dir.join("sub").exists(), "不应按对方给的名字建子目录");
+        let written = std::fs::read_dir(&recv_dir).unwrap().count();
+        assert!(written <= evil_names.len(), "只应有下载的文件，不应有残留的 .part");
+
+        station.stop();
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn file_name_sanitizer_strips_paths() {
+        assert_eq!(sanitize_file_name("../../evil.txt"), "evil.txt");
+        assert_eq!(sanitize_file_name("..\\..\\evil.txt"), "evil.txt");
+        assert_eq!(sanitize_file_name("/etc/passwd"), "passwd");
+        assert_eq!(sanitize_file_name("C:\\Windows\\x.exe"), "x.exe");
+        assert_eq!(sanitize_file_name("a:b.txt"), "a_b.txt");
+        assert_eq!(sanitize_file_name("  正常 文件.txt  "), "正常 文件.txt");
+        assert_eq!(sanitize_file_name(".."), "未命名.bin");
+        assert_eq!(sanitize_file_name(""), "未命名.bin");
+        // 过长的名字保留扩展名
+        let long = format!("{}.png", "a".repeat(300));
+        let out = sanitize_file_name(&long);
+        assert!(out.chars().count() <= 110 && out.ends_with(".png"), "{out}");
     }
 
     /// 端到端：起站 → /list → 整传 → Range 续传 → sha256 一致。
@@ -1095,6 +1228,73 @@ mod tests {
         let legacy_addr: SocketAddr = format!("127.0.0.1:{}", HTTP_PORT + 21).parse().unwrap();
         assert!(announce(legacy_addr, Duration::from_millis(800), &other).is_err());
         legacy.stop();
+    }
+
+    /// 身份签名：/info 响应带签名；签名被改过的登记不进在线表；
+    /// 见过带签名身份的节点之后发不带签名的登记，被拒绝（降级冒充）。
+    #[test]
+    fn announce_rejects_bad_signature_and_downgrade() {
+        // discovery 的测试会断言 HTTP_PORT+41 上没有服务，这里不能再占用
+        let port = HTTP_PORT + 42;
+        let me = Arc::new(Mutex::new(crate::discovery::self_info(Some("本机".into()))));
+        let peers = Arc::new(PeerTable::new());
+        let mut station = start_station(port, new_table(), Some(StationIdentity::new(me.clone(), peers.clone())))
+            .expect("起站");
+        std::thread::sleep(Duration::from_millis(200));
+        let addr: SocketAddr = format!("127.0.0.1:{port}").parse().unwrap();
+
+        // /info 带公钥和签名，校验通过
+        let mut s = connect_http(addr, None, None).unwrap();
+        s.write_all(b"GET /info HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n").unwrap();
+        let (status, _, body) = parse_response(&mut s, true).unwrap();
+        assert_eq!(status, 200);
+        let info: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        assert!(info.get("auth_sig").is_some(), "身份应带签名");
+        assert!(matches!(identity::decode_peer_envelope(&info), Verified::Verified(_)));
+
+        let mut other = crate::discovery::self_info(Some("对端".into()));
+        other.id = "peer-signed".into();
+        let post = |body: &serde_json::Value| {
+            let raw = serde_json::to_vec(body).unwrap();
+            let mut s = connect_http(addr, None, None).unwrap();
+            write!(s, "POST /announce HTTP/1.1\r\nHost: x\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", raw.len()).unwrap();
+            s.write_all(&raw).unwrap();
+            parse_response(&mut s, true).unwrap().0
+        };
+
+        // 昵称被改：签名对不上，不进在线表
+        let mut tampered = identity::encode_peer_envelope(&other);
+        tampered["user"] = serde_json::json!("被冒充");
+        assert_eq!(post(&tampered), 200, "登记请求本身照常应答");
+        assert!(peers.snapshot().is_empty(), "签名无效的身份不应进在线表");
+
+        // 完好的签名：进表，身份记为已验证
+        assert_eq!(post(&identity::encode_peer_envelope(&other)), 200);
+        let seen = peers.snapshot();
+        assert_eq!(seen.len(), 1);
+        assert_eq!(seen[0].user, "对端");
+        assert!(seen[0].verified());
+
+        // 同一节点把签名剥掉再来（伪装成旧版本）：拒绝，在线表不被覆盖
+        let mut stripped = identity::encode_peer_envelope(&other);
+        for k in ["auth", "auth_ts", "auth_sig"] {
+            stripped.as_object_mut().unwrap().remove(k);
+        }
+        assert_eq!(post(&stripped), 200);
+        assert!(peers.snapshot()[0].verified(), "已验证的身份不应被不带签名的登记覆盖");
+
+        // 真正的旧版本对端（没见过它的签名）：照常进表，身份记为未验证
+        let mut legacy = crate::discovery::self_info(Some("旧版本".into()));
+        legacy.id = "peer-legacy".into();
+        legacy.auth = None;
+        let plain = serde_json::to_value(&legacy).unwrap();
+        assert_eq!(post(&plain), 200);
+        let seen = peers.snapshot();
+        assert_eq!(seen.len(), 2);
+        let l = seen.iter().find(|p| p.id == "peer-legacy").unwrap();
+        assert!(!l.verified());
+
+        station.stop();
     }
 
     /// 浏览器页面与上传：GET / 返回网页；POST /upload 按内容落盘，同名自动编号、路径段被去掉；

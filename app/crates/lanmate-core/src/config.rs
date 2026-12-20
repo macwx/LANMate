@@ -62,6 +62,23 @@ mod port_tests {
         assert_eq!(port_from("LANMATE_TEST_PORT_VARIABLE", 7), 45678);
         std::env::remove_var("LANMATE_TEST_PORT_VARIABLE");
     }
+
+    /// 原子写：已有文件被整体替换，不会留下半截内容，也不留临时文件。
+    #[test]
+    fn atomic_write_replaces_whole_file_and_leaves_no_temp() {
+        let dir = std::env::temp_dir().join(format!("lanmate-atomic-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let f = dir.join("settings.json");
+        std::fs::write(&f, "{\"old\": true}").unwrap();
+        super::write_atomically(&f, b"{\"new\": true}").unwrap();
+        assert_eq!(std::fs::read(&f).unwrap(), b"{\"new\": true}");
+        let left: Vec<_> = std::fs::read_dir(&dir).unwrap().flatten().map(|e| e.file_name()).collect();
+        assert_eq!(left.len(), 1, "不应留下临时文件：{left:?}");
+        // 目录不存在：报错而不是 panic
+        assert!(super::write_atomically(&dir.join("nope/other.json"), b"x").is_err());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }
 
 /// 读取或创建持久化的节点 ID（跨重启稳定，用于区分自己与对端）。
@@ -106,10 +123,37 @@ pub fn load_config() -> serde_json::Value {
 }
 
 /// 写入一个顶层键（保留其余键）。失败返回 IO 错误。
+///
+/// 先写同目录的临时文件再改名：直接覆盖写到一半断电 / 被杀进程会留下半截 JSON，
+/// 重启后昵称、接收目录、信任列表这些设置就全丢了。
 pub fn save_config_key(key: &str, value: serde_json::Value) -> std::io::Result<()> {
     let mut cfg = load_config();
     cfg[key] = value;
-    std::fs::write(config_path(), serde_json::to_string_pretty(&cfg).unwrap())
+    let path = config_path();
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir)?;
+    }
+    write_atomically(&path, serde_json::to_string_pretty(&cfg).unwrap_or_else(|_| "{}".into()).as_bytes())
+}
+
+/// 先写 `路径.tmp-进程号`，再改名覆盖目标：任一时刻目标文件要么是旧内容、要么是新内容。
+/// 目标所在目录必须存在。
+pub fn write_atomically(path: &std::path::Path, bytes: &[u8]) -> std::io::Result<()> {
+    let name = path
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_else(|| "file".into());
+    let tmp = path.with_file_name(format!("{name}.tmp-{}", std::process::id()));
+    std::fs::write(&tmp, bytes)?;
+    // std::fs::rename 在各个平台上都会整体替换已存在的目标（同一分区内是原子的）。
+    // 改名失败就清掉临时文件：这时目标里还是完整的旧内容，最多少了这一次修改
+    match std::fs::rename(&tmp, path) {
+        Ok(()) => Ok(()),
+        Err(e) => {
+            let _ = std::fs::remove_file(&tmp);
+            Err(e)
+        }
+    }
 }
 
 /// 读取一个布尔配置项（不存在或不是布尔值时为 false）。

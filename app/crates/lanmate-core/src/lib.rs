@@ -1,4 +1,4 @@
-//! 大橘 LANMate 协议核心库。
+//! 蓝莓特 LANMate 协议核心库。
 //!
 //! 三个通道，端口约定 43110-43119：
 //! - UDP 43110：广播发现（announce / 心跳 / 超时下线）
@@ -10,6 +10,7 @@ pub mod config;
 pub mod discovery;
 pub mod error;
 pub mod files;
+pub mod identity;
 pub mod nettools;
 pub mod peer;
 pub mod platform;
@@ -25,6 +26,7 @@ pub use config::{
 };
 pub use discovery::{self_info, decode_packet, encode_packet, DiscoveryHandle};
 pub use error::{LanError, Result};
+pub use identity::NodeKey;
 pub use nettools::ScanHost;
 pub use peer::PeerInfo;
 pub use platform::{arch_id, os_id};

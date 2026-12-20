@@ -80,7 +80,7 @@ fn pull_from(app: &PeerInfo, fid: &str, name: &str, tag: &str) {
 
 fn main() {
     let _ = std::fs::remove_file(repo_root().join("tools").join("probe.log"));
-    log("=== 大橘 LANMate 集成自测探针 ===");
+    log("=== 蓝莓特 LANMate 集成自测探针 ===");
 
     // 0. 文件站：probe 共享两张表情图，供 app 端「浏览他人 → 下载」真实链路测试
     let offers = files::new_table();
@@ -119,7 +119,8 @@ fn main() {
         .expect("probe 启动发现失败");
 
     // 文件站带身份：app 的兜底发现（POST /announce）能把 probe 加进在线表，反向也登记 app
-    let station = files::start_station(
+    // 句柄要留到作用域结束：drop 会停掉文件站。这里不再读它，所以名字带下划线
+    let _station = files::start_station(
         probe_http_port,
         offers.clone(),
         Some(files::StationIdentity::new(probe_shared, disc.peers.clone())),
@@ -157,7 +158,7 @@ fn main() {
     ));
 
     // 3. TCP 消息：probe → app，app 应自动回执
-    let msg_id = transport::send_chat(&app, "探针测试消息：你好大橘！", &probe_peer.id, &probe_peer.user)
+    let msg_id = transport::send_chat(&app, "探针测试消息：你好蓝莓特！", &probe_peer.id, &probe_peer.user)
         .expect("TCP 消息发送失败");
     log(&format!("[3] TCP 消息已送达并收到回执，msg_id={msg_id} ✓"));
 

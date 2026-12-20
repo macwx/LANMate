@@ -2,10 +2,16 @@
 //!
 //! 帧格式：4 字节 magic "LMN1" + 4 字节大端长度 + JSON payload（上限 1 MiB）。
 //! 语义：发送方连到对端 43111 发 Chat，接收服务在同一条连接上回 Ack（请求-响应）。
+//!
+//! 身份认证（见 `identity` 模块）：v0.18 起消息与公告带发送方的节点公钥和签名。
+//! 接收方校验后，`ChatMsg.auth` 要么是对端公钥（签名有效），要么是 None（旧版本对端，未验证）；
+//! 签名无效、过期或重放的消息直接丢弃，不回 Ack。前端据 `auth` 判断能否执行需要信任的动作
+//! （免确认接收、远程部署、锁屏关机请求等）。
 
 use std::io::{Read, Write};
 use std::net::{SocketAddr, TcpListener, TcpStream};
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::AtomicU64;
 use std::sync::{mpsc, Arc};
 use std::thread::JoinHandle;
 use std::time::Duration;
@@ -13,7 +19,8 @@ use std::time::Duration;
 use serde::{Deserialize, Serialize};
 
 use crate::error::{LanError, Result};
-use crate::peer::PeerInfo;
+use crate::identity::{self, ChatVerdict, ReplayCache};
+use crate::peer::{PeerInfo, PeerTable};
 
 const FRAME_MAGIC: &[u8; 4] = b"LMN1";
 const MAX_PAYLOAD: u32 = 1024 * 1024;
@@ -29,6 +36,13 @@ pub struct ChatMsg {
     pub text: String,
     /// 毫秒时间戳
     pub ts: u64,
+    /// 发送方节点公钥（64 位十六进制）。发送方填自己的公钥；接收方校验签名后，
+    /// 要么保留（身份已验证），要么置 None（旧版本对端，未验证）。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub auth: Option<String>,
+    /// 对本条消息的签名（发送方填写；接收方校验后置 None，不再外传）
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sig: Option<String>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -52,6 +66,11 @@ pub enum Inbound {
         from_name: String,
         text: String,
         ts: u64,
+        /// 发布者节点公钥与签名，含义同 [`ChatMsg::auth`] / [`ChatMsg::sig`]
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        auth: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        sig: Option<String>,
     },
 }
 
@@ -132,9 +151,26 @@ pub fn start_with_tls(
     port: u16,
     tls: Option<Arc<crate::tls::TlsState>>,
 ) -> Result<TransportHandle> {
+    start_with_identity(tx, port, tls, None)
+}
+
+/// 同 [`start_with_tls`]，并带上在线表：用于拒绝「出现过带签名身份、这次却不带签名」的节点
+/// （降级冒充，见 `identity` 模块）。`peers` 为 None 时只做签名校验，不做这项比对。
+pub fn start_with_identity(
+    tx: mpsc::Sender<(SocketAddr, Inbound)>,
+    port: u16,
+    tls: Option<Arc<crate::tls::TlsState>>,
+    peers: Option<Arc<PeerTable>>,
+) -> Result<TransportHandle> {
     let listener = TcpListener::bind(("0.0.0.0", port))?;
     listener.set_nonblocking(true)?;
     let stop = Arc::new(AtomicBool::new(false));
+    let ctx = Arc::new(RecvContext {
+        replay: ReplayCache::new(),
+        peers,
+        strict_checked_at: AtomicU64::new(0),
+        strict: AtomicBool::new(false),
+    });
 
     let stop_c = stop.clone();
     let t = std::thread::Builder::new()
@@ -148,6 +184,7 @@ pub fn start_with_tls(
                     Ok((stream, addr)) => {
                         let tx = tx.clone();
                         let tls = tls.clone();
+                        let ctx = ctx.clone();
                         std::thread::spawn(move || {
                             // 先设读超时（监听套接字是非阻塞的，这一步会让连接变成带超时的阻塞模式），
                             // 再看第一个字节：否则握手数据可能还没到，会被误判成明文连接
@@ -159,12 +196,12 @@ pub fn start_with_tls(
                           match tls {
                                 Some(config) => {
                                     if let Ok(mut s) = crate::tls::accept_server(stream, config) {
-                                        serve_conn(&mut s, addr, &tx);
+                                        serve_conn(&mut s, addr, &tx, &ctx);
                                     }
                                 }
                                 None => {
                                     let mut stream = stream;
-                                    serve_conn(&mut stream, addr, &tx);
+                                    serve_conn(&mut stream, addr, &tx, &ctx);
                                 }
                             }
                         });
@@ -188,35 +225,104 @@ pub fn start_with_tls(
     })
 }
 
-/// 处理一条入站连接：读一帧，按类型应答，并把消息推给 channel。
-fn serve_conn<S: Read + Write>(stream: &mut S, addr: SocketAddr, tx: &mpsc::Sender<(SocketAddr, Inbound)>) {
-    if let Ok(Some(payload)) = read_frame(stream) {
-        if let Ok(msg) = serde_json::from_slice::<Inbound>(&payload) {
-            match msg {
-                Inbound::Chat(ref chat) => {
-                    // 同连接应答 ACK（请求-响应）
-                    if let Ok(ack) = serde_json::to_vec(&Inbound::Ack {
-                        msg_id: chat.msg_id.clone(),
-                    }) {
-                        let _ = stream.write_all(&encode_frame(&ack));
-                        let _ = stream.flush();
-                    }
-                    let _ = tx.send((addr, msg));
+/// 接收侧的校验上下文。
+struct RecvContext {
+    /// 处理过的消息 ID（防重放）
+    replay: ReplayCache,
+    /// 在线表：出现过的节点不能降级成不带签名的旧版本对端
+    peers: Option<Arc<PeerTable>>,
+    /// 「只信任已验证的设备」开关；配置在文件里，最多每 5 秒重读一次
+    strict_checked_at: AtomicU64,
+    strict: AtomicBool,
+}
+
+impl RecvContext {
+    fn strict(&self) -> bool {
+        let now = now_ms();
+        let last = self.strict_checked_at.load(Ordering::SeqCst);
+        if now.saturating_sub(last) > 5_000 {
+            self.strict_checked_at.store(now, Ordering::SeqCst);
+            self.strict.store(identity::strict_mode(), Ordering::SeqCst);
+        }
+        self.strict.load(Ordering::SeqCst)
+    }
+
+    /// 入站聊天 / 公告的身份校验。`auth` / `sig` 是发送方填写的值；
+    /// 返回的 `auth` 是校验结论：Some(公钥) = 已验证，None = 旧版本对端，Err = 应丢弃。
+    #[allow(clippy::too_many_arguments)]
+    fn check(&self, msg_id: &str, from: &str, from_name: &str, ts: u64, text: &str, auth: Option<&str>, sig: Option<&str>) -> std::result::Result<Option<String>, &'static str> {
+        match identity::check_chat(msg_id, from, from_name, ts, text, auth, sig, Some(&self.replay)) {
+            ChatVerdict::Verified => Ok(auth.map(str::to_string)),
+            ChatVerdict::Invalid => Err("签名无效、过期或重复的消息"),
+            ChatVerdict::Legacy => {
+                // 这个节点本次运行中见过带签名的身份，现在却说不带签名：是降级冒充
+                if self.peers.as_ref().is_some_and(|p| p.is_pinned(from)) {
+                    return Err("已验证过的节点发来不带签名的消息");
                 }
-                Inbound::AssetQuery { query_id: ref q, .. } => {
-                    // 同连接回资产报告（采集在响应线程内完成，查询低频可接受）
-                    let report = crate::assets::collect(q.clone());
-                    if let Ok(rep) = serde_json::to_vec(&Inbound::AssetReport(report)) {
-                        let _ = stream.write_all(&encode_frame(&rep));
-                        let _ = stream.flush();
-                    }
-                    // 通知 UI：有人查看了本机资产
-                    let _ = tx.send((addr, msg));
+                if self.strict() {
+                    return Err("本机只信任已验证的设备");
                 }
-                other => {
-                    let _ = tx.send((addr, other));
-                }
+                Ok(None)
             }
+        }
+    }
+}
+
+/// 处理一条入站连接：读一帧，按类型应答，并把消息推给 channel。
+fn serve_conn<S: Read + Write>(stream: &mut S, addr: SocketAddr, tx: &mpsc::Sender<(SocketAddr, Inbound)>, ctx: &RecvContext) {
+    let Some(payload) = read_frame(stream).ok().flatten() else {
+        let _ = stream.flush();
+        return;
+    };
+    let Ok(mut msg) = serde_json::from_slice::<Inbound>(&payload) else {
+        let _ = stream.flush();
+        return;
+    };
+    // 先校验身份：验不过的消息不回 Ack、不外传，直接断开
+    match &mut msg {
+        Inbound::Chat(c) => {
+            let auth = match ctx.check(&c.msg_id, &c.from, &c.from_name, c.ts, &c.text, c.auth.as_deref(), c.sig.as_deref()) {
+                Ok(auth) => auth,
+                Err(_) => return,
+            };
+            c.auth = auth;
+            c.sig = None;
+        }
+        Inbound::Notice { from, from_name, text, ts, auth, sig } => {
+            let checked = ctx.check("", from, from_name, *ts, text, auth.as_deref(), sig.as_deref());
+            match checked {
+                Ok(key) => {
+                    *auth = key;
+                    *sig = None;
+                }
+                Err(_) => return,
+            }
+        }
+        _ => {}
+    }
+    match msg {
+        Inbound::Chat(ref chat) => {
+            // 同连接应答 ACK（请求-响应）
+            if let Ok(ack) = serde_json::to_vec(&Inbound::Ack {
+                msg_id: chat.msg_id.clone(),
+            }) {
+                let _ = stream.write_all(&encode_frame(&ack));
+                let _ = stream.flush();
+            }
+            let _ = tx.send((addr, msg));
+        }
+        Inbound::AssetQuery { query_id: ref q, .. } => {
+            // 同连接回资产报告（采集在响应线程内完成，查询低频可接受）
+            let report = crate::assets::collect(q.clone());
+            if let Ok(rep) = serde_json::to_vec(&Inbound::AssetReport(report)) {
+                let _ = stream.write_all(&encode_frame(&rep));
+                let _ = stream.flush();
+            }
+            // 通知 UI：有人查看了本机资产
+            let _ = tx.send((addr, msg));
+        }
+        other => {
+            let _ = tx.send((addr, other));
         }
     }
     let _ = stream.flush();
@@ -236,14 +342,26 @@ fn connect_peer(peer: &PeerInfo, read_timeout: Duration) -> Result<crate::tls::B
     }
 }
 
+/// 本机节点公钥：发送的消息都用对应的私钥签名，对端据此刻验证本机身份。
+fn own_auth() -> Option<String> {
+    Some(identity::NodeKey::current().public_hex())
+}
+
 /// 发送文本消息并等待回执；未收到回执视为失败（消息不静默丢失）。
-pub fn send_chat(peer: &PeerInfo, text: &str, from: &str, from_name: &str) -> Result<String> {
+/// 消息带本机节点公钥和签名；`sign=false` 发不带签名的旧格式（联测旧版本互通时用）。
+pub fn send_chat_signed(peer: &PeerInfo, text: &str, from: &str, from_name: &str, sign: bool) -> Result<String> {
     let msg = ChatMsg {
         msg_id: format!("{}-{}", now_ms(), std::process::id()),
         from: from.into(),
         from_name: from_name.into(),
         text: text.into(),
         ts: now_ms(),
+        auth: if sign { own_auth() } else { None },
+        sig: None,
+    };
+    let msg = ChatMsg {
+        sig: identity::sign_chat_msg(&msg).1,
+        ..msg
     };
     let mut stream = connect_peer(peer, ACK_TIMEOUT)?;
 
@@ -258,19 +376,37 @@ pub fn send_chat(peer: &PeerInfo, text: &str, from: &str, from_name: &str) -> Re
     }
 }
 
+/// 发送文本消息（带本机节点签名）。见 [`send_chat_signed`]。
+pub fn send_chat(peer: &PeerInfo, text: &str, from: &str, from_name: &str) -> Result<String> {
+    send_chat_signed(peer, text, from, from_name, true)
+}
+
 /// 发送全网公告（fire-and-forget：写入帧即成功，不等待回执；对端离线返回错误）。
-pub fn send_notice(peer: &PeerInfo, text: &str, from: &str, from_name: &str) -> Result<()> {
+/// 公告带本机节点公钥和签名；`sign=false` 发不带签名的旧格式。
+pub fn send_notice_signed(peer: &PeerInfo, text: &str, from: &str, from_name: &str, sign: bool) -> Result<()> {
+    let ts = now_ms();
+    let auth = if sign { own_auth() } else { None };
+    let sig = auth
+        .as_deref()
+        .and_then(|a| identity::sign_notice(from, from_name, ts, text, a));
     let msg = Inbound::Notice {
         from: from.into(),
         from_name: from_name.into(),
         text: text.into(),
-        ts: now_ms(),
+        ts,
+        auth,
+        sig,
     };
     let mut stream = connect_peer(peer, ACK_TIMEOUT)?;
     let payload = serde_json::to_vec(&msg)?;
     stream.write_all(&encode_frame(&payload))?;
     stream.flush()?;
     Ok(())
+}
+
+/// 发送全网公告（带本机节点签名）。见 [`send_notice_signed`]。
+pub fn send_notice(peer: &PeerInfo, text: &str, from: &str, from_name: &str) -> Result<()> {
+    send_notice_signed(peer, text, from, from_name, true)
 }
 
 /// 请求对端资产信息（请求-响应：对端同连接回 AssetReport）。
@@ -326,6 +462,7 @@ mod tests {
             http_port: crate::HTTP_PORT,
             status: None,
             signature: None,
+            auth: None,
         };
 
         // 明文对端（旧版本）
@@ -353,9 +490,75 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    /// 身份认证端到端：带本机签名的消息验签通过并把 `auth` 置为发送方公钥；
+    /// 不带签名的旧格式照常送达（`auth` 为 None）；签名被改的消息被丢弃、不回 Ack。
+    #[test]
+    fn chat_identity_is_checked_end_to_end() {
+        let port = crate::TCP_PORT + 41;
+        let (tx, rx) = mpsc::channel();
+        let rx = Arc::new(std::sync::Mutex::new(rx));
+        let peers = Arc::new(crate::peer::PeerTable::new());
+        let mut h = start_with_identity(tx, port, None, Some(peers)).expect("启动 TCP 服务");
+        std::thread::sleep(Duration::from_millis(200));
+
+        let peer = PeerInfo {
+            id: "self-test".into(),
+            device: "lo".into(),
+            user: "自己".into(),
+            os: "windows".into(),
+            arch: Some("x86_64".into()),
+            tls: None,
+            version: "0.1.0".into(),
+            addr: "127.0.0.1".parse().unwrap(),
+            tcp_port: port,
+            http_port: crate::HTTP_PORT,
+            status: None,
+            signature: None,
+            auth: None,
+        };
+        let own_key = crate::identity::NodeKey::current().public_hex();
+        let rx2 = rx.clone();
+
+        // 带签名：接收方得到发送方公钥
+        let receiver = std::thread::spawn(move || rx2.lock().unwrap().recv_timeout(Duration::from_secs(5)).expect("应收到入站消息").1);
+        send_chat(&peer, "已签名的消息", "id-a", "张三").expect("发送应成功");
+        let got = receiver.join().unwrap();
+        assert!(
+            matches!(&got, Inbound::Chat(c) if c.auth.as_deref() == Some(own_key.as_str()) && c.sig.is_none()),
+            "签名有效时应带发送方公钥且不外传签名，实际：{got:?}"
+        );
+
+        // 不带签名（旧版本格式）：照常送达，auth 为 None
+        send_chat_signed(&peer, "旧版本消息", "id-a", "张三", false).expect("发送应成功");
+        let got = rx.lock().unwrap().recv_timeout(Duration::from_secs(5)).expect("旧版本消息应送达").1;
+        assert!(matches!(&got, Inbound::Chat(c) if c.auth.is_none()));
+
+        // 签名被改：丢弃，不回 Ack
+        let mut msg = ChatMsg {
+            msg_id: format!("{}-tampered", now_ms()),
+            from: "id-a".into(),
+            from_name: "张三".into(),
+            text: "被篡改的消息".into(),
+            ts: now_ms(),
+            auth: Some(own_key),
+            sig: None,
+        };
+        let mut sig = crate::identity::sign_chat_msg(&msg).1.expect("应能签名");
+        sig.replace_range(0..1, if sig.starts_with('0') { "1" } else { "0" });
+        msg.sig = Some(sig);
+        let mut s = TcpStream::connect(("127.0.0.1", port)).unwrap();
+        s.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
+        s.write_all(&encode_frame(&serde_json::to_vec(&Inbound::Chat(msg)).unwrap())).unwrap();
+        assert!(read_frame(&mut s).unwrap().is_none(), "被篡改的消息不应收到 Ack");
+        drop(s);
+        assert!(rx.lock().unwrap().try_recv().is_err(), "被篡改的消息不应外传");
+
+        h.stop();
+    }
+
     #[test]
     fn frame_roundtrip() {
-        let payload = "hello 大橘".as_bytes();
+        let payload = "hello 蓝莓特".as_bytes();
         let frame = encode_frame(payload);
         assert_eq!(&frame[..4], FRAME_MAGIC);
         assert_eq!(
@@ -391,20 +594,21 @@ mod tests {
             http_port: HTTP_PORT,
             status: None,
             signature: None,
+            auth: None,
         };
 
         let receiver = std::thread::spawn(move || {
             rx.recv_timeout(Duration::from_secs(5)).expect("应收到入站消息")
         });
 
-        let msg_id = send_chat(&peer, "你好，大橘！", "id-a", "张三").expect("发送应成功");
+        let msg_id = send_chat(&peer, "你好，蓝莓特！", "id-a", "张三").expect("发送应成功");
         assert!(!msg_id.is_empty());
 
         let (addr, inbound) = receiver.join().expect("接收线程 panic");
         assert_eq!(addr.ip().to_string(), "127.0.0.1");
         match inbound {
             Inbound::Chat(chat) => {
-                assert_eq!(chat.text, "你好，大橘！");
+                assert_eq!(chat.text, "你好，蓝莓特！");
                 assert_eq!(chat.from_name, "张三");
                 assert_eq!(chat.msg_id, msg_id);
             }
