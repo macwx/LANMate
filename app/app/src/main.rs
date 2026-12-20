@@ -92,6 +92,8 @@ fn main() {
             settings::set_recv_dir,
             settings::recv_policy_get,
             settings::recv_policy_set,
+            settings::peer_remark_list,
+            settings::peer_remark_set,
             settings::trusted_peer_set,
             settings::bool_setting_get,
             settings::bool_setting_set,

@@ -152,6 +152,17 @@ Assert-At $h "at-download" "传输完成|1\.png" "R6 download completes"
 Assert-At $h "at-transfers" "1\.png" "R9 transfers done list contains 1.png"
 Check "R9b done record carries local path" (Wait-Trace $h "v82-path:[A-Za-z]:\\" 20)
 Check "R20 inbox records the downloaded file with its path" (Wait-Trace $h "inbox-ok" 20)
+Check "V18a settings has the auth_strict switch" (Wait-Trace $h "v18-strict-switch-present" 20)
+Check "V18b switch is off by default" (Wait-Trace $h "v18-strict-switch-off-by-default" 10)
+Check "V18c peer identity carries a verified public key" (Wait-Trace $h "v18-peer-verified" 20)
+Check "V18d trust is recorded by public key" (Wait-Trace $h "v18-trust-key-ok" 20)
+Check "V18e strict mode can be turned on" (Wait-Trace $h "v18-strict-on-ok" 10)
+Check "V18f verified peer stays online in strict mode" (Wait-Trace $h "v18-strict-keeps-verified" 20)
+Check "V18g strict mode can be turned off" (Wait-Trace $h "v18-strict-off-ok" 10)
+Check "V18h untrust clears the list" (Wait-Trace $h "v18-untrust-ok" 10)
+Check "V18i remark shows in machine list with original name" (Wait-Trace $h "v18b-remark-ok" 20)
+Check "V18j remark is hidden when the key does not match" (Wait-Trace $h "v18b-remark-keycheck-ok" 10)
+Check "V18k clearing the remark restores the peer name" (Wait-Trace $h "v18b-remark-clear-ok" 10)
 Assert-At $h "at-dispatch" "已送达" "R7d dispatch page shows delivered"
 Assert-At $h "at-settings" "关于" "R8 settings modal renders (about)"
 Assert-At $h "at-deploy" "目标电脑" "R19 deploy page renders"

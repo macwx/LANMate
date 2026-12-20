@@ -286,6 +286,23 @@ try{window.__e2eFlush(hist)}catch(e){}
           __e2eTrace(back18===false?"v18-strict-off-ok":"v18-strict-off-FAIL:"+back18);
           const pol19=await invoke("trusted_peer_set",{peerId:p18.id,trusted:false});
           __e2eTrace(pol19&&pol19.trusted_keys.length===0&&pol19.trusted.length===0?"v18-untrust-ok":"v18-untrust-FAIL:"+JSON.stringify(pol19).slice(0,80));
+          /* v0.18：设备备注（只存本机；机器列表显示备注并带出原名） */
+          REMARKS=await invoke("peer_remark_set",{peerId:p18.id,peerKey:p18.auth,peerName:p18.user,name:"探针备注"});
+          const rk19=REMARKS;
+          await refreshPeers();const rm19=M(p18.id);
+          __e2eTrace(rk19&&rk19[p18.id]&&rk19[p18.id].name==="探针备注"&&rm19&&rm19.name==="探针备注"&&rm19.realName===p18.user?"v18b-remark-ok"
+            :"v18b-remark-FAIL:stored="+String(rk19&&rk19[p18.id]&&rk19[p18.id].key).slice(0,12)+" cur="+String(rm19&&rm19.auth).slice(0,12)+" inMap="+!!(REMARKS&&REMARKS[p18.id])+" name="+String(rm19&&rm19.name));
+          /* 机器列表和详情卡上实际显示的样子（驱动脚本在这时截图） */
+          closeModal("settingsModal");showPage("machines");state.selectedMachine=p18.id;renderMachines();
+          __e2eTrace("v18b-remark-view");
+          await new Promise(r=>setTimeout(r,3000));
+          /* 公钥对不上的备注不显示（同一节点 ID 换了身份 = 另一台机器） */
+          const keep19=REMARKS[p18.id];REMARKS[p18.id]={name:"探针备注",key:"0000",peer:p18.user};
+          const fake19=remarkOf({id:p18.id,auth:p18.auth});REMARKS[p18.id]=keep19;
+          __e2eTrace(fake19===""?"v18b-remark-keycheck-ok":"v18b-remark-keycheck-FAIL:"+fake19);
+          REMARKS=await invoke("peer_remark_set",{peerId:p18.id,peerKey:p18.auth,peerName:p18.user,name:""});
+          await refreshPeers();const rm19b=M(p18.id);
+          __e2eTrace(!REMARKS[p18.id]&&rm19b&&rm19b.name===p18.user&&!rm19b.remark?"v18b-remark-clear-ok":"v18b-remark-clear-FAIL:"+JSON.stringify(rm19b).slice(0,80));
         }catch(e){__e2eTrace("v18-ERR:"+String(e&&e.message||e).slice(0,80))}
         await new Promise(r=>setTimeout(r,1500));
         /* ---- v0.11：软件部署页（真实渲染 + 在线设备进入目标列表） ---- */
@@ -529,6 +546,61 @@ try{window.__e2eFlush(hist)}catch(e){}
   /* 信任设备按节点公钥判定（c.auth 是接收方校验通过的发送方公钥；旧版本对端没有）。
      节点 ID 可以伪造，公钥对应的私钥造不出来，所以不再按 c.from 判断 */
   window.isTrustedPeer=function(c){return !!(c&&c.auth&&(recvPolicy.trusted_keys||[]).indexOf(c.auth)>=0)};
+  /* 设备备注：我给别的设备起的名字。只存本机（不发给对方），按节点 ID 记，连同设置时对方的公钥。
+   p.auth（对方当前公钥）和记录的不一致 = 同一个 ID 换了身份，备注作废。
+   备注只是显示用的名字，和「信任的设备」「已验证」没有关系 */
+  let REMARKS={};
+  function remarkOf(p){const r=REMARKS[p.id];return r&&String(r.key||"")===String(p.auth||"")?r.name:""}
+  /* 对方公钥变了的备注：从配置里删掉并提示一次 */
+  function dropStaleRemarks(peers){
+    const stale=peers.filter(p=>{const r=REMARKS[p.id];return r&&String(r.key||"")!==String(p.auth||"")});
+    if(!stale.length)return;
+    const names=stale.map(p=>REMARKS[p.id].name);
+    stale.forEach(p=>delete REMARKS[p.id]);
+    stale.forEach(p=>invoke("peer_remark_set",{peerId:p.id,peerKey:p.auth||null,peerName:p.user,name:""}).catch(()=>{}));
+    renderRemarkList();
+    showToast("设备身份已变化，已清除备注："+names.join("、"));
+  }
+  function renderRemarkList(){
+    const box=document.getElementById("peerRemarks");if(!box)return;
+    const chips=Object.keys(REMARKS).map(id=>{
+      const r=REMARKS[id],m=M(id),origin=m?m.realName:r.peer;
+      return '<span style="display:inline-flex;align-items:center;gap:6px;padding:2px 10px;border:1px solid var(--border-strong);border-radius:999px;font-size:12px;max-width:100%">'
+        +esc(r.name)+(origin?'<span style="opacity:.55">'+esc(origin)+'</span>':"")
+        +'<a href="javascript:void(0)" style="opacity:.55" title="清除备注" onclick="clearPeerRemark(\'esc(id)\')">✕</a></span>';
+    });
+    box.innerHTML=chips.length?chips.join(""):'<span style="font-size:12px;color:var(--text-tertiary)">暂无。在机器列表或聊天窗口点 ✎ 给设备起个名字</span>';
+  }
+  window.editPeerRemark=function(id){
+    const m=M(id);if(!m)return;
+    let mask=document.getElementById("remarkModal");
+    if(!mask){
+      mask=document.createElement("div");mask.className="modal-mask";mask.id="remarkModal";
+      mask.innerHTML='<div class="modal" style="width:400px;height:auto">'
+        +'<div class="modal-head">✎ 设置备注<button class="icon-btn" style="margin-left:auto" onclick="closeModal(\'remarkModal\')"><svg class="ic ic-s"><use href="#ic-x"/></svg></button></div>'
+        +'<div style="padding:16px 20px;display:flex;flex-direction:column;gap:10px">'
+        +'<div style="font-size:12px;color:var(--text-tertiary)">只在自己这台电脑上显示，对方看不到；留空即清除备注</div>'
+        +'<input class="select" id="remarkInput" maxlength="20" placeholder="例如：老王的电脑" onkeydown="if(event.key===\'Enter\')savePeerRemark()">'
+        +'<div style="display:flex;gap:8px;justify-content:flex-end"><button class="btn btn-secondary btn-sm" onclick="closeModal(\'remarkModal\')">取消</button><button class="btn btn-primary btn-sm" onclick="savePeerRemark()">保存</button></div>'
+        +'</div></div>';
+      document.body.appendChild(mask);
+    }
+    mask.dataset.peer=id;
+    const inp=document.getElementById("remarkInput");inp.value=m.remark||"";
+    openModal("remarkModal");inp.focus();inp.select();
+  };
+  window.savePeerRemark=async function(){
+    const id=document.getElementById("remarkModal").dataset.peer,m=M(id);if(!m)return;
+    const name=document.getElementById("remarkInput").value;
+    try{
+      REMARKS=await invoke("peer_remark_set",{peerId:id,peerKey:m.auth||null,peerName:m.realName||m.name,name});
+      await refreshPeers();renderRemarkList();closeModal("remarkModal");
+      showToast(name.trim()?"已保存备注":"已清除备注");
+    }catch(e){showToast("保存失败："+String(e&&e.message||e))}
+  };
+  window.clearPeerRemark=async function(id){
+    try{REMARKS=await invoke("peer_remark_set",{peerId:id,peerKey:null,peerName:"",name:""});await refreshPeers();renderRemarkList()}catch(e){showToast("操作失败："+e)}
+  };
   /* 发现包里的 os 是 "windows" / "macos" / "linux"，转成展示名 */
   function osLabel(os){
     const o=String(os||"").toLowerCase();
@@ -537,13 +609,14 @@ try{window.__e2eFlush(hist)}catch(e){}
   async function refreshPeers(){
     try{
       const peers=await invoke("get_peers");
+      dropStaleRemarks(peers);
       MACHINES.length=0;
-      peers.forEach(p=>MACHINES.push({id:p.id,name:p.user,host:p.device,ip:p.addr,
+      peers.forEach(p=>{const remark=remarkOf(p);return MACHINES.push({id:p.id,name:remark||p.user,realName:p.user,remark,auth:p.auth||null,host:p.device,ip:p.addr,
         group:"局域网",online:true,
         os:osLabel(p.os),
         version:p.version||"—",mem:"—",disk:"—",
         status:p.status||"online",sig:p.signature||"",httpPort:p.http_port||43112,
-        allowDeploy:false,share:true,unread:0}));
+        allowDeploy:false,share:true,unread:0})});
       for(let i=SESSIONS.length-1;i>=0;i--){
         const s=SESSIONS[i];
         if(!s.mass&&!MACHINES.some(m=>m.id===s.peer))SESSIONS.splice(i,1);
@@ -558,6 +631,7 @@ try{window.__e2eFlush(hist)}catch(e){}
       if(state.page==="assets")renderAssets();
     }catch(e){console.error("refreshPeers",e)}
   }
+  try{REMARKS=await invoke("peer_remark_list")}catch(e){}
   await refreshPeers();
   setInterval(refreshPeers,2000);
 
@@ -1882,6 +1956,7 @@ try{window.__e2eFlush(hist)}catch(e){}
   if(SELF_OS!=="windows"){const el=document.getElementById("deployExecRow");if(el)el.style.display="none"}
   if(SELF_OS==="linux"){const el=document.getElementById("setStartHidden");if(el)el.closest(".set-row").style.display="none"}
   try{recvPolicy=await invoke("recv_policy_get")}catch(e){}
+  renderRemarkList();
   $$("[data-bool]").forEach(async el=>{
     const key=el.dataset.bool;
     try{el.classList.toggle("on",await invoke("bool_setting_get",{key}))}catch(e){}
