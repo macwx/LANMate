@@ -53,6 +53,7 @@ Typical scenarios:
 | 📢 Batch Dispatch | Pick files, check multiple machines, push to all — recipients auto-accept; offline machines are queued and can be retried. Recipients can switch to "ask first" in Settings; trusted devices still auto-accept |
 | ⏯️ Transfer Manager | Live speed/ETA display; pause, resume (from breakpoint), and cancel supported |
 | 🛡 Node identity authentication | Since v0.18 every device holds a key and signs messages, notices and discovery packets: packets impersonating someone else are dropped, replayed packets count once, and trusted devices are recorded by public key (a node ID can be forged, a private key cannot). Older versions keep working (shown as unverified; they cannot become trusted devices or deploy software). A "verified devices only" switch is in Settings. Details in [docs/SECURITY.md](docs/SECURITY.md) |
+| 📝 Device remarks | Give any device on your LAN a name of your own (✎ in the machine list or the chat header). It is stored only on your computer and never sent to the other side; it survives renames and IP changes, is cleared automatically when the device is reinstalled or its identity changes, and can be removed one by one in Settings |
 | 📥 Inbox | Every file you receive (batch dispatch, manual downloads, browser uploads) is listed under Transfers → Inbox and kept after restart; open its location, remove a record or clear them all without deleting the files |
 | 🌐 Browser Transfer | Phones, tablets and other computers need no app: open this computer's address in a browser to download shared files or upload files into its receive folder |
 | 🔐 Encrypted Transfer | Optional: devices verify each other by certificate fingerprint and exchange files and messages over an encrypted channel; older versions and browsers still connect in plain mode |
@@ -268,7 +269,7 @@ On Linux and macOS, make the downloaded CLI executable first: `chmod +x lanmate-
 ## Test Suite
 
 - **Core unit tests** (66): discovery/messaging/file-station/fallback-registration/browser-upload/encrypted-transfer e2e, node identity authentication (key stability, tampered/replayed/downgraded packets rejected, concurrent first run), chat history & inbox records, protocol codecs, subnet scanning, ping decoding, MAC parsing, magic packet, ARP parsing & OUI lookup, etc.
-- **App unit tests** (18 on Windows, 15 elsewhere): shortcut (.lnk) creation, registry write/read/delete, install state, .app bundle path, macOS / Linux autostart files, folder copy, share table persistence, self-update file replacement, deploy package name matching
+- **App unit tests** (19 on Windows, 15 elsewhere): shortcut (.lnk) creation, device remark storage, registry write/read/delete, install state, .app bundle path, macOS / Linux autostart files, folder copy, share table persistence, self-update file replacement, deploy package name matching
 - **UI static checks** (98): dead references, empty-collection guards, feature wiring, version consistency
 - **Headless E2E** (28): works on locked screens; an injected executor drives the exact same product functions a user would click, with milestone-trace assertions covering dual-machine discovery, messaging, drag-drop send, file station download, inbox records, batch dispatch, notices, mass image send, export, subnet scan, notes, WoL, ARP, ping_once, the software deployment page, install/autostart and the NEEDUPD update flow end-to-end
 - **Headless regression on macOS / Linux** (`tools/e2e_run.py`): the same in-page executor and probe, with assertions mirroring the two Windows scripts; the app is started with `--e2e-trace-file=<path>` so the page writes its trace and visible text to a file for the script to read (other platforms have no UI Automation). Run `cargo build -p lanmate-app && cargo build -p lanmate-core --example probe_node`, then `python3 tools/e2e_run.py all`
@@ -294,6 +295,7 @@ On Linux and macOS, make the downloaded CLI executable first: `chmod +x lanmate-
 - [x] v0.16 Screenshot window fix, recording and interaction polish
 - [x] v0.17 Adapter selection (pick the advertised address with multiple adapters / VPN), live local address in the status bar
 - [x] v0.18 Node identity authentication (an Ed25519 key per device; messages, notices and discovery packets are signed; trusted devices are recorded by public key; optional "verified devices only" mode), main.rs split into feature modules, clippy and desktop unit tests added to CI
+- [x] v0.18 Device remarks (give devices on your LAN a name only you see, stored locally by node ID; cleared automatically when a device's key changes)
 - [x] v0.17.1 Ad-hoc code signing for macOS builds (fixes local-network permission not applying on macOS 15+, where the app could receive but not send), plus a CI signing gate
 - [x] NSIS installer, plus macOS .dmg and Linux .deb / .AppImage (built automatically on five targets by GitHub Actions)
 

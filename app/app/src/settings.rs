@@ -1,6 +1,7 @@
 //! 设置与个人资料：语言、主题、加密传输、安装与自启、接收目录与接收策略、昵称状态、快捷短语、常用目录、便签。
 
 use super::*;
+use std::collections::BTreeMap;
 
 // ---------- 语言 ----------
 
@@ -335,6 +336,88 @@ pub(crate) fn trusted_peer_set(
     Ok(policy)
 }
 
+// ---------- 设备备注 ----------
+
+/// 备注最长 20 个字符（和昵称一致）。
+const REMARK_MAX: usize = 20;
+
+/// 一条设备备注。
+#[derive(Serialize, Clone, Debug, PartialEq)]
+pub(crate) struct RemarkEntry {
+    /// 我给这台设备起的名字
+    pub name: String,
+    /// 设置备注时对方的节点公钥（旧版本对端没有 → 空串）。
+    /// 公钥变了就不是同一台设备，备注作废
+    pub key: String,
+    /// 对方当时的名字（对方离线时在设置页里认出这条备注是谁）
+    pub peer: String,
+}
+
+fn remark_entry(v: &serde_json::Value) -> Option<RemarkEntry> {
+    let name = v.get("name")?.as_str()?.to_string();
+    if name.is_empty() {
+        return None;
+    }
+    Some(RemarkEntry {
+        name,
+        key: v.get("key").and_then(|k| k.as_str()).unwrap_or("").to_string(),
+        peer: v.get("peer").and_then(|p| p.as_str()).unwrap_or("").to_string(),
+    })
+}
+
+/// 读出全部备注（节点 ID → 备注）。
+fn load_remarks() -> BTreeMap<String, RemarkEntry> {
+    let mut out = BTreeMap::new();
+    if let Some(obj) = lanmate_core::config::load_config().get("remarks").and_then(|v| v.as_object()) {
+        for (id, v) in obj {
+            if let Some(e) = remark_entry(v) {
+                out.insert(id.clone(), e);
+            }
+        }
+    }
+    out
+}
+
+/// 把备注表写回配置。
+fn save_remarks(remarks: &BTreeMap<String, RemarkEntry>) -> Result<(), String> {
+    lanmate_core::save_config_key("remarks", serde_json::json!(remarks))
+        .map_err(|e| format!("写入配置失败: {e}"))
+}
+
+#[tauri::command]
+pub(crate) fn peer_remark_list() -> BTreeMap<String, RemarkEntry> {
+    load_remarks()
+}
+
+/// 设置 / 清除一台设备的备注（只存本机，不发给对方）。`name` 为空即清除。
+#[tauri::command]
+pub(crate) fn peer_remark_set(
+    peer_id: String,
+    peer_key: Option<String>,
+    peer_name: String,
+    name: String,
+) -> Result<BTreeMap<String, RemarkEntry>, String> {
+    let name = name.trim();
+    if name.chars().count() > REMARK_MAX {
+        return Err(format!("备注过长（最多 {REMARK_MAX} 个字符）"));
+    }
+    let mut remarks = load_remarks();
+    if name.is_empty() {
+        remarks.remove(&peer_id);
+    } else {
+        remarks.insert(
+            peer_id,
+            RemarkEntry {
+                name: name.to_string(),
+                key: peer_key.unwrap_or_default(),
+                peer: peer_name,
+            },
+        );
+    }
+    save_remarks(&remarks)?;
+    Ok(remarks)
+}
+
 /// 本机的身份验证状态：公钥、是否只信任已验证的设备（界面展示用）。
 #[derive(Serialize, Clone)]
 pub(crate) struct AuthInfo {
@@ -582,4 +665,23 @@ pub(crate) fn install_app() -> Result<InstallState, String> {
 #[tauri::command]
 pub(crate) fn uninstall_app() -> Result<InstallState, String> {
     installer::uninstall_app()
+}
+
+#[cfg(test)]
+mod remark_tests {
+    use super::*;
+
+    fn entry(key: &str) -> RemarkEntry {
+        RemarkEntry { name: "老王".into(), key: key.into(), peer: "wang-pc".into() }
+    }
+
+    #[test]
+    fn remark_entry_round_trips_through_json_and_skips_empty() {
+        let v = serde_json::json!({"name": "老王", "key": "abc", "peer": "wang-pc"});
+        assert_eq!(remark_entry(&v), Some(entry("abc")));
+        let legacy = serde_json::json!({"name": "老王"});
+        assert_eq!(remark_entry(&legacy).unwrap().key, "");
+        assert_eq!(remark_entry(&serde_json::json!({"name": ""})), None);
+        assert_eq!(remark_entry(&serde_json::json!({"key": "abc"})), None);
+    }
 }

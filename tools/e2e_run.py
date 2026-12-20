@@ -265,6 +265,13 @@ def run_main(app_bin, probe_bin):
         check("V18f 严格模式下已验证的对端仍在线", page.wait("v18-strict-keeps-verified", 20))
         check("V18g 严格模式可关闭", page.wait("v18-strict-off-ok", 10))
         check("V18h 取消信任后列表清空", page.wait("v18-untrust-ok", 10))
+        # ---- v0.18：设备备注 ----
+        check("V18i 设置备注后机器列表显示备注并带出原名", page.wait("v18b-remark-ok", 20))
+        if page.wait("v18b-remark-view", 10):
+            time.sleep(1)
+            shot_window(WORK / "remark.png")
+        check("V18j 公钥对不上的备注不显示", page.wait("v18b-remark-keycheck-ok", 10))
+        check("V18k 清除备注后恢复对方的名字", page.wait("v18b-remark-clear-ok", 10))
         page.assert_at("at-deploy", r"目标电脑", "R19 软件部署页渲染")
         check("R19b 部署页列出在线设备", page.wait("deploy-targets-ok", 20))
 
