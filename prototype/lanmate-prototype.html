@@ -923,18 +923,23 @@ svg.ic-s{width:16px;height:16px}
               <div class="s-ctrl"><button class="switch on" id="setAutoRecv" onclick="showToast('原型演示：切换自动接收')"></button></div>
             </div>
             <div class="set-row">
+              <div class="s-ico"><svg class="ic ic-s"><use href="#ic-shield"/></svg></div>
+              <div class="s-main"><div class="s-name">只信任已验证的设备</div><div class="s-desc">每台设备的身份都带密钥签名，冒充别人的消息会被直接丢弃；打开后连不带签名的旧版本设备也不通信，最安全，但还在用旧版本的同事会看不到这台电脑</div></div>
+              <div class="s-ctrl"><button class="switch" id="setAuthStrict" data-bool="auth_strict" onclick="showToast('原型演示：切换只信任已验证的设备')"></button></div>
+            </div>
+            <div class="set-row">
               <div class="s-ico"><svg class="ic ic-s"><use href="#ic-x"/></svg></div>
               <div class="s-main"><div class="s-name">不接收文件</div><div class="s-desc">拒收对方批量分发的文件和浏览器上传，对方会收到提示；聊天和手动下载不受影响</div></div>
               <div class="s-ctrl"><button class="switch" id="setBlockIncoming" data-bool="block_incoming" onclick="showToast('原型演示：切换不接收文件')"></button></div>
             </div>
             <div class="set-row">
               <div class="s-ico"><svg class="ic ic-s"><use href="#ic-deploy"/></svg></div>
-              <div class="s-main"><div class="s-name">允许远程部署</div><div class="s-desc">别人可以把安装包部署到这台电脑；关闭时对方发来的安装包只作为普通文件通知，不会自动接收</div></div>
+              <div class="s-main"><div class="s-name">允许远程部署</div><div class="s-desc">别人可以把安装包部署到这台电脑；关闭时对方发来的安装包只作为普通文件通知，不会自动接收。只有发送方身份经过验证（v0.18 及以上）的部署包才会被接收</div></div>
               <div class="s-ctrl"><button class="switch" id="setAllowDeploy" data-bool="allow_deploy" onclick="showToast('原型演示：切换允许远程部署')"></button></div>
             </div>
             <div class="set-row" id="deployExecRow">
               <div class="s-ico"><svg class="ic ic-s"><use href="#ic-deploy"/></svg></div>
-              <div class="s-main"><div class="s-name">自动运行安装程序</div><div class="s-desc">收到部署包后自动静默安装（仅 Windows 的 exe、msi）；关闭时只下载到接收目录，不运行</div></div>
+              <div class="s-main"><div class="s-name">自动运行安装程序</div><div class="s-desc">收到部署包后自动静默安装（仅 Windows 的 exe、msi）；关闭时只下载到接收目录，不运行。注意：这等于允许同事在这台电脑上运行程序，只在自己完全信任的网络里打开</div></div>
               <div class="s-ctrl"><button class="switch" id="setDeployExec" data-bool="deploy_execute" onclick="showToast('原型演示：切换自动运行安装程序')"></button></div>
             </div>
             <div class="set-row">

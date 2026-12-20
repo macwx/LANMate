@@ -58,6 +58,12 @@ fn decode_output(bytes: &[u8]) -> String {
     cow.into_owned()
 }
 
+/// 这个端口是不是蓝莓特的（消息或文件站）。按当前生效的端口判断：
+/// 端口可以用环境变量改（同机多实例联测），写死默认值会让改过端口的设备在扫描里认不出来。
+pub fn is_lanmate_port(port: u16) -> bool {
+    port == crate::tcp_port() || port == crate::http_port()
+}
+
 /// 扫描 /24 网段：并发 TCP connect 探测指定端口（无需管理员权限）。
 /// `on_progress(done, total)` 每 32 项回调一次，供前端进度条。
 pub fn scan_subnet(
@@ -120,7 +126,7 @@ pub fn scan_subnet(
         });
         e.ports.push(port);
         e.ms = e.ms.min(ms.max(1));
-        if port == crate::TCP_PORT || port == crate::HTTP_PORT {
+        if is_lanmate_port(port) {
             e.lanmate = true;
         }
     }
@@ -728,6 +734,15 @@ pub fn run_tracert(host: &str, mut on_line: impl FnMut(String)) -> Result<(), St
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// 网段扫描里「是不是蓝莓特」按当前生效的端口判断（端口可以用环境变量改）。
+    #[test]
+    fn lanmate_ports_follow_the_configured_values() {
+        assert!(is_lanmate_port(crate::tcp_port()));
+        assert!(is_lanmate_port(crate::http_port()));
+        assert!(!is_lanmate_port(80));
+        assert!(!is_lanmate_port(445));
+    }
 
     #[test]
     fn valid_host_accepts_ip_and_rejects_junk() {

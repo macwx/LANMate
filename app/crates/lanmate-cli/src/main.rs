@@ -107,6 +107,7 @@ fn resolve_target(spec: &str, tcp_port: u16) -> Result<PeerInfo, String> {
             http_port: lanmate_core::HTTP_PORT,
             status: None,
             signature: None,
+            auth: None,
         });
     }
     let found = discover(Duration::from_secs(3));
@@ -418,7 +419,7 @@ mod tests {
         assert_eq!(items.len(), 2);
         assert_eq!(items[0].1, "单文件.txt");
         assert_eq!(items[1].1, "资料.zip");
-        let mut zip = zip::ZipArchive::new(std::fs::File::open(&items[1].0).unwrap()).unwrap();
+        let zip = zip::ZipArchive::new(std::fs::File::open(&items[1].0).unwrap()).unwrap();
         let mut names: Vec<String> = zip.file_names().map(|s| s.to_string()).collect();
         names.sort();
         assert_eq!(names, vec!["a.txt", "子目录/b.txt"]);

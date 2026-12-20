@@ -1,6 +1,8 @@
 //! 对端发现：UDP 广播（主）+ HTTP 兜底（辅），心跳超时下线。
 //!
-//! 广播报文：magic "LANMATE" + '\n' + JSON(PeerInfo)。
+//! 广播报文：magic "LANMATE" + '\n' + JSON(`{"v": 协议版本, "peer": 身份}`)。
+//! 身份里带节点公钥（`auth`）、时间戳（`auth_ts`）和签名（`auth_sig`），见 `identity` 模块：
+//! 签名无效的广播直接丢弃；不带签名的旧版本对端按「未验证」处理（可配置为不收）。
 //!
 //! 兜底发现（借鉴 LocalSend 的做法）：广播在某些网络里不通（企业 Wi-Fi 禁广播、
 //! 系统拦截 UDP 等），此时本机连续 12 秒收不到任何邻居的广播，就逐个 IP 向网段内
@@ -22,6 +24,7 @@ use crate::config::{
     load_or_create_node_id,
 };
 use crate::error::Result;
+use crate::identity::{self, Verified};
 use crate::peer::{PeerInfo, PeerTable};
 use crate::platform::{arch_id, display_user, hostname, os_id};
 use crate::util::broadcast_addrs;
@@ -36,14 +39,14 @@ pub fn encode_packet(peer: &PeerInfo) -> Vec<u8> {
     v.push(b'\n');
     let body = json!({
         "v": PROTOCOL_VERSION,
-        "peer": peer,
+        "peer": identity::encode_peer_envelope(peer),
     });
     v.extend_from_slice(body.to_string().as_bytes());
     v
 }
 
-/// 解码发现报文，magic 不匹配返回 None。
-pub fn decode_packet(buf: &[u8]) -> Option<PeerInfo> {
+/// 解码发现报文里的身份 JSON（不做签名校验），magic 或协议版本不匹配返回 None。
+fn decode_envelope(buf: &[u8]) -> Option<serde_json::Value> {
     let magic_len = DISCOVERY_MAGIC.len();
     if buf.len() <= magic_len + 1 || &buf[..magic_len] != DISCOVERY_MAGIC.as_bytes() {
         return None;
@@ -52,7 +55,46 @@ pub fn decode_packet(buf: &[u8]) -> Option<PeerInfo> {
     if v.get("v")?.as_u64()? != PROTOCOL_VERSION as u64 {
         return None;
     }
-    serde_json::from_value(v.get("peer")?.clone()).ok()
+    v.get("peer").cloned()
+}
+
+/// 解码发现报文，magic 不匹配返回 None。只解析身份、不校验签名；
+/// 需要把对端放进在线表时用 [`admit_packet`]。
+pub fn decode_packet(buf: &[u8]) -> Option<PeerInfo> {
+    decode_envelope(buf).and_then(|v| serde_json::from_value(v).ok())
+}
+
+/// 校验一份身份报文并决定是否放进在线表：
+/// - 签名有效：进表，并记下该节点「见过带签名的身份」；
+/// - 不带签名的旧版本对端：进表，但该节点之前出现过带签名的身份、或本机开了
+///   「只信任已验证的设备」时不进；
+/// - 签名无效 / 过期：不进。
+///
+/// 调用方拿到返回的身份后可以改地址（地址不参与签名），再 [`PeerTable::upsert`]。
+pub fn admit_peer(envelope: &serde_json::Value, peers: &PeerTable) -> Option<PeerInfo> {
+    let strict = identity::strict_mode();
+    match identity::decode_peer_envelope(envelope) {
+        Verified::Verified(p) => peers.upsert_verified(p.clone(), true, strict).then_some(p),
+        Verified::Legacy(p) => peers.upsert_verified(p.clone(), false, strict).then_some(p),
+        Verified::Invalid => None,
+    }
+}
+
+/// 校验并登记一个发现报文（UDP 广播）。地址以报文来源为准，不参与签名；
+/// 自己的广播（`id == self_id`）不进表。
+pub fn admit_packet(buf: &[u8], src: IpAddr, self_id: &str, peers: &PeerTable) -> bool {
+    let Some(env) = decode_envelope(buf) else {
+        return false;
+    };
+    if env.get("id").and_then(|v| v.as_str()) == Some(self_id) {
+        return false; // 忽略自己
+    }
+    let Some(mut p) = admit_peer(&env, peers) else {
+        return false;
+    };
+    p.addr = src; // 以来源 IP 为准，防止 NAT/多网卡错配
+    peers.upsert(p);
+    true
 }
 
 /// 发现服务运行句柄。drop 不会自动停线程，请调用 `stop()`。
@@ -106,6 +148,7 @@ pub fn self_info(user: Option<String>) -> PeerInfo {
         http_port: crate::http_port(),
         status: Some("online".into()),
         signature: None,
+        auth: Some(identity::NodeKey::current().public_hex()),
     }
 }
 
@@ -120,6 +163,14 @@ pub fn start_shared(self_peer: Arc<Mutex<PeerInfo>>) -> Result<DiscoveryHandle> 
 
     let sock2 = Socket::new(Domain::IPV4, Type::DGRAM, Some(Protocol::UDP))?;
     sock2.set_reuse_address(true)?; // 同机多实例共存（Windows 广播包会复制给所有绑定者）
+    // macOS / Linux 上只开 REUSE_ADDRESS 时，第二个进程绑同一端口会报「端口已被占用」。
+    // 正常使用时不需要（同机跑两个实例没有意义，第二个会提示端口占用）；联测时应用和探针
+    // 要各绑一个，用 LANMATE_REUSE_PORT=1 让它们共存。此时两个套接字分摊广播包，
+    // 它们之间靠 HTTP 兜底登记互相发现（慢十几秒），不影响与其它机器的 UDP 发现。
+    #[cfg(unix)]
+    if std::env::var_os("LANMATE_REUSE_PORT").is_some() {
+        let _ = sock2.set_reuse_port(true);
+    }
     sock2.set_broadcast(true)?;
     sock2.set_read_timeout(Some(Duration::from_millis(500)))?;
     let bind_addr = SocketAddr::from(([0, 0, 0, 0], crate::udp_port()));
@@ -182,12 +233,7 @@ pub fn start_shared(self_peer: Arc<Mutex<PeerInfo>>) -> Result<DiscoveryHandle> 
                 }
                 match sock_rx.recv_from(&mut buf) {
                     Ok((n, src)) => {
-                        if let Some(mut p) = decode_packet(&buf[..n]) {
-                            if p.id == self_id_rx {
-                                continue; // 忽略自己
-                            }
-                            p.addr = src.ip(); // 以来源 IP 为准，防止 NAT/多网卡错配
-                            peers_rx.upsert(p);
+                        if admit_packet(&buf[..n], src.ip(), &self_id_rx, &peers_rx) {
                             // 收到邻居的广播说明广播可用，兜底扫描可以歇着
                             last_udp_rx_rx
                                 .store(started.elapsed().as_millis() as u64, Ordering::SeqCst);
@@ -279,6 +325,10 @@ pub fn listen(duration: Duration) -> Vec<PeerInfo> {
         return Vec::new();
     };
     let _ = sock2.set_reuse_address(true);
+    #[cfg(unix)]
+    if std::env::var_os("LANMATE_REUSE_PORT").is_some() {
+        let _ = sock2.set_reuse_port(true);
+    }
     let _ = sock2.set_read_timeout(Some(Duration::from_millis(300)));
     if sock2
         .bind(&SocketAddr::from(([0, 0, 0, 0], crate::udp_port())).into())
@@ -291,10 +341,7 @@ pub fn listen(duration: Duration) -> Vec<PeerInfo> {
     let mut buf = [0u8; 2048];
     while Instant::now() < deadline {
         if let Ok((n, src)) = sock.recv_from(&mut buf) {
-            if let Some(mut p) = decode_packet(&buf[..n]) {
-                p.addr = src.ip();
-                table.upsert(p);
-            }
+            admit_packet(&buf[..n], src.ip(), "", &table);
         }
     }
     table.snapshot()
@@ -395,14 +442,31 @@ mod tests {
         }
         drop(probe_sock);
 
-        let mut mk = |suffix: &str| {
+        let mk = |suffix: &str| {
             let mut p = self_info(None);
             p.id = format!("{}-{}", p.id, suffix);
             p.user = format!("节点{}", suffix);
-            start(p).expect("启动发现实例")
+            start(p)
         };
-        let mut a = mk("a");
-        let mut b = mk("b");
+        // macOS 26 / 部分 Linux 只开 SO_REUSEADDR 时第二个实例绑不上同一端口：无从同机双实例，按环境不支持跳过
+        // （正式使用不需要同机跑两个：第二个会提示端口占用）
+        let mut a = match mk("a") {
+            Ok(h) => h,
+            Err(crate::error::LanError::Io(ref io)) if io.kind() == std::io::ErrorKind::AddrInUse => {
+                eprintln!("跳过：当前系统不允许两个实例绑定同一 UDP 端口（{io}）");
+                return;
+            }
+            Err(e) => panic!("启动发现实例: {e}"),
+        };
+        let mut b = match mk("b") {
+            Ok(h) => h,
+            Err(crate::error::LanError::Io(ref io)) if io.kind() == std::io::ErrorKind::AddrInUse => {
+                a.stop();
+                eprintln!("跳过：当前系统不允许两个实例绑定同一 UDP 端口（{io}）");
+                return;
+            }
+            Err(e) => panic!("启动发现实例: {e}"),
+        };
 
         // 最多等 8 秒（announce 间隔 2s，超时阈值 10s）
         let mut ok = false;
