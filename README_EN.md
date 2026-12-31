@@ -6,7 +6,7 @@
 
 Pure P2P · No Server · No Account · Ready Out of the Box
 
-English | [简体中文](README.md)
+English | [简体中文](README.md) | [Website](https://lanmate.macw.cc)
 
 [![License](https://img.shields.io/badge/License-MIT-orange.svg)](LICENSE)
 [![Platform](https://img.shields.io/badge/Platform-Windows%20%7C%20macOS%20%7C%20Linux-blue)](https://github.com/macwx/LANMate/releases)
@@ -24,6 +24,8 @@ If this project helps you, please give it a **Star** ⭐ to support open source!
 ## Introduction
 
 **LanMate** is a communication manager that runs entirely inside your local network. It requires no server, no account registration, and has no admin roles — every computer on the LAN is an equal peer. Install it and computers discover each other automatically, ready for chat and file transfer.
+
+Website: [lanmate.macw.cc](https://lanmate.macw.cc) — browse all features and screenshots, and download installers directly.
 
 Typical scenarios:
 
@@ -166,7 +168,7 @@ lanMate/
 
 ### Option 1: Download
 
-Installers are built by GitHub Actions; pick the one for your OS on the [Releases](https://github.com/macwx/LANMate/releases) page, or use a package manager:
+Installers are built by GitHub Actions. Download directly from the website [lanmate.macw.cc](https://lanmate.macw.cc/#download) or pick the one for your OS on the [Releases](https://github.com/macwx/LANMate/releases) page, or use a package manager:
 
 ```sh
 brew install --cask macwx/tap/lanmate        # macOS (Homebrew)
@@ -309,6 +311,7 @@ On Linux and macOS, make the downloaded CLI executable first: `chmod +x lanmate-
 
 - GitHub: [@macwx](https://github.com/macwx)
 - Blog: [www.macw.cc](https://www.macw.cc)
+- Website: [lanmate.macw.cc](https://lanmate.macw.cc)
 
 ## Cloud Hosting (Referral)
 

@@ -6,7 +6,7 @@
 
 纯 P2P · 无服务器 · 无账号 · 开箱即用
 
-[English](README_EN.md) | 简体中文
+[English](README_EN.md) | 简体中文 | [官网](https://lanmate.macw.cc)
 
 [![License](https://img.shields.io/badge/License-MIT-orange.svg)](LICENSE)
 [![Platform](https://img.shields.io/badge/Platform-Windows%20%7C%20macOS%20%7C%20Linux-blue)](https://github.com/macwx/LANMate/releases)
@@ -24,6 +24,8 @@
 ## 简介
 
 **LanMate** 是一款运行在局域网内的通信管理器。它不依赖任何服务器、不需要注册账号、没有管理员角色——局域网内的每台电脑都是平等的节点，装上就能互相发现、聊天、传文件。
+
+官网：[lanmate.macw.cc](https://lanmate.macw.cc)（在线预览全部功能与界面，直接下载各平台安装包）。
 
 适合的场景：
 
@@ -167,7 +169,7 @@ lanMate/
 
 ### 方式一：下载安装包
 
-安装包由 GitHub Actions 自动构建，在 [Releases](https://github.com/macwx/LANMate/releases) 按系统选择，也可以用包管理器安装：
+安装包由 GitHub Actions 自动构建，可在官网 [lanmate.macw.cc](https://lanmate.macw.cc/#download) 一键直连下载，或到 [Releases](https://github.com/macwx/LANMate/releases) 按系统选择，也可以用包管理器安装：
 
 ```sh
 brew install --cask macwx/tap/lanmate        # macOS（Homebrew）
@@ -310,6 +312,7 @@ Linux 和 macOS 的版本从 Release 下载后需要先加上可执行权限：`
 
 - GitHub：[@macwx](https://github.com/macwx)
 - 博客：[www.macw.cc](https://www.macw.cc)
+- 官网：[lanmate.macw.cc](https://lanmate.macw.cc)
 
 ## 云服务器推荐
 
