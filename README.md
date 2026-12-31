@@ -309,6 +309,14 @@ Linux 和 macOS 的版本从 Release 下载后需要先加上可执行权限：`
 - GitHub：[@macwx](https://github.com/macwx)
 - 博客：[www.macw.cc](https://www.macw.cc)
 
+## 云服务器推荐
+
+<a href="https://curl.qcloud.com/eCsWLplz"><img src="docs/promo/tencent-cloud-promo.png" alt="腾讯云云产品特惠" width="980"></a>
+
+作者的博客、接口网关与文件服务都跑在腾讯云上。如果你也需要云服务器、对象存储、CDN、短信等云产品，从下面这个链接进入购买即可——价格与官网一致，我会拿到少量推广返佣，用来补贴服务器和域名开销：
+
+👉 [https://curl.qcloud.com/eCsWLplz](https://curl.qcloud.com/eCsWLplz)
+
 ## 致谢
 
 - [Tauri](https://tauri.app/) — 轻量跨平台桌面框架

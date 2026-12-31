@@ -308,6 +308,12 @@ On Linux and macOS, make the downloaded CLI executable first: `chmod +x lanmate-
 - GitHub: [@macwx](https://github.com/macwx)
 - Blog: [www.macw.cc](https://www.macw.cc)
 
+## Cloud Hosting (Referral)
+
+<a href="https://curl.qcloud.com/eCsWLplz"><img src="docs/promo/tencent-cloud-promo.png" alt="Tencent Cloud promotions" width="980"></a>
+
+The author's blog, API gateway and file services all run on Tencent Cloud. If you need cloud servers, object storage, CDN or SMS in mainland China, use the link below — you pay the same price, and the project receives a small referral commission that helps cover server and domain costs:/n/n👉 [https://curl.qcloud.com/eCsWLplz](https://curl.qcloud.com/eCsWLplz)
+
 ## Acknowledgements
 
 - [Tauri](https://tauri.app/) — lightweight cross-platform desktop framework
