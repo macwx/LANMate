@@ -13,6 +13,8 @@
 [![Rust](https://img.shields.io/badge/Core-Rust-DEA584?logo=rust)](https://www.rust-lang.org/)
 [![Tauri](https://img.shields.io/badge/UI-Tauri%202-FFC131?logo=tauri)](https://tauri.app/)
 
+<img src="docs/promo/lanmate-poster-16x9.png" alt="LANMate 局域网通信管理器" width="820">
+
 如果这个项目对你有帮助，请点一个 **Star** ⭐ 支持开源！
 
 </div>

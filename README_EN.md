@@ -13,6 +13,8 @@ English | [简体中文](README.md)
 [![Rust](https://img.shields.io/badge/Core-Rust-DEA584?logo=rust)](https://www.rust-lang.org/)
 [![Tauri](https://img.shields.io/badge/UI-Tauri%202-FFC131?logo=tauri)](https://tauri.app/)
 
+<img src="docs/promo/lanmate-poster-16x9.png" alt="LANMate LAN Communication Manager" width="820">
+
 If this project helps you, please give it a **Star** ⭐ to support open source!
 
 </div>
