@@ -29,7 +29,7 @@ $script:PASS = @(); $script:FAIL = @()
 function Check($name,$cond){ if($cond){$script:PASS+=$name;Write-Output "[PASS] $name"}else{$script:FAIL+=$name;Write-Output "[FAIL] $name"} }
 # 收件箱（v0.13 起）会把测试下载的 1.png 记进用户真实的聊天历史库：开跑前和结束后各清一次，只删这一条测试记录
 function Clear-E2eInboxRows {
-    python -c "import sqlite3,os; p=os.path.join(os.environ.get('LANMATE_CONFIG_DIR') or os.path.expandvars(r'%APPDATA%\lanmate'),'chat_history.db'); con=sqlite3.connect(p) if os.path.exists(p) else None; has=con.execute('SELECT 1 FROM sqlite_master WHERE type LIKE ? AND name=?',('table','received')).fetchone() if con else None; print('deleted', con.execute('DELETE FROM received WHERE name=?',('1.png',)).rowcount if has else 0, 'inbox test rows'); con and con.commit(); con and con.close()"
+    python -c "import sqlite3,os; p=os.path.join(os.environ.get('LANMATE_CONFIG_DIR') or os.path.expandvars(r'%APPDATA%\lanmate'),'chat_history.db'); con=sqlite3.connect(p) if os.path.exists(p) else None; has=con.execute('SELECT 1 FROM sqlite_master WHERE type LIKE ? AND name=?',('table','received')).fetchone() if con else None; print('deleted', con.execute('DELETE FROM received WHERE name=? OR name LIKE ?',('1.png','1 (%')).rowcount if has else 0, 'inbox test rows'); con and con.commit(); con and con.close()"
 }
 function ReadProbeLog { if(Test-Path $LOG){ [System.IO.File]::ReadAllText($LOG, [System.Text.Encoding]::UTF8) } else { "" } }
 function PollLog($pattern,$tries){ for($i=0;$i -lt $tries;$i++){ if((ReadProbeLog) -match $pattern){ return $true }; Start-Sleep -Seconds 2 } return $false }
@@ -154,6 +154,17 @@ Check "R9b done record carries local path" (Wait-Trace $h "v82-path:[A-Za-z]:\\"
 Check "R20 inbox records the downloaded file with its path" (Wait-Trace $h "inbox-ok" 20)
 Assert-At $h "at-dispatch" "已送达" "R7d dispatch page shows delivered"
 Assert-At $h "at-settings" "关于" "R8 settings modal renders (about)"
+Check "V18a settings has the auth_strict switch" (Wait-Trace $h "v18-strict-switch-present" 20)
+Check "V18b switch is off by default" (Wait-Trace $h "v18-strict-switch-off-by-default" 10)
+Check "V18c peer identity carries a verified public key" (Wait-Trace $h "v18-peer-verified" 20)
+Check "V18d trust is recorded by public key" (Wait-Trace $h "v18-trust-key-ok" 20)
+Check "V18e strict mode can be turned on" (Wait-Trace $h "v18-strict-on-ok" 10)
+Check "V18f verified peer stays online in strict mode" (Wait-Trace $h "v18-strict-keeps-verified" 20)
+Check "V18g strict mode can be turned off" (Wait-Trace $h "v18-strict-off-ok" 10)
+Check "V18h untrust clears the list" (Wait-Trace $h "v18-untrust-ok" 10)
+Check "V18i remark shows in machine list with original name" (Wait-Trace $h "v18b-remark-ok" 20)
+Check "V18j remark is hidden when the key does not match" (Wait-Trace $h "v18b-remark-keycheck-ok" 10)
+Check "V18k clearing the remark restores the peer name" (Wait-Trace $h "v18b-remark-clear-ok" 10)
 Assert-At $h "at-deploy" "目标电脑" "R19 deploy page renders"
 Check "R19b deploy page lists online devices" (Wait-Trace $h "deploy-targets-ok" 20)
 Shot "v23-headless-final.png"

@@ -22,7 +22,7 @@ pub async fn wall_open(app: AppHandle) -> Result<(), String> {
         .inner_size(1280.0, 720.0)
         .decorations(false)
         .always_on_top(true);
-    if let Some(args) = crate::browser_args_of(&app) {
+    if let Some(args) = crate::nettools::browser_args_of(&app) {
         builder = builder.additional_browser_args(&args);
     }
     builder

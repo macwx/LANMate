@@ -25,6 +25,7 @@ Thumbs.db
 
 # E2E 测试临时产物（不入库）
 tools/e2e_*
+!tools/e2e_run.py
 tools/probe.err
 tools/probe_recv/
 tools/e2e_shots/

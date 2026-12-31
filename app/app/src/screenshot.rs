@@ -98,7 +98,7 @@ pub async fn open_screenshot_window(
     .always_on_top(true)
     .resizable(false)
     .focused(true);
-    if let Some(args) = crate::browser_args_of(&app) {
+    if let Some(args) = crate::nettools::browser_args_of(&app) {
         builder = builder.additional_browser_args(&args);
     }
     builder

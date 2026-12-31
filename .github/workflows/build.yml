@@ -82,12 +82,29 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev libssl-dev build-essential pkg-config
 
-      # 核心协议层单测（发现 / 消息 / 文件站 / 网络工具）。
-      # 发现与 ping 类测试依赖运行器网络环境，非 Windows 平台先作为参考信息，不阻断打包。
+      # 核心协议层单测（发现 / 消息 / 文件站 / 身份认证 / 网络工具），所有平台都阻断。
+      # 两项测试依赖运行器的网络环境（UDP 广播路由、回环 ping）：非 Windows 平台跳过它们，其余必须通过。
       - name: Core unit tests
         working-directory: app
-        continue-on-error: ${{ runner.os != 'Windows' }}
-        run: cargo test --locked -p lanmate-core
+        shell: bash
+        run: |
+          set -euo pipefail
+          skip=()
+          if [ "${{ runner.os }}" != "Windows" ]; then
+            skip=(--skip two_instances_mutual_discovery --skip ping_once_loopback_returns_ms --skip ping_loopback_contains_ttl)
+          fi
+          cargo test --locked -p lanmate-core -- "${skip[@]}"
+
+      # 静态检查与桌面端单测（快捷方式 / 自启 / 自更新置换 / 部署包识别）：
+      # 桌面壳在 Linux 上依赖 WebKitGTK，所以放在系统依赖之后
+      - name: Clippy
+        working-directory: app
+        # 只拦「正确性 / 可疑写法 / 性能」三类（真正可能是 bug 的）；风格类提示保持警告，不阻断
+        run: cargo clippy --locked --workspace --all-targets -- -D clippy::correctness -D clippy::suspicious -D clippy::perf
+
+      - name: Desktop app unit tests
+        working-directory: app
+        run: cargo test --locked -p lanmate-app
 
       - name: Install Tauri CLI
         run: npm install -g @tauri-apps/cli@^2
