@@ -1,6 +1,6 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "蓝莓特LANMate",
+  "productName": "LanMate",
   "version": "0.17.1",
   "identifier": "com.lanmate.app",
   "build": {
@@ -10,7 +10,7 @@
     "withGlobalTauri": true,
     "windows": [
       {
-        "title": "蓝莓特 LANMate",
+        "title": "LanMate",
         "width": 1180,
         "height": 760,
         "minWidth": 960,

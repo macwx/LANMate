@@ -6,7 +6,7 @@
 //! 系统拦截 UDP 等），此时本机连续 12 秒收不到任何邻居的广播，就逐个 IP 向网段内
 //! 机器的文件站发 `POST /announce` 登记自己：对方返回它的身份并互相进入在线表。
 //! 靠兜底找到的邻居每 5 秒重新登记一次保活；全量扫描按 12s → 22s → 42s → 62s → 每 60 秒
-//! 的节奏进行，广播恢复后停止。旧版本蓝莓特的文件站没有该接口，会被自然跳过。
+//! 的节奏进行，广播恢复后停止。旧版本LanMate的文件站没有该接口，会被自然跳过。
 
 use std::collections::BTreeSet;
 use std::net::{IpAddr, Ipv4Addr, SocketAddr, UdpSocket};
@@ -171,6 +171,7 @@ pub fn start_shared(self_peer: Arc<Mutex<PeerInfo>>) -> Result<DiscoveryHandle> 
     let stop_rx = stop.clone();
     let peers_rx = peers.clone();
     let self_id_rx = self_id.clone();
+    let self_peer_rx = self_peer.clone();
     let last_udp_rx_rx = last_udp_rx.clone();
     let listener = std::thread::Builder::new()
         .name("lanmate-discovery-rx".into())
@@ -186,8 +187,20 @@ pub fn start_shared(self_peer: Arc<Mutex<PeerInfo>>) -> Result<DiscoveryHandle> 
                             if p.id == self_id_rx {
                                 continue; // 忽略自己
                             }
+                            let is_new = peers_rx.get(&p.id).is_none();
                             p.addr = src.ip(); // 以来源 IP 为准，防止 NAT/多网卡错配
                             peers_rx.upsert(p);
+                            // 首次见到的新邻居立刻单播回一个 announce（类似 LocalSend 的 register 回执）：
+                            // 对方无需等下一轮广播即可看到本机。只在 is_new 时回，避免双方互回成环。
+                            if is_new {
+                                let mut me = self_peer_rx.lock().unwrap().clone();
+                                me.addr = crate::util::advertised_local_addr()
+                                    .unwrap_or_else(|| "127.0.0.1".parse().unwrap());
+                                let _ = sock_rx.send_to(
+                                    &encode_packet(&me),
+                                    SocketAddr::new(src.ip(), crate::udp_port()),
+                                );
+                            }
                             // 收到邻居的广播说明广播可用，兜底扫描可以歇着
                             last_udp_rx_rx
                                 .store(started.elapsed().as_millis() as u64, Ordering::SeqCst);

@@ -105,8 +105,8 @@ Check "T1a install_app created install + both shortcuts" (Wait-Trace $h "E2E:v7-
 
 # cross-verify on the real filesystem (do not trust trace alone)
 $installExe = "$env:LOCALAPPDATA\Programs\LANMate\lanmate-app.exe"
-$desktopLnk = Join-Path ([Environment]::GetFolderPath("Desktop")) "蓝莓特 LANMate.lnk"
-$startLnk   = "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\蓝莓特 LANMate.lnk"
+$desktopLnk = Join-Path ([Environment]::GetFolderPath("Desktop")) "LanMate.lnk"
+$startLnk   = "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\LanMate.lnk"
 Check "T1b installed exe exists on disk" (Test-Path $installExe)
 Check "T1c desktop shortcut exists on disk" (Test-Path $desktopLnk)
 Check "T1d start-menu shortcut exists on disk" (Test-Path $startLnk)

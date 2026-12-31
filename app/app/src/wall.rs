@@ -18,7 +18,7 @@ pub async fn wall_open(app: AppHandle) -> Result<(), String> {
     }
     // 浏览器启动参数必须和主窗口一致：同一份数据目录下参数不同，WebView2 会拒绝再建一个环境
     let mut builder = WebviewWindowBuilder::new(&app, WALL_LABEL, WebviewUrl::App("wall.html".into()))
-        .title("蓝莓特 · 大屏模式")
+        .title("LanMate · 大屏模式")
         .inner_size(1280.0, 720.0)
         .decorations(false)
         .always_on_top(true);

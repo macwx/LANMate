@@ -2102,7 +2102,7 @@ fn main() {
             let menu = Menu::with_items(app, &[&show_i, &quit_i])?;
             TrayIconBuilder::with_id("main-tray")
                 .icon(app.default_window_icon().unwrap().clone())
-                .tooltip("蓝莓特 LANMate")
+                .tooltip("LanMate")
                 .menu(&menu)
                 .show_menu_on_left_click(false)
                 .on_menu_event(|app, ev| match ev.id.as_ref() {
@@ -2126,6 +2126,7 @@ fn main() {
             // 1. UDP 发现
             let discovery = lanmate_core::discovery::start_shared(self_peer.clone())
                 .map_err(|e| format!("启动发现服务失败（请检查防火墙/端口 43110 占用）: {e}"))?;
+            let peers_watch = discovery.peers.clone();
 
             // 2. TCP 消息服务 → 入站消息推给前端
             let (tx, rx) = mpsc::channel::<(SocketAddr, Inbound)>();
@@ -2287,6 +2288,38 @@ fn main() {
                 store,
                 tls,
             });
+
+            // 截图选区窗口的预抓屏缓存（先抓屏再开窗，避免截到窗口自己）
+            app.manage(screenshot::ShotCache::default());
+            // 对端列表变化时推事件给前端立即刷新（前端 2s 轮询仅作兜底）
+            {
+                let handle = app.handle().clone();
+                let watch = peers_watch.clone();
+                std::thread::spawn(move || {
+                    let mut last: Vec<String> = Vec::new();
+                    loop {
+                        std::thread::sleep(std::time::Duration::from_millis(500));
+                        let sig: Vec<String> = watch
+                            .snapshot()
+                            .iter()
+                            .map(|p| {
+                                format!(
+                                    "{}|{}|{}|{}",
+                                    p.id,
+                                    p.user,
+                                    p.addr,
+                                    p.status.clone().unwrap_or_default()
+                                )
+                            })
+                            .collect();
+                        if sig != last {
+                            last = sig;
+                            let _ = handle.emit("peers-changed", ());
+                        }
+                    }
+                });
+            }
+
 
             // 静默启动：开机自启带 --hidden，或在设置里打开了「启动时不显示窗口」。
             // Linux 关闭即退出、托盘不一定可用，隐藏后可能找不回窗口，所以不处理。

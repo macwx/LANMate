@@ -3,7 +3,7 @@
 //! 路由：
 //! - GET /list        → 在架文件列表 JSON（不含本地路径）
 //! - GET /file/{id}   → 下载文件，支持 `Range: bytes=S-` / `bytes=S-E`
-//! - GET /info        → 本机身份 JSON（供兜底发现识别对方是不是蓝莓特）
+//! - GET /info        → 本机身份 JSON（供兜底发现识别对方是不是LanMate）
 //! - POST /announce   → 登记对端（请求体为对端身份 JSON），响应为本机身份。
 //!                      广播不通时，双方靠这一个请求互相进入在线表。
 
@@ -724,7 +724,7 @@ pub fn fetch_list(addr: SocketAddr, tls: Option<&str>) -> Result<Vec<FileOffer>>
 }
 
 /// 兜底发现：向对端文件站登记本机（POST /announce），对端会把本机加入它的在线表，
-/// 响应体是对端的身份。旧版本蓝莓特的文件站没有这个接口，返回 404，按失败处理即可。
+/// 响应体是对端的身份。旧版本LanMate的文件站没有这个接口，返回 404，按失败处理即可。
 pub fn announce(addr: SocketAddr, timeout: Duration, self_peer: &PeerInfo) -> Result<PeerInfo> {
     let mut s = TcpStream::connect_timeout(&addr, timeout)
         .map_err(|e| LanError::PeerUnreachable(format!("{addr}: {e}")))?;
@@ -1147,23 +1147,23 @@ mod tests {
             (st, String::from_utf8_lossy(&body).into_owned())
         };
         // 中文文件名；路径段被去掉，只保留文件名
-        let (status, body) = upload("../../日记 本.txt", "你好，蓝莓特".as_bytes());
+        let (status, body) = upload("../../日记 本.txt", "你好，LanMate".as_bytes());
         assert_eq!(status, 200, "{body}");
         assert!(body.contains("\"ok\":true"));
         assert_eq!(
             std::fs::read(up_dir.join("日记 本.txt")).unwrap(),
-            "你好，蓝莓特".as_bytes()
+            "你好，LanMate".as_bytes()
         );
         // 同名再传一次：自动编号，不覆盖已有文件
         let (status, _) = upload("日记 本.txt", b"second");
         assert_eq!(status, 200);
         assert_eq!(std::fs::read(up_dir.join("日记 本 (1).txt")).unwrap(), b"second");
-        assert_eq!(std::fs::read(up_dir.join("日记 本.txt")).unwrap(), "你好，蓝莓特".as_bytes());
+        assert_eq!(std::fs::read(up_dir.join("日记 本.txt")).unwrap(), "你好，LanMate".as_bytes());
         {
             let got = uploaded.lock().unwrap();
             assert_eq!(got.len(), 2, "每次上传成功都应触发一次回调");
             assert_eq!(got[0].0, up_dir.join("日记 本.txt"));
-            assert_eq!(got[0].1, "你好，蓝莓特".len() as u64);
+            assert_eq!(got[0].1, "你好，LanMate".len() as u64);
         }
         // 目录里不应残留临时文件
         let leftovers: Vec<String> = std::fs::read_dir(&up_dir)

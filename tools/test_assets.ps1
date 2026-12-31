@@ -80,7 +80,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File "$ROOT\tools\snap.ps1" -Proc
 # open probe asset modal
 ClickText $h "查看资产" | Out-Null
 $ok2 = $false
-for($i=0;$i -lt 10;$i++){ Start-Sleep -Seconds 1; $t=WindowText $h; if(($t -match "资产详情 · 测试-悟空") -and ($t -match "蓝莓特版本")){$ok2=$true;break} }
+for($i=0;$i -lt 10;$i++){ Start-Sleep -Seconds 1; $t=WindowText $h; if(($t -match "资产详情 · 测试-悟空") -and ($t -match "LanMate 版本")){$ok2=$true;break} }
 Write-Output "A2 probe asset modal via AssetQuery/AssetReport: $ok2"
 powershell -NoProfile -ExecutionPolicy Bypass -File "$ROOT\tools\snap.ps1" -ProcName lanmate-app -OutPath "$SHOTS\v13-asset-modal.png" 2>&1 | Out-Null
 

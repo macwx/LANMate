@@ -146,7 +146,7 @@ jobs:
           cli="$out/lanmate-cli"
           if [ "${{ runner.os }}" = "Windows" ]; then cli="$cli.exe"; fi
           cp "$cli" "dist/lanmate-cli-${{ matrix.name }}${cli##*lanmate-cli}"
-          # 用 Python 计算校验值：Windows 上的 openssl 打不开含中文的文件名（蓝莓特LANMate_…）
+          # 用 Python 计算校验值：Windows 上的 openssl 打不开含中文的文件名（LanMate_…）
           python - <<'EOF'
           import hashlib, os
           lines = []

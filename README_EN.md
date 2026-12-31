@@ -1,6 +1,6 @@
 <div align="center">
 
-# LANMate (蓝莓特)
+# LanMate
 
 **LAN Communication Manager · A Modern Open-source Alternative to FeiQ**
 
@@ -21,7 +21,7 @@ If this project helps you, please give it a **Star** ⭐ to support open source!
 
 ## Introduction
 
-**LANMate** (Chinese name: 蓝莓特, a phonetic play on "LANMate") is a communication manager that runs entirely inside your local network. It requires no server, no account registration, and has no admin roles — every computer on the LAN is an equal peer. Install it and computers discover each other automatically, ready for chat and file transfer.
+**LanMate** is a communication manager that runs entirely inside your local network. It requires no server, no account registration, and has no admin roles — every computer on the LAN is an equal peer. Install it and computers discover each other automatically, ready for chat and file transfer.
 
 Typical scenarios:
 

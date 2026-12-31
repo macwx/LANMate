@@ -21,7 +21,7 @@ const INSTALL_SUPPORTED: bool = !cfg!(target_os = "linux");
 
 /// macOS 应用包名（与 tauri.conf.json 的 productName 一致）。
 #[cfg(target_os = "macos")]
-const APP_BUNDLE: &str = "蓝莓特LANMate.app";
+const APP_BUNDLE: &str = "LanMate.app";
 
 #[derive(Serialize, Clone, Debug, PartialEq)]
 pub struct InstallState {
@@ -190,7 +190,7 @@ mod imp {
     }
 
     fn desktop_lnk_path() -> Option<PathBuf> {
-        dirs::desktop_dir().map(|d| d.join("蓝莓特 LANMate.lnk"))
+        dirs::desktop_dir().map(|d| d.join("LanMate.lnk"))
     }
 
     fn startmenu_lnk_path() -> Option<PathBuf> {
@@ -199,8 +199,26 @@ mod imp {
                 .join("Windows")
                 .join("Start Menu")
                 .join("Programs")
-                .join("蓝莓特 LANMate.lnk")
+                .join("LanMate.lnk")
         })
+    }
+
+    /// 旧版中文名快捷方式文件名，安装/卸载时顺手清理，避免新旧两个入口并存。
+    const LEGACY_LNK: &str = "蓝莓特 LANMate.lnk";
+
+    fn remove_legacy_lnks() {
+        if let Some(d) = dirs::desktop_dir() {
+            let _ = std::fs::remove_file(d.join(LEGACY_LNK));
+        }
+        if let Some(d) = dirs::data_dir() {
+            let _ = std::fs::remove_file(
+                d.join("Microsoft")
+                    .join("Windows")
+                    .join("Start Menu")
+                    .join("Programs")
+                    .join(LEGACY_LNK),
+            );
+        }
     }
 
     /// 创建指向 target 的快捷方式（带图标与工作目录）。
@@ -306,6 +324,7 @@ mod imp {
         if let Some(p) = startmenu_lnk_path() {
             make_lnk(&dst, &p)?;
         }
+        remove_legacy_lnks();
         Ok(install_state())
     }
 
@@ -317,6 +336,7 @@ mod imp {
         if let Some(p) = startmenu_lnk_path() {
             let _ = std::fs::remove_file(p);
         }
+        remove_legacy_lnks();
         let _ = set_autostart(false);
         let _ = std::fs::remove_dir_all(install_dir());
         Ok(install_state())
@@ -544,7 +564,7 @@ mod imp {
         if let Some(dir) = file.parent() {
             let _ = std::fs::create_dir_all(dir);
         }
-        std::fs::write(&file, autostart_desktop_entry("蓝莓特 LANMate", &autostart_target()))
+        std::fs::write(&file, autostart_desktop_entry("LanMate", &autostart_target()))
             .map_err(|e| format!("写入开机自启失败：{e}"))
     }
 
@@ -601,8 +621,8 @@ mod tests {
 
     #[test]
     fn desktop_entry_escapes_exec() {
-        let entry = autostart_desktop_entry("蓝莓特 LANMate", Path::new("/home/a b/100%/LANMate.AppImage"));
-        assert!(entry.starts_with("[Desktop Entry]\nType=Application\nName=蓝莓特 LANMate\n"));
+        let entry = autostart_desktop_entry("LanMate", Path::new("/home/a b/100%/LANMate.AppImage"));
+        assert!(entry.starts_with("[Desktop Entry]\nType=Application\nName=LanMate\n"));
         assert!(entry.contains("Exec=\"/home/a b/100%%/LANMate.AppImage\"\n"), "{}", entry);
         assert!(entry.contains("Terminal=false"));
     }

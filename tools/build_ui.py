@@ -108,9 +108,7 @@ html = html.replace(
     '''<button class="emoji-btn" onclick="showToast('原型演示：选择文件（拖拽到输入区也可发送）')">📎 文件</button>
                 <button class="emoji-btn" onclick="showToast('原型演示：表情选择面板')">😀 表情</button>''',
     '''<button class="emoji-btn" onclick="chatShareFile()">📎 文件</button>
-                <button class="emoji-btn" onclick="toggleEmojiPanel()">😀 表情</button>
-                <span style="flex:1"></span>
-                <button class="btn btn-primary btn-sm" onclick="sendChatMessage()">发送</button>''')
+                <button class="emoji-btn" onclick="toggleEmojiPanel()">😀 表情</button>''')
 
 # 8b. 聊天工具栏：抖一抖 + 按住说话（语音消息）；逻辑在 bridge.js
 html = html.replace(
@@ -118,6 +116,14 @@ html = html.replace(
                 <button class="emoji-btn" onclick="showToast('原型演示：抖一抖')">👋 抖一抖</button>''',
     '''<button class="emoji-btn" id="voiceBtn" title="按住说话，松开后发送；按 Esc 取消（最长 60 秒）">🎙 按住说话</button>
                 <button class="emoji-btn" id="nudgeBtn" onclick="sendNudge()" title="抖一抖：对方的窗口会抖动并响铃">👋 抖一抖</button>''')
+
+# 8c. 输入框：发送按钮移到编辑区右下角（与 textarea 同行、底对齐）
+html = html.replace(
+    '              <textarea id="chatInput" rows="2" placeholder="输入消息，Enter 发送，Shift+Enter 换行"></textarea>',
+    '''              <div class="chat-editor">
+                <textarea id="chatInput" rows="2" placeholder="输入消息，Enter 发送，Shift+Enter 换行"></textarea>
+                <button class="btn btn-primary send-btn" id="sendBtn" onclick="sendChatMessage()" title="发送（Enter）" aria-label="发送"><svg class="ic" aria-hidden="true"><use href="#ic-send"/></svg><span>发送</span></button>
+              </div>''')
 
 # 9. 机器详情卡片精简
 html = html.replace('${m.online?"在线 · 5 分钟前活跃":"离线"}', '${m.online?"在线":"离线"}')
@@ -129,7 +135,7 @@ html = html.replace(
     </div>''',
     '''    <div class="mini-cards">
       <div class="mini-card"><div class="k">系统版本</div><div class="v">${esc(m.os)}</div></div>
-      <div class="mini-card"><div class="k">蓝莓特版本</div><div class="v">${esc(m.version||"—")}</div></div>
+      <div class="mini-card"><div class="k">LanMate 版本</div><div class="v">${esc(m.version||"—")}</div></div>
     </div>''')
 # 9b. 机器详情卡片：删除"部署软件"占位按钮（批量分发/查看文件站/资产详情均已是真功能）
 html = html.replace("""      <button class="btn btn-secondary" onclick="showToast('软件部署开发中：请先用批量分发发送安装包')">部署软件</button>\n""", "")
@@ -179,17 +185,23 @@ html = html.replace('renderWizard("p");\n', "")   # deploy 页已占位，deploy
 # 悬浮窗演示元素已删，传输定时器里的悬浮窗分支必然空引用，整段中和
 html = re.sub(r'else\{const el=\$\("#fwBar"\),pct=\$\("#fwPct"\);const t=TRANSFERS\.active\[0\];\s*\n\s*if\(t&&!t\.queued&&\$\("#floatWidget"\)\.classList\.contains\("show"\)\)\{el\.style\.width=t\.pct\+"%";pct\.textContent=Math\.round\(t\.pct\)\+"%"\}\}', 'else{}', html)
 
-# 13c. 软件部署向导 JS 移除（页面已占位化）：renderWizard 只服务 dispatch，
-#      renderDeployStep 整段删除（其函数体引用已删除的 deployBody/deploySwitchWarn）
-html = re.sub(
-    r'function renderWizard\(prefix\)\{\s*const st=prefix==="d"\?state\.d:state\.p;\s*document\.getElementById\(prefix==="d"\?"dispatchSteps":"deploySteps"\)\.innerHTML=stepsHTML\(prefix,st\);\s*const body=document\.getElementById\(prefix==="d"\?"dispatchBody":"deployBody"\);\s*if\(prefix==="d"\)renderDispatchStep\(st\.step,body\);else renderDeployStep\(st\.step,body\);\s*\}',
-    '''function renderWizard(prefix){
-  if(prefix!=="d")return;   // deploy 向导已移除（页面占位化）
-  const st=state.d;
-  document.getElementById("dispatchSteps").innerHTML=stepsHTML(prefix,st);
+# 13c. 软件部署向导 JS 移除（页面已占位化）：renderWizard 只服务 dispatch（单页，无步骤条）
+old_rw = '''function renderWizard(prefix){
+  if(prefix==="d"){
+    const body=document.getElementById("dispatchBody");
+    if(body)renderDispatchStep(body);
+    return;
+  }
+  const st=state.p;
+  document.getElementById("deploySteps").innerHTML=stepsHTML("p",st);
+  renderDeployStep(st.step,document.getElementById("deployBody"));
+}'''
+assert old_rw in html, "renderWizard 原型模板未匹配，检查 prototype 是否改动"
+html = html.replace(old_rw, '''function renderWizard(prefix){
+  if(prefix!=="d")return;
   const body=document.getElementById("dispatchBody");
-  renderDispatchStep(st.step,body);
-}''', html)
+  if(body)renderDispatchStep(body);
+}''')
 html = re.sub(r'function renderDeployStep\(step,body\)\{.*?\n\}\n(?=function )', "", html, flags=re.S)
 html = re.sub(r'function toggleDeploySwitch\(btn\)\{.*?\n\}\n', "", html, flags=re.S)
 html = re.sub(r'function runDeployTimer\(\)\{.*?\n\}\n', "", html, flags=re.S)
@@ -234,6 +246,17 @@ html = html.replace(' onclick="showToast(\'原型演示：框选屏幕区域并�
 html = html.replace(' onchange="showToast(\'原型演示：切换界面主题\')"', "")
 # 加密传输开关：去掉演示 onclick，由 bridge.js 绑定（需要生成证书并显示指纹）
 html = html.replace(' onclick="showToast(\'原型演示：切换加密传输\')"', "")
+# 安装与自启三项接真实命令（后端 installer.rs 早已实现，之前按钮仍是原型 toast）
+html = html.replace("onclick=\"showToast('原型演示：安装到本机')\"", 'onclick="doInstallApp()"')
+html = html.replace("onclick=\"showToast('原型演示：切换开机自启')\"", 'onclick="toggleAutostart(this)"')
+html = html.replace("onclick=\"showToast('原型演示：卸载')\"", 'onclick="doUninstallApp()"')
+html = html.replace("onclick=\"showToast('原型演示：更改保存目录')\"", 'onclick="changeRecvDir()"')
+# 状态栏与关于页显示真实版本号（bridge.js 用 self_update_info 回填）
+html = html.replace(
+    '  <div class="statusbar">\n    <span><span class="st-dot on"></span>在线',
+    '  <div class="statusbar">\n    <span class="mono" id="stVersion" title="当前版本">v0.17.1</span>\n    <span><span class="st-dot on"></span>在线')
+html = html.replace("版本 0.17.1 · Tauri 2 · Windows / macOS / Linux",
+                    '<span id="aboutVersion">版本 0.17.1</span> · Tauri 2 · Windows / macOS / Linux')
 # 文件站：复制地址按钮接真实实现
 html = html.replace('onclick="showToast(\'已复制 http://192.168.1.23:8899 到剪贴板\')"', 'onclick="copyStationUrl()"')
 
@@ -262,11 +285,19 @@ html = html.replace('<div class="topbar">', '<div class="topbar" data-tauri-drag
 html = html.replace('<div class="brand">', '<div class="brand" data-tauri-drag-region>')
 html = html.replace(
     '<button class="icon-btn" id="settingsBtn" title="设置"><svg class="ic"><use href="#ic-gear"/></svg></button>',
-    '''<button class="icon-btn" id="settingsBtn" title="设置"><svg class="ic"><use href="#ic-gear"/></svg></button>
+    '''<button class="icon-btn" id="themeToggleBtn" title="切换到深色主题"><svg class="ic" aria-hidden="true"><use id="themeIconUse" href="#ic-moon"/></svg></button>
       <span class="winsep"></span>
       <button class="winbtn" id="btnWinMin" title="最小化"><svg width="12" height="12" viewBox="0 0 12 12"><path d="M1.5 6 H10.5" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg></button>
       <button class="winbtn" id="btnWinMax" title="最大化 / 还原"><svg width="12" height="12" viewBox="0 0 12 12"><rect x="1.8" y="1.8" width="8.4" height="8.4" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.4"/></svg></button>
       <button class="winbtn winbtn-close" id="btnWinClose" title="关闭"><svg width="12" height="12" viewBox="0 0 12 12"><path d="M2 2 L10 10 M10 2 L2 10" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg></button>''')
+
+# 16b. 顶栏不再有设置齿轮（左侧导航已有入口）：删掉原型对 settingsBtn 的监听，避免 TypeError
+html = re.sub(r'\$\("#settingsBtn"\)\.addEventListener\([^\n]*\n', "", html)
+# 16c. 主题切换图标（太阳 / 月亮）
+html = re.sub(
+    r'(<symbol id="ic-note"[^\n]*?</symbol>)',
+    r'\1\n  <symbol id="ic-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></symbol>\n  <symbol id="ic-moon" viewBox="0 0 24 24"><path d="M21 12.8A8.5 8.5 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></symbol>',
+    html, count=1)
 
 # 17. 表情面板（内容与行为由 bridge.js 填充；不可写内联 display，否则覆盖 .open 类导致面板打不开）
 # 必须放进 .chat-input 内部：面板 CSS 为 bottom:calc(100%+4px) 的 absolute 定位，
@@ -317,8 +348,8 @@ body.nudge-shake{animation:lanNudge .7s ease-in-out}
 .op-label{font-size:11px;color:var(--text-tertiary);margin:12px 0 6px}
 </style>""", 1)
 
-# 18. 品牌更名：大橘 → 蓝莓特（LANMate 谐音）
-html = html.replace("大橘", "蓝莓特")
+# 18. 品牌更名：大橘 → LanMate（LANMate 谐音）
+html = html.replace("大橘", "LanMate")
 
 
 # 19. 关于区：作者信息 + 开源仓库链接（替换原型演示的"开源许可"行）
@@ -378,7 +409,7 @@ checks = {
     "演示按钮已删": "demo-btn id" not in html and 'class="demo-btn"' not in html,
     "窗口已铺满": "width:100vw;height:100vh" in html,
     "开场演示已删": "开场演示" not in html,
-    "发送按钮已加": "onclick=\"sendChatMessage()\">发送" in html,
+    "发送按钮在输入框右下": 'id="sendBtn"' in html and 'chat-editor' in html and 'onclick="sendChatMessage()"' in html,
     "分组管理已删": "groupMenuWrap" not in html,
     "资产详情已接真实现": "openAssetModal('${m.id}')" in html,
     "资产模态已保留": 'id="assetModal"' in html and "assetModalBody" in html,
@@ -400,7 +431,7 @@ checks = {
     "演示数据已掏空": "设计部-张伟" not in html and "const MACHINES = [];" in html and "const SESSIONS = [];" in html,
     "昵称可保存": "saveNickname()" in html,
     "聊天文件已接": "chatShareFile()" in html,
-    "已更名蓝莓特": "大橘" not in html and "蓝莓特 LANMate" in html,
+    "已更名LanMate": "大橘" not in html and "LanMate" in html,
     "自绘标题栏": "data-tauri-drag-region" in html and "btnWinClose" in html,
     "表情面板已加": 'onclick="toggleEmojiPanel()"' in html and 'id="emojiPanel"' in html,
     "图片消息样式": "img-msg" in html,
@@ -451,7 +482,13 @@ checks = {
     "检查更新已接线": 'id="updStateTxt"' in html and "checkForUpdate" in js and "request_update" in js and "apply_self_update" in js,
     "更新源已接线": 'id="setUpdateUrl"' in html and "get_update_url" in js and "set_update_url" in js,
     "更新提醒已接线": "lanUpdateNotify" in js and "updNotifyOnce" in js and "__SELF_UPDATED__" in js,
-    "输入框可调高": "resize:vertical" in html and 'id="chatInput"' in html,
+    "输入框顶边可拖高": 'id="chatResizer"' in html and "resize:none" in html and "chat-resizer" in html,
+    "短语菜单向上展开": "bottom:calc(100% + 8px)" in html,
+    "顶栏改主题切换": 'id="themeToggleBtn"' in html and 'id="settingsBtn"' not in html and 'id="navSettings"' in html,
+    "安装三项接真实": 'onclick="doInstallApp()"' in html and 'onclick="toggleAutostart(this)"' in html and 'onclick="doUninstallApp()"' in html,
+    "版本号已展示": 'id="stVersion"' in html and 'id="aboutVersion"' in html,
+    "发送页已改造": 'id="page-dispatch"' in html and "send-tile" in html and "addDispatchFolder" in html,
+    "发送页单页化": 'id="dispatchSteps"' not in html and "dp-devs" in html and "toggleDispatchTarget" in html and "开始发送" in html,
     "会话列表宽度可拖拽": 'id="chatDivider"' in html and "pointerdown" in html,
     "扫描表含主机名列": "主机名" in html and "r.name" in js,
     "短语默认值兜底": "收到" in js and "set_quick_phrases" in js,

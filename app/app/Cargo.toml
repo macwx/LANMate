@@ -3,7 +3,7 @@ name = "lanmate-app"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-description = "蓝莓特 LANMate 桌面客户端（Tauri 2）"
+description = "LanMate 桌面客户端（Tauri 2）"
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }

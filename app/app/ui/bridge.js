@@ -1,4 +1,4 @@
-/* ================= 蓝莓特 LANMate · Tauri 桥接层（v0.2） =================
+/* ================= LanMate · Tauri 桥接层（v0.2） =================
    有 window.__TAURI__ 时以真实核心数据驱动 UI；无则保留演示数据（浏览器预览） */
 (async function(){
   /* ---- 3. 表情面板（Emoji + 表情包图片，图片点击即以图片消息发送） ---- */
@@ -78,7 +78,7 @@
       {id:"demo-wukong",name:"测试-悟空",host:"WK-QA-PROBE",ip:"192.168.150.121",group:"局域网",online:true,os:"Windows",version:"0.2.0",allowDeploy:false,share:true,unread:0},
       {id:"demo-hejun",name:"何俊沂",host:"DESK-OFFICE-02",ip:"192.168.150.122",group:"局域网",online:true,os:"Windows",version:"0.2.0",allowDeploy:false,share:true,unread:0});
     SESSIONS.push({id:"pdemo-wukong",peer:"demo-wukong",unread:0,pinned:false,messages:[
-      {from:"peer",type:"text",text:"你好！蓝莓特装好了，局域网秒被发现 👍",time:"09:38"},
+      {from:"peer",type:"text",text:"你好！LanMate装好了，局域网秒被发现 👍",time:"09:38"},
       {from:"me",type:"text",text:"嗯，比飞秋清爽多了。试试传文件？",time:"09:39"},
       {from:"peer",type:"file",file:{name:"机房部署清单.xlsx",size:"180.0 KB",fid:"demo-f1",dir:"in",state:"shared"},time:"09:40"},
       {from:"me",type:"text",text:"收到，我这边点下载就能拿了 👌",time:"09:41"},
@@ -86,7 +86,7 @@
     TRANSFERS.done.push({id:"t1",dir:"out",name:"机房部署清单.xlsx",peer:"测试-悟空",size:"180.0 KB",day:"今天",time:"09:41"});
     TRANSFERS.active.push({id:"t2",dir:"in",name:"系统镜像 Win11-23H2.iso",peer:"何俊沂",size:"4.2 GB",pct:62,rate:"12.4 MB/s",eta:"剩余 3m"});
     SHARERS.push({mid:"demo-wukong",tree:{
-      "/":[{n:"工具",d:1},{n:"驱动",d:1},{n:"网络诊断工具包.zip",s:"24 MB",t:"2026-11-26"},{n:"蓝莓特-0.2.0.exe",s:"12.4 MB",t:"2026-11-27"}],
+      "/":[{n:"工具",d:1},{n:"驱动",d:1},{n:"网络诊断工具包.zip",s:"24 MB",t:"2026-11-26"},{n:"LanMate-0.2.0.exe",s:"12.4 MB",t:"2026-11-27"}],
       "/工具/":[{n:"ipscan.exe",s:"890 KB",t:"2026-10-12"},{n:"putty.zip",s:"3.2 MB",t:"2026-09-20"}],
       "/驱动/":[{n:"Realtek网卡驱动.zip",s:"58 MB",t:"2026-11-01"}]}});
     renderMachines();renderChat();renderTransfers();
@@ -496,6 +496,7 @@
   }
   await refreshPeers();
   setInterval(refreshPeers,2000);
+  try{listen("peers-changed",()=>{refreshPeers()})}catch(e){}
 
   /* ---- 网卡选择：多网卡（有线 / Wi-Fi / VPN）时指定对外广播和显示的本机地址 ---- */
   function updateSelfIp(){
@@ -692,15 +693,36 @@
       return;
     }
     const share=parseNotify(c.text);
+    let autoFile=false;
     if(share){
+      /* 文件消息与批量分发同一套接收策略：不接收则拒收；需确认且非信任设备只出卡片；否则自动接收 */
+      const isFile=!share.img;
+      if(isFile&&recvPolicy.block){
+        s.messages.push({from:"sys",type:"sys",text:"已拒收「"+share.name+"」（已开启不接收文件）",time:nowTime()});
+        invoke("send_chat",{peerId:c.from,text:"「"+share.name+"」没有被接收：对方开启了「不接收文件」。需要接收时，请让对方在 设置 → 接收策略 里关闭。"}).catch(()=>{});
+        showToast("已拒收 "+(c.from_name||"对方")+" 发来的「"+share.name+"」");
+        return;
+      }
+      const isUpdate=isFile&&!!window.__AWAIT_UPDATE_PKG__&&/^LANMate-.+\.exe$/i.test(share.name||"");
+      const needConfirm=isFile&&!isUpdate&&!!recvPolicy.confirm&&!(recvPolicy.trusted||[]).includes(c.from);
       s.messages.push({from:"peer",type:share.img?"image":"file",time:nowTime(),
-        file:Object.assign(share,{dir:"in",state:"shared",peerId:c.from})});
-      /* 更新链路：NEEDUPD 请求后对方回共享的 LANMate-*.exe → 自动开始下载 */
-      if(window.__AWAIT_UPDATE_PKG__&&!share.img&&/^LANMate-.+\.exe$/i.test(share.name||"")){
+        file:Object.assign(share,{dir:"in",state:"shared",peerId:c.from,pending:needConfirm})});
+      if(needConfirm){
+        s.unread=(s.unread||0)+1;updateStatusbar();
+        showBanner((c.from_name||"对方")+" 发来文件","「"+share.name+"」等待你接收，点击前往聊天","warn",()=>openChatWith(c.from));
+        if(state.page==="chat")renderChat();
+        return;
+      }
+      if(isUpdate){
+        /* 更新链路：NEEDUPD 请求后对方回共享的 LANMate-*.exe → 自动开始下载 */
         window.__AWAIT_UPDATE_PKG__=false;
         window.__UPDATE_DL_NAME__=share.name;
         showToast("对方已共享新版本 "+share.name+"，开始下载…");
         setTimeout(()=>startDownload(c.from,share.fid,share.name),400);
+      }else if(isFile){
+        /* 普通文件：与 AUTOPULL 一致，收到即自动下载到接收目录 */
+        autoFile=true;
+        setTimeout(()=>startDownload(c.from,share.fid,share.name,true),300);
       }
     }else{
       s.messages.push({from:"peer",type:"text",text:c.text,time:nowTime()});
@@ -709,7 +731,7 @@
       renderChatRight();
     }else{
       s.unread=(s.unread||0)+1;updateStatusbar();
-      showBanner(c.from_name+" 发来一条消息",share?(share.img?"发来一张图片":"共享了文件「"+share.name+"」"):c.text,"success",()=>openChatWith(c.from));
+      showBanner(c.from_name+" 发来一条消息",share?(autoFile?"正在自动接收文件「"+share.name+"」":share.img?"发来一张图片":"共享了文件「"+share.name+"」"):c.text,"success",()=>openChatWith(c.from));
       if(state.page==="chat")renderChat();
     }
   });
@@ -1176,10 +1198,37 @@
     }
   });
 
-  /* ---- 4b. 批量分发：真实实现（选文件→选目标→逐台 AUTOPULL 推送，对方自动接收） ---- */
+  /* ---- 聊天输入框：拖顶边上下调整高度（替换原右下角小三角） ---- */
+  (function(){
+    const rz=document.getElementById("chatResizer"),ta=document.getElementById("chatInput");
+    if(!rz||!ta)return;
+    let drag=null;
+    function apply(px){
+      const h=Math.max(46,Math.min(Math.round(window.innerHeight*0.5),Math.round(px)));
+      ta.dataset.minH=String(h);ta.style.height=h+"px";
+    }
+    rz.addEventListener("mousedown",e=>{
+      if(e.button!==0)return;e.preventDefault();
+      drag={y:e.clientY,h:ta.getBoundingClientRect().height};
+      rz.classList.add("dragging");document.body.style.cursor="ns-resize";
+      const mv=ev=>{if(drag)apply(drag.h+(drag.y-ev.clientY))};
+      const up=()=>{drag=null;rz.classList.remove("dragging");document.body.style.cursor="";
+        window.removeEventListener("mousemove",mv);window.removeEventListener("mouseup",up)};
+      window.addEventListener("mousemove",mv);window.addEventListener("mouseup",up);
+    });
+  })();
+
+  /* ---- 4b. 发送文件（原名批量分发）：选文件/文件夹→选设备→逐台 AUTOPULL 推送，对方自动接收 ---- */
   async function addDispatchPaths(paths){
     let added=0;
-    for(const p of paths){
+    for(const raw of paths){
+      let p=raw;
+      const kind=await invoke("path_kind",{path:p}).catch(()=>"file");
+      if(kind==="dir"){
+        const z=await invoke("zip_folder",{path:p}).catch(e=>{showToast("打包文件夹失败："+e);return null});
+        if(!z)continue;
+        p=z.path;
+      }
       const r=await invoke("offer_add",{path:p}).catch(e=>{showToast((p.split(/[\\/]/).pop()||p)+"："+e);return null});
       if(r){
         if(!state.d.files.find(f=>f.fid===r.id))
@@ -1188,7 +1237,7 @@
       }
     }
     renderWizard("d");
-    if(added)showToast("已添加 "+added+" 个文件（分发时自动共享）");
+    if(added)showToast("已添加 "+added+" 项（发送时自动共享）");
   }
   window.addDispatchFile=async function(){
     try{
@@ -1198,6 +1247,13 @@
     }catch(e){
       showToast("选择文件失败："+e);
     }
+  };
+  window.addDispatchFolder=async function(){
+    try{
+      const p=await dlg.open({directory:true,multiple:false,title:"选择要发送的文件夹"});
+      if(!p)return;
+      await addDispatchPaths(Array.isArray(p)?p:[p]);
+    }catch(e){showToast("选择文件夹失败："+e)}
   };
   try{
     listen("tauri://drag-drop",ev=>{
@@ -1400,7 +1456,7 @@
       <div class="kv"><span class="k">内存</span><span class="v">${fmtSize(report.mem_avail_mb*1024*1024)} 可用 / 共 ${fmtSize(report.mem_total_mb*1024*1024)}（已用 ${memPct}%）</span></div>
       <div class="kv"><span class="k">开机时长</span><span class="v">${fmtUptime(report.uptime_secs)}</span></div>
       <div class="kv"><span class="k">网络接口</span><span class="v">${esc((report.nets||[]).join(" · ")||"—")}</span></div>
-      <div class="kv"><span class="k">蓝莓特版本</span><span class="v">v${esc(report.lanmate_version)}</span></div>
+      <div class="kv"><span class="k">LanMate 版本</span><span class="v">v${esc(report.lanmate_version)}</span></div>
       ${disks?`<div style="margin-top:8px"><div style="font-size:12px;color:var(--text-secondary);margin-bottom:4px">磁盘</div>${disks}</div>`:""}`;
   }
   function renderAssets(){
@@ -1591,9 +1647,19 @@
     $("#cntDone").textContent=TRANSFERS.done.length;
     $("#cntFailed").textContent=TRANSFERS.failed.length;
     const ci=$("#cntInbox");if(ci)ci.textContent=INBOX.length;
+    const tab=state.transferTab;
+    /* 操作按钮只在对当前页签有意义时出现：空列表不摆无效按钮 */
+    const clearBtn=document.getElementById("clearDoneBtn"),pauseAll=document.getElementById("pauseAllBtn");
+    if(clearBtn)clearBtn.style.display=(tab==="done"&&TRANSFERS.done.length)?"":"none";
+    if(pauseAll)pauseAll.style.display=(tab==="active"&&TRANSFERS.active.length)?"":"none";
+    const empty=(icon,title,desc,acts)=>'<div class="empty-state"><span class="empty-ico"><svg class="ic"><use href="#'+icon+'"/></svg></span>'
+      +'<div class="empty-title">'+title+'</div>'+(desc?'<div class="empty-desc">'+desc+'</div>':'')
+      +(acts?'<div class="empty-acts">'+acts+'</div>':'')+'</div>';
+    const sendAct='<button class="btn btn-primary btn-sm" onclick="showPage(\'dispatch\')">发送文件</button>';
+    const dirAct='<button class="btn btn-secondary btn-sm" onclick="openRecvDir()">打开接收目录</button>';
     const box=$("#transferList");
-    if(state.transferTab==="active"){
-      if(!TRANSFERS.active.length){box.innerHTML='<div class="empty-state"><span class="cat">🐱</span>没有进行中的传输</div>';return}
+    if(tab==="active"){
+      if(!TRANSFERS.active.length){box.innerHTML=empty("ic-transfer","没有进行中的传输","发送或接收文件时，进度会实时显示在这里",sendAct+dirAct);return}
       box.innerHTML=TRANSFERS.active.map(t=>{
         if(t.queued)return rowHTML(t,`<span class="tag warn">排队中</span><span style="font-size:12px;color:var(--warning)">（${t.queueNote}）</span>`,
           `<button class="btn btn-danger btn-sm" onclick="removeQueue('${t.id}')">移除队列</button>`);
@@ -1603,11 +1669,11 @@
         const acts=(paused?
           `<button class="btn btn-secondary btn-sm" onclick="togglePause('${t.id}',false)">继续</button>`:
           `<button class="btn btn-secondary btn-sm" onclick="togglePause('${t.id}',true)">暂停</button>`)
-          +`<button class="btn btn-danger btn-sm" onclick="cancelTransfer('${t.id}')">取消</button>
-            <button class="btn btn-text btn-sm" onclick="showToast('进行中任务完成后可打开目录')">打开目录</button>`;
+          +`<button class="btn btn-danger btn-sm" onclick="cancelTransfer('${t.id}')">取消</button>`;
         return rowHTML(t,l2,acts);
       }).join("");
-    }else if(state.transferTab==="done"){
+    }else if(tab==="done"){
+      if(!TRANSFERS.done.length){box.innerHTML=empty("ic-clock","还没有已完成的传输","发送或接收完成的文件会保留在这里，点「打开文件夹」可直达本地文件",sendAct+dirAct);return}
       let html="",day="";
       TRANSFERS.done.forEach(t=>{
         if(t.day!==day){day=t.day;html+=`<div class="done-sep">${day}</div>`}
@@ -1615,8 +1681,8 @@
           `<button class="btn btn-text btn-sm" onclick="openTransferPath('${t.id}')">打开文件夹</button>`);
       });
       box.innerHTML=html;
-    }else if(state.transferTab==="inbox"){
-      if(!INBOX.length){box.innerHTML='<div class="empty-state"><span class="cat">📥</span>还没有收到过文件</div>';return}
+    }else if(tab==="inbox"){
+      if(!INBOX.length){box.innerHTML=empty("ic-file","还没有收到过文件","对方发来的文件、浏览器上传的文件都会记录在这里",dirAct);return}
       box.innerHTML='<div class="done-sep" style="display:flex;align-items:center;gap:12px">收到的文件会记录在这里，重启后仍保留'
         +'<button class="btn btn-text btn-sm" style="margin-left:auto" onclick="clearInbox()">清空记录</button></div>'
         +INBOX.map(r=>rowHTML({id:"in"+r.id,dir:"in",name:r.name,peer:r.peer||(window.__I18N__?window.__I18N__.t("浏览器上传"):"浏览器上传")},
@@ -1624,11 +1690,11 @@
           `<button class="btn btn-text btn-sm" onclick="openInboxPath(${r.id})">打开文件夹</button>
            <button class="btn btn-text btn-sm" onclick="forgetInbox(${r.id})">删除记录</button>`)).join("");
     }else{
+      if(!TRANSFERS.failed.length){box.innerHTML=empty("ic-info","没有失败的传输","发送失败的任务会出现在这里，可一键重试",sendAct);return}
       box.innerHTML=TRANSFERS.failed.map(t=>rowHTML(t,
         `<span class="tag err">失败</span><span style="font-size:12px;color:var(--danger)">${esc(t.reason)}</span>`,
         `<button class="btn btn-secondary btn-sm" onclick="retryTransfer('${t.id}')">重试</button>
-         <button class="btn btn-text btn-sm" onclick="removeFailed('${t.id}')">删除记录</button>`)).join("")
-        ||'<div class="empty-state"><span class="cat">🐱</span>没有失败的传输</div>';
+         <button class="btn btn-text btn-sm" onclick="removeFailed('${t.id}')">删除记录</button>`)).join("");
     }
   };
 
@@ -1804,6 +1870,13 @@
   /* 本机版本与运行平台（接收策略、安装、自更新几节都依赖） */
   window.__SELF_INFO__={version:"?",exePath:"",os:"",arch:""};
   try{window.__SELF_INFO__=await invoke("self_update_info")}catch(e){}
+  try{
+    const v=window.__SELF_INFO__&&window.__SELF_INFO__.version;
+    if(v&&v!=="?"){
+      const sv=document.getElementById("stVersion");if(sv){sv.textContent="v"+v;sv.title="当前版本 v"+v}
+      const av=document.getElementById("aboutVersion");if(av)av.textContent="版本 "+v;
+    }
+  }catch(e){}
   const SELF_OS=window.__SELF_INFO__.os, SELF_ARCH=window.__SELF_INFO__.arch;
   const IS_MAC=SELF_OS==="macos";
   /* 其它布尔开关（「不接收文件」「启动时不显示窗口」）：开关上标 data-bool="配置键"，
@@ -1859,11 +1932,20 @@
       ()=>{invoke("open_path",{path:d.dir}).catch(()=>{})});
   });
   /* ---- 界面主题：浅色 / 深色 / 跟随系统（保存在配置里，启动时先用本地缓存避免闪烁） ---- */
+  function effectiveTheme(v){
+    if(v==="dark"||v==="light")return v;
+    try{return window.matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light"}catch(e){return "light"}
+  }
   function applyTheme(v){
     const root=document.documentElement;
     if(v==="dark"||v==="light")root.dataset.theme=v;else delete root.dataset.theme;
     try{localStorage.setItem("lanmate.theme",v)}catch(e){}
     const sel=document.getElementById("setTheme");if(sel)sel.value=v||"system";
+    const eff=effectiveTheme(v);
+    const use=document.getElementById("themeIconUse");
+    if(use)use.setAttribute("href",eff==="dark"?"#ic-sun":"#ic-moon");
+    const btn=document.getElementById("themeToggleBtn");
+    if(btn)btn.title=eff==="dark"?"切换到浅色主题":"切换到深色主题";
   }
   /* ---- 语言：中文 / 英文（英文为试用版：按文本查表替换，查不到的保持中文） ---- */
   let lang="zh";
@@ -1886,6 +1968,19 @@
       try{await invoke("theme_set",{theme:sel.value});applyTheme(sel.value)}
       catch(e){showToast("设置失败："+e)}
     });
+    /* 顶栏按钮：一键在浅色 / 深色间切换（跟随系统时先落到当前实际主题的反色） */
+    const tbtn=document.getElementById("themeToggleBtn");
+    if(tbtn)tbtn.addEventListener("click",async()=>{
+      const cur=effectiveTheme(document.documentElement.dataset.theme||"system");
+      const next=cur==="dark"?"light":"dark";
+      try{await invoke("theme_set",{theme:next});applyTheme(next)}
+      catch(e){showToast("设置失败："+e)}
+    });
+    try{
+      window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change",()=>{
+        if((document.documentElement.dataset.theme||"system")==="system")applyTheme("system");
+      });
+    }catch(e){}
   }
   /* ---- 加密传输：开关即时生效（首次开启会生成证书）；显示本机证书指纹 ---- */
   async function refreshTls(){
@@ -2340,7 +2435,7 @@
   window.renderScanResults=function(rows){
     const box=$("#scanResults");if(!box)return;
     if(!rows||!rows.length){box.innerHTML='<div class="empty-state"><span class="cat">🔍</span>未发现存活主机（或当前网络禁用了 TCP 探测）</div>';return}
-    box.innerHTML=`<table class="table"><thead><tr><th>IP 地址</th><th>主机名</th><th>蓝莓特</th><th>开放端口</th><th class="num">延迟</th></tr></thead><tbody>
+    box.innerHTML=`<table class="table"><thead><tr><th>IP 地址</th><th>主机名</th><th>LanMate</th><th>开放端口</th><th class="num">延迟</th></tr></thead><tbody>
     ${rows.map(r=>`<tr class="hoverable">
       <td class="mono">${esc(r.ip)}${selfInfo&&r.ip===selfInfo.addr?' <span class="tag brand">本机</span>':""}</td>
       <td class="mono">${r.name?esc(r.name):'<span style="color:var(--text-tertiary)">—</span>'}</td>
@@ -2362,7 +2457,7 @@
       const rows=await invoke("scan_subnet");
       renderScanResults(rows);
       const lm=rows.filter(r=>r.lanmate).length;
-      if(meta)meta.textContent="完成：发现 "+rows.length+" 台存活主机，其中 "+lm+" 台运行蓝莓特";
+      if(meta)meta.textContent="完成：发现 "+rows.length+" 台存活主机，其中 "+lm+" 台运行LanMate";
       showToast("扫描完成：发现 "+rows.length+" 台存活主机");
     }catch(e){
       if(meta)meta.textContent="";

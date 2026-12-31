@@ -23,7 +23,7 @@ pub struct ScanHost {
     pub ms: u64,
     /// 开放的端口列表
     pub ports: Vec<u16>,
-    /// 是否运行蓝莓特（消息端口 43111 或文件站端口 43112 开放）
+    /// 是否运行LanMate（消息端口 43111 或文件站端口 43112 开放）
     pub lanmate: bool,
 }
 

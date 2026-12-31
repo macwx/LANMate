@@ -1,6 +1,6 @@
-//! 蓝莓特 LANMate 命令行。
+//! LanMate 命令行。
 //!
-//! 在终端、脚本、没有桌面的服务器上，向局域网里运行蓝莓特的电脑发送文件、文件夹或文字。
+//! 在终端、脚本、没有桌面的服务器上，向局域网里运行LanMate的电脑发送文件、文件夹或文字。
 //! 对方电脑上看到的效果与「批量分发」一致：默认自动接收，保存到接收目录。
 //!
 //! ```text
@@ -29,7 +29,7 @@ const CLI_USER: &str = "命令行";
 #[command(
     name = "lanmate-cli",
     version,
-    about = "蓝莓特 LANMate 命令行：向局域网里运行蓝莓特的电脑发送文件、文件夹或文字"
+    about = "LanMate 命令行：向局域网里运行LanMate的电脑发送文件、文件夹或文字"
 )]
 struct Cli {
     #[command(subcommand)]
@@ -38,7 +38,7 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Cmd {
-    /// 列出局域网里在线的蓝莓特设备
+    /// 列出局域网里在线的LanMate设备
     Devices {
         /// 收集广播的时间（秒）
         #[arg(long, default_value_t = 3.0)]
@@ -153,7 +153,7 @@ fn discover(duration: Duration) -> Vec<PeerInfo> {
 fn devices(wait: f32) -> i32 {
     let found = discover(Duration::from_secs_f32(wait.max(0.5)));
     if found.is_empty() {
-        println!("没有发现在线的蓝莓特设备。请确认对方已打开蓝莓特，并与本机在同一局域网内。");
+        println!("没有发现在线的LanMate设备。请确认对方已打开LanMate，并与本机在同一局域网内。");
         return 1;
     }
     println!("{:<16} {:<20} {:<16} {:<14} {:<6} {}", "昵称", "设备名", "地址", "系统", "加密", "版本");

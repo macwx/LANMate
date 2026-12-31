@@ -179,7 +179,7 @@ for($i=0;$i -lt 15;$i++){
 }
 Check "F7c probe auto-receives (AUTOPULL protocol)" $okPull
 Check "F7d dispatch file verified on probe side" (Test-Path "$ROOT\tools\probe_recv\e2e_dispatch_test.txt")
-ClickText $h "批量分发" | Out-Null; Start-Sleep -Milliseconds 1200
+ClickText $h "发送文件" | Out-Null; Start-Sleep -Milliseconds 1200
 Shot "07-dispatch-progress.png"
 $text = WindowText $h
 Check "F7e dispatch progress shows delivered" ($text -match "已送达")

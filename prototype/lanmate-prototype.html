@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <script>/* 界面主题：启动时先用本地保存的值，之后由设置同步到各处 */try{var t=localStorage.getItem("lanmate.theme");if(t==="dark"||t==="light")document.documentElement.dataset.theme=t}catch(e){}</script>
-<title>大橘 LANMate · 可点击原型</title>
+<title>LanMate · 可点击原型</title>
 <style>
 /* ================= 设计令牌（Phase 1 视觉规范） ================= */
 :root{
@@ -273,9 +273,53 @@ svg.ic-s{width:16px;height:16px}
 .file-card .f-progress{position:absolute;left:12px;right:12px;bottom:6px;width:auto}
 .file-card.fail .f-name{color:var(--danger)}
 .msg-badge-row{display:inline-flex;align-items:center;gap:6px;margin-top:2px}
-.chat-input{height:auto;min-height:92px;flex-shrink:0;border-top:1px solid var(--border-default);display:flex;flex-direction:column;padding:8px 16px;gap:4px}
-/* 输入框右下角原生手柄可上下拖高：flex 必须为 none，否则 flex-basis 会覆盖 resize 设的高度 */
-.chat-input textarea{flex:none;height:46px;border:none;outline:none;resize:vertical;min-height:46px;max-height:50vh;font-size:13px;font-family:var(--font);background:transparent;color:var(--text-primary);line-height:20px}
+.chat-input{position:relative;height:auto;min-height:92px;flex-shrink:0;border-top:1px solid var(--border-default);display:flex;flex-direction:column;padding:8px 16px;gap:4px}
+/* 输入框高度由顶边拖拽手柄控制（.chat-resizer），关闭原生右下角手柄避免两套拖拽冲突 */
+.chat-input textarea{flex:none;height:46px;border:none;outline:none;resize:none;min-height:46px;max-height:50vh;font-size:13px;font-family:var(--font);background:transparent;color:var(--text-primary);line-height:20px}
+.chat-resizer{position:absolute;left:0;right:0;top:-4px;height:9px;cursor:ns-resize;z-index:20;touch-action:none}
+.chat-resizer::after{content:"";position:absolute;left:50%;top:4px;width:36px;height:3px;margin-left:-18px;border-radius:2px;background:var(--border-strong);opacity:0;transition:opacity .15s}
+.chat-resizer:hover::after,.chat-resizer.dragging::after{opacity:.75}
+.chat-editor{display:flex;align-items:flex-end;gap:10px}
+.chat-editor textarea{flex:1 1 auto;min-width:0}
+.chat-editor .send-btn{flex-shrink:0;height:34px;padding:0 14px;border-radius:8px;display:inline-flex;align-items:center;gap:6px;font-weight:600;margin-bottom:2px}
+.chat-editor .send-btn .ic{width:14px;height:14px}
+/* 发送文件页：一屏完成（无步骤条） */
+.dp-sections{display:flex;flex-direction:column;gap:14px;padding-bottom:12px}
+.dp-section{border:1px solid var(--border-default);border-radius:12px;background:var(--bg-panel);padding:14px 16px}
+.dp-sec-head{display:flex;align-items:center;gap:8px;margin-bottom:10px;min-height:24px}
+.dp-sec-title{font-size:13px;font-weight:600;color:var(--text-primary)}
+.dp-sec-hint{font-size:12px;color:var(--text-tertiary)}
+.dp-sec-head .spacer{flex:1}
+.send-pick{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-bottom:8px}
+.send-tile{display:flex;flex-direction:row;align-items:center;justify-content:flex-start;gap:10px;height:64px;padding:0 14px;border:1px solid var(--border-default);border-radius:10px;background:var(--bg-app);cursor:pointer;transition:border-color .15s,background .15s,transform .1s;text-align:left}
+.send-tile:hover{border-color:var(--brand-500);background:var(--brand-50)}
+.send-tile:active{transform:scale(.995)}
+.send-tile .ic{width:22px;height:22px;color:var(--brand-600)}
+.send-tile .tx{display:flex;flex-direction:column;min-width:0}
+.send-tile .t{font-size:13px;font-weight:600;color:var(--text-primary);line-height:18px}
+.send-tile .d{font-size:12px;color:var(--text-tertiary);line-height:16px}
+.send-drop{font-size:12px;color:var(--text-tertiary);text-align:center;padding:2px 0 0}
+.dp-files{margin-top:10px}
+.dp-files .file-row{height:52px;margin-bottom:6px}
+.dp-files .file-row:last-child{margin-bottom:0}
+.dp-empty{font-size:12px;color:var(--text-tertiary);text-align:center;padding:14px 0 4px}
+.dp-devs{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:8px}
+.dp-dev{display:flex;align-items:center;gap:8px;height:44px;padding:0 10px;border:1px solid var(--border-default);border-radius:10px;background:var(--bg-app);cursor:pointer;text-align:left;width:100%;transition:border-color .15s,background .15s}
+.dp-dev:hover{border-color:var(--brand-500)}
+.dp-dev.on{border-color:var(--brand-500);background:var(--brand-50)}
+.dp-dev .nm{flex:1;min-width:0;font-size:12px;font-weight:600;color:var(--text-primary);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.dp-dev .ck{width:16px;height:16px;stroke-width:2.4;color:var(--brand-600);opacity:0}
+.dp-dev.on .ck{opacity:1}
+.dp-foot{flex-shrink:0;display:flex;align-items:center;gap:10px;padding-top:12px;margin-top:auto;border-top:1px solid var(--border-default)}
+.dp-foot .spacer{flex:1}
+.dp-foot .meta{font-size:12px;color:var(--text-secondary)}
+/* 传输管理空状态与列表 */
+.tr-crumb{font-size:12px;color:var(--text-tertiary);margin-left:4px}
+.empty-state .empty-ico{width:44px;height:44px;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;background:var(--bg-hover);color:var(--text-tertiary);margin-bottom:10px}
+.empty-state .empty-ico .ic{width:22px;height:22px}
+.empty-state .empty-title{font-size:13px;font-weight:600;color:var(--text-primary)}
+.empty-state .empty-desc{font-size:12px;color:var(--text-tertiary);margin-top:4px}
+.empty-state .empty-acts{display:flex;gap:8px;justify-content:center;margin-top:14px}
 /* 粘贴图片附件条：粘贴后先挂在输入框，随文本一起发送（点发送/Enter 时先发文本再发图） */
 #imgAttach{display:none}
 #imgAttach.has{display:flex;align-items:center;gap:8px;padding:5px 8px;border:1px solid var(--border-default);border-radius:8px;background:var(--bg-body)}
@@ -453,6 +497,7 @@ svg.ic-s{width:16px;height:16px}
   <symbol id="ic-dispatch" viewBox="0 0 24 24"><rect x="8" y="7" width="12" height="13" rx="2"/><path d="M16 7V5a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h2"/></symbol>
   <symbol id="ic-deploy" viewBox="0 0 24 24"><path d="M12 3l8 4.5v9L12 21l-8-4.5v-9L12 3z"/><path d="M12 12l8-4.5M12 12v9M12 12L4 7.5"/></symbol>
   <symbol id="ic-folder" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7z"/></symbol>
+  <symbol id="ic-check" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></symbol>
   <symbol id="ic-gauge" viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 0-18 0"/><path d="M12 12l4.5-4.5"/><path d="M3 16h18"/></symbol>
   <symbol id="ic-gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/></symbol>
   <symbol id="ic-bell" viewBox="0 0 24 24"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.9 1.9 0 0 0 3.4 0"/></symbol>
@@ -477,7 +522,7 @@ svg.ic-s{width:16px;height:16px}
 <!-- 原型说明条 -->
 <div class="proto-note">
   <svg class="ic ic-s"><use href="#ic-info"/></svg>
-  <div><b>静态原型说明</b>：这是蓝莓特 LANMate 的可点击原型（无真实网络功能）。可以玩：左侧导航切换页面；机器列表可搜索/多选/折叠分组/「开始扫描网段」；聊天可发消息（3 秒假回复）和群发；批量分发向导为原型演示流程（客户端中为真功能）；传输页进度条会自己跑；右上角齿轮打开设置模态。</div>
+  <div><b>静态原型说明</b>：这是LanMate 的可点击原型（无真实网络功能）。可以玩：左侧导航切换页面；机器列表可搜索/多选/折叠分组/「开始扫描网段」；聊天可发消息（3 秒假回复）和群发；批量分发向导为原型演示流程（客户端中为真功能）；传输页进度条会自己跑；右上角齿轮打开设置模态。</div>
 </div>
 
 <!-- ================= 主窗口 ================= -->
@@ -486,7 +531,7 @@ svg.ic-s{width:16px;height:16px}
   <!-- 顶栏 -->
   <div class="topbar">
     <div class="brand">
-      <svg viewBox="0 0 32 26" width="30" height="25" aria-label="大橘 LANMate">
+      <svg viewBox="0 0 32 26" width="30" height="25" aria-label="LanMate">
         <path d="M9 13 L6.5 4.5 L14.5 8.5 Z" fill="#F2762E"/>
         <path d="M23 13 L25.5 4.5 L17.5 8.5 Z" fill="#F2762E"/>
         <path d="M10.2 10.8 L9 6.6 L12.8 8.8 Z" fill="#4A2E15"/>
@@ -497,7 +542,7 @@ svg.ic-s{width:16px;height:16px}
         <circle cx="13" cy="18.6" r="1.3" fill="#4A2E15"/>
         <circle cx="19" cy="18.6" r="1.3" fill="#4A2E15"/>
       </svg>
-      <span class="brand-name">大橘 LANMate</span>
+      <span class="brand-name">LanMate</span>
       <span class="brand-sub">局域网通信管理器 · 原型</span>
     </div>
     <div class="topbar-right">
@@ -519,7 +564,7 @@ svg.ic-s{width:16px;height:16px}
       <button class="nav-item" data-page="chat" title="聊天"><svg class="ic"><use href="#ic-chat"/></svg><span class="lbl">聊天</span><span class="nav-badge" id="navBadgeChat">2</span></button>
       <button class="nav-item" data-page="room" title="公共聊天室"><svg class="ic"><use href="#ic-user"/></svg><span class="lbl">聊天室</span><span class="nav-badge" id="navBadgeRoom">1</span></button>
       <button class="nav-item" data-page="transfers" title="传输管理"><svg class="ic"><use href="#ic-transfer"/></svg><span class="lbl">传输管理</span><span class="nav-badge warn" id="navBadgeTransfer">1</span></button>
-      <button class="nav-item" data-page="dispatch" title="批量分发"><svg class="ic"><use href="#ic-dispatch"/></svg><span class="lbl">批量分发</span></button>
+      <button class="nav-item" data-page="dispatch" title="发送文件"><svg class="ic"><use href="#ic-dispatch"/></svg><span class="lbl">发送文件</span></button>
       <button class="nav-item" data-page="deploy" title="软件部署"><svg class="ic"><use href="#ic-deploy"/></svg><span class="lbl">软件部署</span></button>
       <button class="nav-item" data-page="files" title="文件站"><svg class="ic"><use href="#ic-folder"/></svg><span class="lbl">文件站</span></button>
       <button class="nav-item" data-page="assets" title="资产概览"><svg class="ic"><use href="#ic-gauge"/></svg><span class="lbl">资产概览</span></button>
@@ -585,6 +630,7 @@ svg.ic-s{width:16px;height:16px}
             <div class="chat-head" id="chatHead"></div>
             <div class="chat-stream" id="chatStream"></div>
             <div class="chat-input">
+              <div class="chat-resizer" id="chatResizer" title="拖动调整输入框高度"></div>
               <div id="imgAttach"></div>
               <div class="chat-tools">
                 <button class="emoji-btn" onclick="showToast('原型演示：选择文件（拖拽到输入区也可发送）')">📎 文件</button>
@@ -594,7 +640,7 @@ svg.ic-s{width:16px;height:16px}
                 <button class="emoji-btn" onclick="showToast('原型演示：抖一抖')">👋 抖一抖</button>
                 <div class="dropdown" id="quickMenuWrap" style="margin-left:2px">
                   <button class="emoji-btn" onclick="toggleQuickMenu(event)">⚡ 短语 ▾</button>
-                  <div class="dropdown-menu" id="quickMenu" style="left:0;right:auto;min-width:200px"></div>
+                  <div class="dropdown-menu" id="quickMenu" style="top:auto;bottom:calc(100% + 8px);left:auto;right:0;min-width:200px;max-height:40vh;overflow:auto"></div>
                 </div>
               </div>
               <textarea id="chatInput" rows="2" placeholder="输入消息，Enter 发送，Shift+Enter 换行"></textarea>
@@ -635,8 +681,9 @@ svg.ic-s{width:16px;height:16px}
       <section class="page" id="page-transfers">
         <div class="page-head">
           <h2>传输管理</h2>
+          <span class="tr-crumb">正在传输与已完成的文件记录都在这里 · 关闭页面不中断后台传输</span>
           <div class="head-actions">
-            <button class="btn btn-secondary btn-sm" onclick="showToast('原型演示：已清空已完成记录')">清空已完成</button>
+            <button class="btn btn-secondary btn-sm" id="clearDoneBtn" onclick="showToast('原型演示：已清空已完成记录')">清空已完成</button>
             <button class="btn btn-secondary btn-sm" id="pauseAllBtn">全部暂停</button>
           </div>
         </div>
@@ -649,10 +696,9 @@ svg.ic-s{width:16px;height:16px}
         <div class="scroll-area" id="transferList"></div>
       </section>
 
-      <!-- 4. 批量分发 -->
+      <!-- 4. 发送文件（单页，无步骤条） -->
       <section class="page" id="page-dispatch">
-        <div class="page-head"><h2>批量分发</h2><div class="head-actions"><span class="tag info">关闭页面不终止任务，后台继续</span></div></div>
-        <div class="wizard-steps" id="dispatchSteps"></div>
+        <div class="page-head"><h2>发送文件</h2><div class="head-actions"><span class="tag info">关闭页面不终止任务，后台继续</span></div></div>
         <div class="wizard-body" id="dispatchBody"></div>
       </section>
 
@@ -661,7 +707,7 @@ svg.ic-s{width:16px;height:16px}
         <div class="page-head">
           <h2>软件部署</h2>
           <div class="head-actions">
-            <button class="btn btn-secondary" onclick="showPage('dispatch')">改用批量分发</button>
+            <button class="btn btn-secondary" onclick="showPage('dispatch')">改用发送文件</button>
           </div>
         </div>
         <div style="max-width:920px">
@@ -919,12 +965,12 @@ svg.ic-s{width:16px;height:16px}
             <h4>接收策略</h4>
             <div class="set-row">
               <div class="s-ico"><svg class="ic ic-s"><use href="#ic-file"/></svg></div>
-              <div class="s-main"><div class="s-name">自动接收分发的文件</div><div class="s-desc">开启后，对方批量分发的文件直接保存到接收目录；关闭后需在聊天中逐个点击接收（信任的设备仍自动接收）</div></div>
+              <div class="s-main"><div class="s-name">自动接收发送的文件</div><div class="s-desc">开启后，对方发送的文件直接保存到接收目录；关闭后需在聊天中逐个点击接收（信任的设备仍自动接收）</div></div>
               <div class="s-ctrl"><button class="switch on" id="setAutoRecv" onclick="showToast('原型演示：切换自动接收')"></button></div>
             </div>
             <div class="set-row">
               <div class="s-ico"><svg class="ic ic-s"><use href="#ic-x"/></svg></div>
-              <div class="s-main"><div class="s-name">不接收文件</div><div class="s-desc">拒收对方批量分发的文件和浏览器上传，对方会收到提示；聊天和手动下载不受影响</div></div>
+              <div class="s-main"><div class="s-name">不接收文件</div><div class="s-desc">拒收对方发送的文件和浏览器上传，对方会收到提示；聊天和手动下载不受影响</div></div>
               <div class="s-ctrl"><button class="switch" id="setBlockIncoming" data-bool="block_incoming" onclick="showToast('原型演示：切换不接收文件')"></button></div>
             </div>
             <div class="set-row">
@@ -945,7 +991,7 @@ svg.ic-s{width:16px;height:16px}
           <div class="set-group" id="set-transfer">
 <div class="set-row">
               <div class="s-ico"><svg class="ic ic-s"><use href="#ic-shield"/></svg></div>
-              <div class="s-main"><div class="s-name">加密传输</div><div class="s-desc">与同样开启了加密的蓝莓特之间，文件和消息走加密通道；旧版本设备和浏览器访问仍用普通连接</div><div class="mono" id="tlsFp" style="font-size:11px;margin-top:4px;color:var(--text-tertiary)"></div></div>
+              <div class="s-main"><div class="s-name">加密传输</div><div class="s-desc">与同样开启了加密的LanMate之间，文件和消息走加密通道；旧版本设备和浏览器访问仍用普通连接</div><div class="mono" id="tlsFp" style="font-size:11px;margin-top:4px;color:var(--text-tertiary)"></div></div>
               <div class="s-ctrl"><button class="switch" id="setTls" onclick="showToast('原型演示：切换加密传输')"></button></div>
             </div>
                         <h4>传输</h4>
@@ -1015,7 +1061,7 @@ svg.ic-s{width:16px;height:16px}
             <h4>关于</h4>
             <div style="display:flex;align-items:center;gap:12px;padding:8px 0">
               <svg viewBox="0 0 32 26" width="42" height="34"><path d="M9 13 L6.5 4.5 L14.5 8.5 Z" fill="#F2762E"/><path d="M23 13 L25.5 4.5 L17.5 8.5 Z" fill="#F2762E"/><path d="M3.5 24 C3.5 17.5 9 13.5 16 13.5 C23 13.5 28.5 17.5 28.5 24 Z" fill="#F2762E"/><circle cx="13" cy="18.6" r="1.3" fill="#4A2E15"/><circle cx="19" cy="18.6" r="1.3" fill="#4A2E15"/></svg>
-              <div><div style="font-size:15px;font-weight:600">大橘 LANMate</div><div class="mono">版本 1.0.0 · Tauri 2 · Windows / macOS / Linux</div></div>
+              <div><div style="font-size:15px;font-weight:600">LanMate</div><div class="mono">版本 1.0.0 · Tauri 2 · Windows / macOS / Linux</div></div>
             </div>
             <div class="set-row"><div class="s-ico"><svg class="ic ic-s"><use href="#ic-refresh"/></svg></div><div class="s-main"><div class="s-name">检查更新</div><div class="s-desc" id="updStateTxt">当前已是最新版本</div></div><div class="s-ctrl" id="updCtrl"><button class="btn btn-secondary btn-sm" id="btnCheckUpdate" onclick="checkForUpdate()">检查更新</button></div></div>
             <div class="set-row"><div class="s-ico"><svg class="ic ic-s"><use href="#ic-deploy"/></svg></div><div class="s-main"><div class="s-name">自定义更新源</div><div class="s-desc">可选。指向 latest.json（{version, notes, url, sha256}），企业内网可自建更新服务器</div></div><div class="s-ctrl"><input class="select" id="setUpdateUrl" placeholder="https://…" style="width:170px"><button class="btn btn-secondary btn-sm" onclick="saveUpdateUrl()">保存</button></div></div>
@@ -1099,7 +1145,7 @@ svg.ic-s{width:16px;height:16px}
 <script>
 "use strict";
 /* ============================================================
-   大橘 LANMate 可点击原型 · 数据与交互脚本
+   LanMate 可点击原型 · 数据与交互脚本
    ============================================================ */
 
 /* ---------- 假数据 ---------- */
@@ -1308,6 +1354,7 @@ function showPage(id){
   if(id==="machines")renderMachines();
   if(id==="tools")renderTools();
   if(id==="notes")renderNotes();
+  if(id==="dispatch")renderWizard("d");
 }
 $$(".sidenav .nav-item[data-page]").forEach(n=>n.addEventListener("click",()=>showPage(n.dataset.page)));
 $("#navSettings").addEventListener("click",()=>openModal("settingsModal"));
@@ -1503,8 +1550,8 @@ function detailCardHTML(m){
     <div class="op-grid">
       <button class="btn btn-primary" onclick="openChatWith('${m.id}')">发消息</button>
       <button class="btn btn-secondary" onclick='sendFileTo(M("${m.id}")||state.foundNew.find(x=>x.id==="${m.id}"))'>传文件</button>
-      <button class="btn btn-secondary" onclick="prefillWizard('dispatch','${m.id}')">批量分发</button>
-      <button class="btn btn-secondary" onclick="showToast('软件部署开发中：请先用批量分发发送安装包')">部署软件</button>
+      <button class="btn btn-secondary" onclick="prefillWizard('dispatch','${m.id}')">发送文件</button>
+      <button class="btn btn-secondary" onclick="showToast('软件部署开发中：请先用发送文件发送安装包')">部署软件</button>
       <button class="btn btn-secondary" onclick="openSharer('${m.id}')">查看文件站</button>
       <button class="btn btn-secondary" onclick="openAssetModal('${m.id}')">资产详情</button>
     </div>
@@ -1715,7 +1762,9 @@ function sendChatMessage(){
   },3000);
 }
 $("#chatInput").addEventListener("input",function(){
-  this.style.height="auto";this.style.height=Math.min(this.scrollHeight,72)+"px";
+  this.style.height="auto";
+  const min=+(this.dataset.minH||0);
+  this.style.height=Math.min(Math.max(this.scrollHeight,min),Math.round(window.innerHeight*0.5))+"px";
 });
 
 /* ---------- 收到文件确认弹窗（两条路径） ---------- */
@@ -1845,7 +1894,7 @@ setInterval(()=>{
    4/5. 向导通用（步骤条 + 目标选择）
    ============================================================ */
 function stepsHTML(prefix,st){
-  const names=prefix==="d"?["选择文件","选择目标","推送进度"]:["选安装包","选目标","执行与结果"];
+  const names=["选安装包","选目标","执行与结果"];
   return names.map((n,i)=>{
     const num=i+1;
     let cls=num===st.step?"active":num<st.step?"done":"";
@@ -1854,24 +1903,39 @@ function stepsHTML(prefix,st){
   }).join("");
 }
 function gotoStep(prefix,n){
-  const st=prefix==="d"?state.d:state.p;
-  if(prefix==="p"&&n>=2&&!st.pkg){showToast("请先选择安装包");return}
-  if(prefix==="d"&&n>=2&&!st.files.length){showToast("请先选择文件");return}
+  const st=state.p;
+  if(n>=2&&!st.pkg){showToast("请先选择安装包");return}
   if(st.running){showToast("任务进行中，暂不可回退");return}
   st.step=n;renderWizard(prefix);
 }
 function prefillWizard(prefix,mid,ids){
-  const st=prefix==="d"?state.d:state.p;
+  if(prefix!=="d")return;
+  const st=state.d;
   if(ids&&ids.length)ids.forEach(id=>st.targets.add(id));
   else if(mid)st.targets.add(mid);
-  st.step=2;showPage(prefix==="d"?"dispatch":"deploy");renderWizard(prefix);
-  showToast(prefix==="d"?"已预填分发目标":"已预填部署目标");
+  showPage("dispatch");renderWizard("d");
+  showToast("已选发送目标");
 }
 function renderWizard(prefix){
-  const st=prefix==="d"?state.d:state.p;
-  document.getElementById(prefix==="d"?"dispatchSteps":"deploySteps").innerHTML=stepsHTML(prefix,st);
-  const body=document.getElementById(prefix==="d"?"dispatchBody":"deployBody");
-  if(prefix==="d")renderDispatchStep(st.step,body);else renderDeployStep(st.step,body);
+  if(prefix==="d"){
+    const body=document.getElementById("dispatchBody");
+    if(body)renderDispatchStep(body);
+    return;
+  }
+  const st=state.p;
+  document.getElementById("deploySteps").innerHTML=stepsHTML("p",st);
+  renderDeployStep(st.step,document.getElementById("deployBody"));
+}
+function toggleDispatchTarget(id){
+  if(state.d.running)return;
+  const s=state.d.targets;s.has(id)?s.delete(id):s.add(id);
+  renderWizard("d");
+}
+function pickAllDispatchTargets(all){
+  if(state.d.running)return;
+  const s=state.d.targets;
+  if(all)MACHINES.filter(m=>m.online).forEach(m=>s.add(m.id));else s.clear();
+  renderWizard("d");
 }
 
 /* ---- 目标选择组件（两页复用） ---- */
@@ -1928,32 +1992,59 @@ const FAKE_FILES=[
   {name:"固件升级工具.zip",size:"156 MB"},
   {name:"机房布线图.vsdx",size:"8.2 MB"},
 ];
-function renderDispatchStep(step,body){
-  if(step===1){
-    const total=state.d.files.length;
-    body.innerHTML=`
-      <div class="dropzone" onclick="addDispatchFile()">📦<div>拖拽文件 / 文件夹到此处，或</div><button class="btn btn-secondary">浏览选择</button></div>
-      <div id="dFileList">${state.d.files.map((f,i)=>`
-        <div class="file-row"><div class="file-ico ${fileIco(f.name)[1]}">${fileIco(f.name)[0]}</div>
-        <div style="flex:1;min-width:0"><div class="tr-name">${esc(f.name)}</div><div class="mono">${f.size}</div></div>
-        <button class="btn btn-danger btn-sm" onclick="rmDispatchFile(${i})">移除</button></div>`).join("")
-        ||'<div style="font-size:12px;color:var(--text-tertiary);padding:8px 4px">尚未选择文件</div>'}</div>
-      <div class="wizard-foot"><span class="spacer" style="flex:1;text-align:left;font-size:12px;color:var(--text-secondary);align-self:center">共 ${total} 项${total?" · 合计 "+sumSizes(state.d.files):""}</span>
-        <button class="btn btn-primary" ${total?"":"disabled"} onclick="gotoStep('d',2)">下一步</button></div>`;
-  }else if(step===2){
-    body.innerHTML=targetPickerHTML(state.d,"dTarget")
-      +`<div class="wizard-foot"><button class="btn btn-secondary" onclick="gotoStep('d',1)">上一步</button>
-        <span class="spacer"></span>
-        <button class="btn btn-primary" ${state.d.targets.size?"":"disabled"} onclick="startDispatch()">开始分发</button></div>`;
-    bindTargetPicker("dispatchBody",state.d,"dTarget");
+function renderDispatchStep(body){
+  const files=state.d.files||[],targets=state.d.targets||new Set();
+  const rows=state.d.dispatchRows;
+  const ok=rows?rows.filter(r=>r.state==="ok").length:0;
+  const failed=rows?rows.filter(r=>r.state==="fail").length:0;
+  const sc=body.scrollTop;
+  const fileHTML=`
+    <div class="send-pick">
+      <button class="send-tile" type="button" onclick="addDispatchFile()"><svg class="ic"><use href="#ic-file"/></svg><span class="tx"><span class="t">选择文件</span><span class="d">可选多个文件</span></span></button>
+      <button class="send-tile" type="button" onclick="addDispatchFolder()"><svg class="ic"><use href="#ic-folder"/></svg><span class="tx"><span class="t">选择文件夹</span><span class="d">整个文件夹自动打包发送</span></span></button>
+    </div>
+    <div class="send-drop">也可以把文件 / 文件夹拖拽到此处</div>
+    <div class="dp-files" id="dFileList">${files.length?files.map((f,i)=>`
+      <div class="file-row"><div class="file-ico ${fileIco(f.name)[1]}">${fileIco(f.name)[0]}</div>
+      <div style="flex:1;min-width:0"><div class="tr-name">${esc(f.name)}</div><div class="mono">${esc(String(f.size||""))}</div></div>
+      <button class="btn btn-danger btn-sm" onclick="rmDispatchFile(${i})">移除</button></div>`).join("")
+      :'<div class="dp-empty">还没有选择文件</div>'}</div>`;
+  let toHTML;
+  if(rows){
+    toHTML=`<div class="sum-strip" id="dSum" style="margin-bottom:8px">${dispatchSummaryHTML()}</div>
+      <table class="table"><thead><tr><th>机器</th><th>状态</th><th style="width:34%">进度</th><th>速率</th><th style="text-align:right">操作</th></tr></thead><tbody>
+      ${rows.map(r=>dispatchRowHTML(r)).join("")}</tbody></table>`;
+  }else if(MACHINES.length){
+    toHTML=`<div class="dp-devs">${MACHINES.map(m=>`
+      <button type="button" class="dp-dev ${targets.has(m.id)?"on":""}" onclick="toggleDispatchTarget('${m.id}')" title="${esc(m.name)}">
+        <span class="avatar sm ${m.online?"":"off"}" style="background:${avColor(m.name)}">${esc(m.name.replace(/^[^-]*-/,"").charAt(0))}</span>
+        <span class="nm">${esc(m.name)}</span>
+        ${m.online?"":'<span class="tag warn">离线</span>'}
+        <svg class="ic ck"><use href="#ic-check"/></svg>
+      </button>`).join("")}</div>`;
   }else{
-    const rows=state.d.dispatchRows||[];
-    body.innerHTML=`<div class="sum-strip" id="dSum">${dispatchSummaryHTML()}</div>
-      <table class="table"><thead><tr><th>机器</th><th>状态</th><th style="width:30%">进度</th><th>速率</th><th style="text-align:right">操作</th></tr></thead><tbody>
-      ${rows.map(r=>dispatchRowHTML(r)).join("")}</tbody></table>
-      <div class="wizard-foot"><button class="btn btn-secondary" id="dRetryBtn" onclick="retryDispatchFailed()">全部重试失败项</button>
-        <span class="spacer"></span><button class="btn btn-primary" onclick="finishWizard('d')">完成，关闭向导</button></div>`;
+    toHTML='<div class="dp-empty">附近没有发现设备，请确认对方也在运行 LanMate 且在同一网段</div>';
   }
+  const canSend=files.length&&targets.size&&!state.d.running;
+  body.innerHTML=`<div class="dp-sections">
+      <div class="dp-section">
+        <div class="dp-sec-head"><span class="dp-sec-title">要发送的文件</span><span class="dp-sec-hint">${files.length?"共 "+files.length+" 项":"支持文件与文件夹"}</span></div>
+        ${fileHTML}
+      </div>
+      <div class="dp-section">
+        <div class="dp-sec-head"><span class="dp-sec-title">发送到</span><span class="dp-sec-hint">${rows?"发送结果":(targets.size?"已选 "+targets.size+" 台":"点选要发送的设备")}</span><span class="spacer"></span>
+          ${rows?"":`<button class="btn btn-text btn-sm" type="button" onclick="pickAllDispatchTargets(${targets.size?"false":"true"})">${targets.size?"清空选择":"全选在线"}</button>`}</div>
+        ${toHTML}
+      </div>
+    </div>
+    <div class="dp-foot">
+      <span class="meta">${rows?`已送达 ${ok} / ${rows.length}`:(files.length&&targets.size?"已选 "+files.length+" 项 · "+targets.size+" 台设备":"选择文件和设备后即可发送")}</span>
+      <span class="spacer"></span>
+      ${rows?`<button class="btn btn-secondary" ${failed&&!state.d.running?"":"disabled"} onclick="retryDispatchFailed()">重试失败项</button>
+        <button class="btn btn-primary" ${state.d.running?"disabled":""} onclick="finishWizard('d')">${state.d.running?"发送中…":"清空并重新开始"}</button>`
+      :`<button class="btn btn-primary" ${canSend?"":"disabled"} onclick="startDispatch()">${state.d.running?"发送中…":"开始发送"}</button>`}
+    </div>`;
+  body.scrollTop=sc;
 }
 function dispatchRowHTML(r){
   const tag=r.state==="wait"?'<span class="tag gray">等待</span>'
@@ -1973,6 +2064,7 @@ function dispatchSummaryHTML(){
   return `成功 <b style="color:var(--success)">${ok}</b> · 进行中 <b style="color:var(--brand-600)">${run}</b> · 排队 <b style="color:var(--warning)">${q}</b>${fail?` · 失败 <b style="color:var(--danger)">${fail}</b>`:""}`;
 }
 function addDispatchFile(){state.d.files.push(...FAKE_FILES.map(f=>({...f})));renderWizard("d")}
+function addDispatchFolder(){showToast("原型演示：选择文件夹")}
 function rmDispatchFile(i){state.d.files.splice(i,1);renderWizard("d")}
 function sumSizes(files){return files.length+" 个文件"}
 function startDispatch(){
@@ -2025,7 +2117,9 @@ function finishWizard(kind){
   const st=kind==="d"?state.d:state.p;
   st.step=1;st.running=false;st.files=[];st.targets.clear();st.dispatchRows=null;st.execRows=null;st.pkg=null;
   clearInterval(kind==="d"?window.__dT:window.__pT);
-  renderWizard(kind);showPage("machines");showToast("向导已关闭，任务已在后台完成");
+  renderWizard(kind);
+  if(kind==="d"){showToast("已清空，可发送下一批");return}
+  showPage("machines");showToast("向导已关闭，任务已在后台完成");
 }
 
 /* ============================================================
@@ -2266,7 +2360,7 @@ function renderTools(){
 }
 $$("#toolsTabs button").forEach(b=>b.addEventListener("click",()=>{state.toolsTab=b.dataset.ttab;renderTools()}));
 function renderScanResults(rows){
-  $("#scanResults").innerHTML='<table class="table"><tbody>'+rows.map(r=>'<tr><td class="mono">'+esc(r.ip)+'</td><td class="mono">'+esc(r.name||"—")+'</td><td>'+(r.lanmate?'<span class="tag ok">✓ 蓝莓特</span>':'<span class="tag gray">—</span>')+'</td><td class="mono">'+r.ports.join(" / ")+'</td><td class="num">'+r.ms+' ms</td></tr>').join("")+'</tbody></table>';
+  $("#scanResults").innerHTML='<table class="table"><tbody>'+rows.map(r=>'<tr><td class="mono">'+esc(r.ip)+'</td><td class="mono">'+esc(r.name||"—")+'</td><td>'+(r.lanmate?'<span class="tag ok">✓ LanMate</span>':'<span class="tag gray">—</span>')+'</td><td class="mono">'+r.ports.join(" / ")+'</td><td class="num">'+r.ms+' ms</td></tr>').join("")+'</tbody></table>';
 }
 function startSubnetScan(){
   $("#btnSubnetScan").disabled=true;$("#btnSubnetScan").textContent="扫描中…";

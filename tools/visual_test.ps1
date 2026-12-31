@@ -294,10 +294,10 @@ Shot "v06-transfers.png"
 Check "F6 download lands on disk" $okRecv
 
 # F7a dispatch wizard renders (file-dialog interaction needs manual desktop verification in sandbox)
-ClickText $h "批量分发" | Out-Null; Start-Sleep -Milliseconds 1200
+ClickText $h "发送文件" | Out-Null; Start-Sleep -Milliseconds 1200
 Shot "v07-dispatch-step1.png"
 $text = WindowText $h
-Check "F7a dispatch wizard renders" (($text -match "选择文件") -and ($text -match "拖拽文件"))
+Check "F7a dispatch wizard renders" (($text -match "文件夹") -and ($text -match "拖拽") -and ($text -match "发送文件"))
 
 # F8 settings modal (poll for modal-only text; nickname value read is best-effort)
 ClickText $h "设置" | Out-Null; Start-Sleep -Milliseconds 1500
