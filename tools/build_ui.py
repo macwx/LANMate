@@ -358,7 +358,7 @@ html = html.replace("大橘", "LanMate")
 html = html.replace(
     '''<div style="font-size:11px;color:var(--text-tertiary);padding-top:8px"><a href="javascript:void(0)" style="color:var(--brand-600)" onclick="showToast('原型演示：打开开源许可页面')">开源许可</a> · 免费使用 · 无广告</div>''',
     '''<div style="font-size:12px;color:var(--text-tertiary);padding-top:10px;line-height:2">
-              <div>作者：<b style="color:var(--text-primary)">马超伟</b>（清如许）</div>
+              <div>作者：<b style="color:var(--text-primary)">清如许</b></div>
               <div>开源：<a href="https://github.com/macwx/LANMate" target="_blank" style="color:var(--brand-600)">github.com/macwx/LANMate</a> · 觉得好用请点个 Star</div>
               <div>博客：<a href="https://www.macw.cc" target="_blank" style="color:var(--brand-600)">www.macw.cc</a> · MIT 许可 · 免费使用 · 无广告</div>
             </div>''')
@@ -423,7 +423,7 @@ checks = {
     "窄窗悬浮监听已删": "btnNarrow" not in html and "btnFloat" not in html and "hideFloatWidget" not in html,
     "假扫描已删": "扫描中…（" not in html,
     "桥接层已接": "bridge.js" in html,
-    "作者信息已加": "马超伟" in html and "github.com/macwx/LANMate" in html,
+    "作者信息已加": "清如许" in html and "github.com/macwx/LANMate" in html,
     "开源许可演示已删": "打开开源许可页面" not in html,
     "表情面板内联样式已删": 'id="emojiPanel" style' not in html,
     "表情包清单已注入": "__EMOJI_MANIFEST__" in html and '"qq"' in html,

@@ -94,7 +94,7 @@
     openChatWith("demo-wukong");   // 打开悟空会话（聊天页右侧可见消息与输入区）
     // 修正在线人数徽标与昵称回填
     const fc=document.getElementById("fsOnlineCnt");if(fc)fc.textContent="1";
-    const nick=document.getElementById("setNickname");if(nick)nick.value="马超伟";
+    const nick=document.getElementById("setNickname");if(nick)nick.value="清如许";
     updateStatusbar();
     renderFileStation();renderSharerList();renderFsBrowser();
     // 按启动参数直达页面（--page=emoji/files/transfers/settings）

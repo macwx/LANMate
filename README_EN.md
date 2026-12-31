@@ -307,7 +307,7 @@ On Linux and macOS, make the downloaded CLI executable first: `chmod +x lanmate-
 
 ## Author
 
-**Ma Chaowei** (清如许)
+**清如许**
 
 - GitHub: [@macwx](https://github.com/macwx)
 - Blog: [www.macw.cc](https://www.macw.cc)

@@ -308,7 +308,7 @@ Linux 和 macOS 的版本从 Release 下载后需要先加上可执行权限：`
 
 ## 作者
 
-**马超伟**（清如许）
+**清如许**
 
 - GitHub：[@macwx](https://github.com/macwx)
 - 博客：[www.macw.cc](https://www.macw.cc)
