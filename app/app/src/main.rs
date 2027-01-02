@@ -47,49 +47,16 @@ use shell::{
     HIDE_ON_CLOSE, NUDGE_COOLDOWN, bounce_dock, default_recv_dir, friendly_body, show_main, start_hidden,
 };
 use shares::{load_shares_from, restore_paste_shares, shares_json_path};
-use update::cleanup_update_leftovers;
-#[cfg(windows)]
-use update::respond_update_request;
 // 任务栏闪烁只有 Windows 有（FlashWindowEx）
 #[cfg(windows)]
 use shell::flash_window;
 
 
 fn main() {
-    cleanup_update_leftovers();
     tauri::Builder::default()
-        // 单实例插件必须最先挂载：双击绿色版 lanmate-app.exe 时第二实例把路径转交运行中的实例后退出。
-        // windows.rs 先发 cwd 再逐个 push args_os，所以回调的 args[0] 就是第二实例的 exe 路径。
+        // 单实例插件必须最先挂载：重复启动安装版时只把已运行的主窗口切回前台。
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
             crate::shell::show_main(app);
-            #[cfg(windows)]
-            {
-                let Some(exe_str) = _args.first() else { return };
-                let second = PathBuf::from(exe_str);
-                let Ok(cur) = std::env::current_exe() else { return };
-                if !update::portable_replacement_candidate(&second, &cur) {
-                    return;
-                }
-                let handle = app.clone();
-                std::thread::spawn(move || {
-                    let newer = update::exe_version_of(&second)
-                        .map(|v| lanmate_core::version_gt(&v, env!("CARGO_PKG_VERSION")))
-                        .unwrap_or(false);
-                    if newer {
-                        if let Err(e) = update::prepare_and_launch_update(&handle, &cur, &second) {
-                            let _ = handle.emit(
-                                "single-instance-notice",
-                                serde_json::json!({ "message": format!("新版本替换失败：{e}") }),
-                            );
-                        }
-                    } else {
-                        let _ = handle.emit(
-                            "single-instance-notice",
-                            serde_json::json!({ "message": "双击的程序版本不高于当前运行版本，已为你打开当前窗口" }),
-                        );
-                    }
-                });
-            }
         }))
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_notification::init())
@@ -179,8 +146,7 @@ fn main() {
             settings::get_install_state,
             settings::set_autostart,
             update::self_update_info,
-            update::request_update,
-            update::apply_self_update,
+            update::apply_nsis_update,
             update::apply_nsis_installer,
             update::download_url_to_file,
             update::get_update_url,
@@ -371,15 +337,9 @@ fn main() {
                     for (_addr, inbound) in rx {
                         match inbound {
                             Inbound::Chat(chat) => {
-                                // 更新请求控制消息（NEEDUPD|对方版本）：不落库、不进聊天。
-                                // 只有 Windows 响应：其它平台的程序包无法在应用内替换。
-                                // （以前这条 if 整个只在 Windows 编译，macOS / Linux 上会把「NEEDUPD|x.y.z」原样显示在聊天里）
+                                // 兼容过滤旧版本邻居发来的更新请求控制串（NEEDUPD|）：不落库、不显示原始协议文本；
+                                // 本版本已取消绿色 exe 互传更新，不再响应该请求。
                                 if chat.text.starts_with("NEEDUPD|") {
-                                    // 只把本机程序包共享给身份经过验证的邻居：未验证的请求方可能在冒充同网段的机器
-                                    #[cfg(windows)]
-                                    if chat.auth.is_some() {
-                                        respond_update_request(&handle, &chat);
-                                    }
                                     continue;
                                 }
                                 // 软件部署控制消息：不落库、不进聊天
@@ -587,16 +547,7 @@ fn main() {
             }
             Ok(())
         })
-        .build({
-            // 便携模式（程序旁有 lanmate.portable）：WebView 缓存等由 Tauri 管理的目录
-            // 也放进程序目录下的 data，整个程序目录可以随 U 盘带走
-            let mut context = tauri::generate_context!();
-            if lanmate_core::platform::portable_dir().is_some() {
-                context.config_mut().app.app_directories_override =
-                    Some(tauri::utils::config::AppDirectoriesOverride::Root("data".into()));
-            }
-            context
-        })
+        .build(tauri::generate_context!())
         .expect("LanMate 启动失败")
         .run(|app, event| {
             // macOS：关闭按钮只是隐藏窗口，点击 Dock 图标时把主窗口调回前台

@@ -106,9 +106,6 @@ pub(crate) fn flash_window(w: &tauri::WebviewWindow) {
 
 /// 默认接收目录：便携模式在程序目录的 data/received，否则「下载目录\LANMate」。
 pub(crate) fn default_recv_dir() -> PathBuf {
-    if let Some(data) = lanmate_core::platform::portable_dir() {
-        return data.join("received");
-    }
     dirs::download_dir()
         .unwrap_or_else(|| dirs::home_dir().unwrap_or_else(|| PathBuf::from(".")))
         .join("LANMate")

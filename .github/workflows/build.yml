@@ -1,11 +1,11 @@
 name: Build
 
 # 五个平台各出一套安装包，外加命令行工具 lanmate-cli：
-#   Windows x86_64   → NSIS 安装器 + 免安装 lanmate-app.exe
+#   Windows x86_64   → NSIS 安装器（只发安装版）
 #   macOS Intel      → .dmg（LANMate_<版本>_x64.dmg）
 #   macOS Apple 芯片 → .dmg（LANMate_<版本>_aarch64.dmg）
-#   Linux x86_64     → .deb + .AppImage
-#   Linux arm64      → .deb + .AppImage
+#   Linux x86_64     → .deb
+#   Linux arm64      → .deb
 # 推送 v* 标签时，产物会挂到对应的 GitHub Release；其余情况只作为工作流产物保留 14 天。
 # 前端 index.html 与 Cargo.lock 均已入库，这里不重新生成、不升级依赖（--locked）。
 
@@ -55,13 +55,13 @@ jobs:
           - name: linux-x86_64
             os: ubuntu-24.04
             target: x86_64-unknown-linux-gnu
-            bundles: appimage,deb
+            bundles: deb
             # Linux 包名（deb 包名、.desktop 文件名）只接受 ASCII，改用英文产品名
             config: '{"productName":"LANMate"}'
           - name: linux-arm64
             os: ubuntu-24.04-arm
             target: aarch64-unknown-linux-gnu
-            bundles: appimage,deb
+            bundles: deb
             config: '{"productName":"LANMate"}'
 
     steps:
@@ -152,7 +152,7 @@ jobs:
         shell: bash
         run: cargo build --release -p lanmate-cli --target ${{ matrix.target }}
 
-      # 汇总产物到 dist/：包管理器安装包 + 免安装可执行文件 + 命令行工具 + 校验值
+      # 汇总产物到 dist/：安装包（NSIS / dmg / deb）+ 命令行工具 + 校验值（只保留安装版）
       - name: Collect artifacts
         shell: bash
         env:
@@ -165,11 +165,8 @@ jobs:
           case "${{ matrix.target }}" in
             *-windows-*) cp "$out/bundle/nsis/"*-setup.exe dist/ ;;
             *-apple-darwin) cp "$out/bundle/dmg/"*.dmg dist/ ;;
-            *-linux-*)     cp "$out/bundle/appimage/"*.AppImage "$out/bundle/deb/"*.deb dist/ ;;
+            *-linux-*)     cp "$out/bundle/deb/"*.deb dist/ ;;
           esac
-          if [ "${{ runner.os }}" = "Windows" ]; then
-            cp "$out/lanmate-app.exe" dist/lanmate-app.exe
-          fi
           # 五个平台的命令行工具都叫 lanmate-cli，加平台后缀以免在 Release 里同名
           cli="$out/lanmate-cli"
           if [ "${{ runner.os }}" = "Windows" ]; then cli="$cli.exe"; fi

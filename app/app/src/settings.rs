@@ -848,9 +848,16 @@ pub(crate) fn install_app() -> Result<InstallState, String> {
     installer::install_app()
 }
 
-/// 卸载：移除开机自启与安装副本（尽力而为）。
+/// 卸载：NSIS 安装版启动官方 uninstall.exe 并退出当前实例；其余形态移除开机自启与安装副本（尽力而为）。
 #[tauri::command]
-pub(crate) fn uninstall_app() -> Result<InstallState, String> {
+pub(crate) fn uninstall_app(app: tauri::AppHandle) -> Result<InstallState, String> {
+    if let Some(uninst) = installer::nsis_uninstaller_path() {
+        std::process::Command::new(&uninst)
+            .spawn()
+            .map_err(|e| format!("启动卸载程序失败：{e}"))?;
+        crate::update::spawn_and_exit(&app);
+        return Ok(installer::install_state());
+    }
     installer::uninstall_app()
 }
 

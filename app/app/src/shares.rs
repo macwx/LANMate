@@ -106,9 +106,6 @@ pub(crate) fn shares_json_path() -> PathBuf {
 #[cfg(test)]
 mod shares_tests {
     use super::*;
-    // 自更新文件置换的测试只在 Windows 跑（.exe 改名置换的语义），被测函数在 update 模块
-    #[cfg(windows)]
-    use super::update::stage_update_files;
 
     fn temp_table() -> files::OfferTable {
         files::new_table()
@@ -235,42 +232,6 @@ mod shares_tests {
         let _ = std::fs::remove_dir_all(&base);
     }
 
-    #[test]
-    #[cfg(windows)]
-    fn stage_update_files_swaps_and_keeps_backup() {
-        let dir = std::env::temp_dir().join(format!("lanmate-stage-test-{}", std::process::id()));
-        let _ = std::fs::create_dir_all(&dir);
-        let cur = dir.join("app.exe");
-        let new = dir.join("downloaded.exe");
-        std::fs::write(&cur, b"OLD-VERSION").unwrap();
-        std::fs::write(&new, b"NEW-VERSION").unwrap();
-
-        stage_update_files(&cur, &new).unwrap();
-
-        assert_eq!(
-            std::fs::read(&cur).unwrap(),
-            b"NEW-VERSION",
-            "原路径应为新版本"
-        );
-        assert_eq!(
-            std::fs::read(cur.with_extension("exe.old")).unwrap(),
-            b"OLD-VERSION",
-            "旧版本应保留为 .old"
-        );
-        assert_eq!(
-            std::fs::read(cur.with_extension("exe.bak")).unwrap(),
-            b"OLD-VERSION",
-            "回滚备份应保留为 .bak"
-        );
-        assert!(!new.exists(), "新包应被挪走（.new 已就位为原路径）");
-        assert!(!cur.with_extension("exe.new").exists());
-
-        // 清理假 exe，防止残留被误执行
-        for f in ["app.exe", "app.exe.old", "app.exe.bak"] {
-            let _ = std::fs::remove_file(dir.join(f));
-        }
-        let _ = std::fs::remove_dir(&dir);
-    }
 }
 
 #[tauri::command]
@@ -674,8 +635,11 @@ fn zip_folder_core(path: &str, emit: &dyn Fn(usize, usize, u64, u64)) -> Result<
     let work = (|| -> Result<(), String> {
         let file = std::fs::File::create(&part_path).map_err(|e| format!("创建压缩包失败: {e}"))?;
         let mut zw = zip::ZipWriter::new(std::io::BufWriter::new(file));
+        // large_file(true) 开启 Zip64 扩展字段：否则文件夹内任一条目超过 4GB（u32::MAX）时
+        // zip 2.x 会中途 abort 并报 "Large file option has not been set"，导致整个文件夹打包失败。
         let opts = zip::write::SimpleFileOptions::default()
-            .compression_method(zip::CompressionMethod::Stored);
+            .compression_method(zip::CompressionMethod::Stored)
+            .large_file(true);
         let mut done_bytes = 0u64;
         for (idx, (p, rel)) in items.iter().enumerate() {
             zw.start_file(rel.clone(), opts)

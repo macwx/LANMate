@@ -2,21 +2,20 @@
 //!
 //! | 平台 | 安装到本机 | 开机自启 |
 //! |---|---|---|
-//! | Windows | 复制 exe 到 `%LOCALAPPDATA%\Programs\LANMate`，创建桌面/开始菜单快捷方式 | `HKCU\...\Run` 注册表键 |
+//! | Windows | 由官方 NSIS 安装包负责安装与覆盖（不提供绿色自复制安装） | `HKCU\...\Run` 注册表键 |
 //! | macOS | 复制运行中的 .app 到 `/Applications`（无权限时放 `~/Applications`） | `~/Library/LaunchAgents` 下的 LaunchAgent |
 //! | Linux | 由 deb / AppImage 负责，不提供此操作 | `~/.config/autostart` 下的 .desktop 文件 |
 //!
 //! 卸载 = 移除开机自启与本程序创建的安装副本（尽力而为）。
 
 use serde::Serialize;
-use std::path::Path;
-#[cfg(any(windows, target_os = "macos", test))]
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 /// 应用标识（与 tauri.conf.json 的 identifier 一致），用作 macOS LaunchAgent 标签与 Linux 自启文件名。
 #[cfg_attr(windows, allow(dead_code))]
 pub const APP_ID: &str = "com.lanmate.app";
 /// 当前平台是否提供「安装到本机」（Linux 由包管理器 / AppImage 负责）。
+#[cfg(not(windows))]
 const INSTALL_SUPPORTED: bool = !cfg!(target_os = "linux");
 
 /// macOS 应用包名（与 tauri.conf.json 的 productName 一致）。
@@ -29,6 +28,8 @@ pub struct InstallState {
     pub install_supported: bool,
     /// 安装位置里已有程序
     pub installed: bool,
+    /// 当前是否正运行在 NSIS 安装版里（仅 Windows 为 true，其它平台恒为 false）
+    pub nsis: bool,
     /// 安装位置（未安装时也返回预期路径）
     pub install_path: String,
     /// 桌面快捷方式（仅 Windows 有）
@@ -52,6 +53,18 @@ pub fn install_state() -> InstallState {
 
 pub fn set_autostart(enable: bool) -> Result<(), String> {
     imp::set_autostart(enable)
+}
+
+/// NSIS 安装版的官方卸载器路径（仅当当前进程正运行在 NSIS 安装目录内时返回 Some）。
+pub fn nsis_uninstaller_path() -> Option<PathBuf> {
+    imp::nsis_uninstaller()
+}
+
+/// 判断自启命令字符串是否指向指定 exe（忽略引号、正反斜杠与大小写差异）。
+#[cfg(any(windows, test))]
+pub fn autostart_targets_exe(value: &str, exe: &Path) -> bool {
+    let norm = |s: &str| s.replace('/', "\\").replace('"', "").to_lowercase();
+    norm(value).contains(&norm(&exe.to_string_lossy()))
 }
 
 // ---------- 各平台共用的纯函数（单测在任意平台运行） ----------
@@ -158,34 +171,51 @@ pub fn copy_dir(src: &Path, dst: &Path) -> std::io::Result<()> {
 #[cfg(windows)]
 mod imp {
     use super::InstallState;
-    use std::path::{Path, PathBuf};
+    use std::path::PathBuf;
 
     const AUTOSTART_VALUE: &str = "LANMate";
     const RUN_SUBKEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
+    const NSIS_UNINSTALL_SUBKEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Uninstall\LanMate";
 
-    /// 用户级安装目录（VS Code 同款约定，无需管理员权限）。
-    fn install_dir() -> PathBuf {
+    /// NSIS 默认安装目录（用户未改注册表 InstallLocation 时的回退预期位置）。
+    fn nsis_default_dir() -> PathBuf {
         dirs::data_local_dir()
             .unwrap_or_else(|| PathBuf::from("."))
-            .join("Programs")
-            .join("LANMate")
-    }
-
-    fn installed_exe() -> PathBuf {
-        install_dir().join("lanmate-app.exe")
+            .join("LanMate")
     }
 
     fn current_exe() -> PathBuf {
         std::env::current_exe().unwrap_or_else(|_| PathBuf::from("lanmate-app.exe"))
     }
 
-    /// 实际生效的 exe：已安装则用安装副本，否则用当前 exe。
+    /// 实际生效的 exe：自启始终拉起当前开启开关的这个 exe，避免指向历史旧副本。
     fn effective_exe() -> PathBuf {
-        let dst = installed_exe();
-        if dst.exists() {
-            dst
+        current_exe()
+    }
+
+    /// NSIS 安装版在注册表卸载项里记录的安装目录（InstallLocation 可能带首尾引号）。
+    fn nsis_install_dir() -> Option<PathBuf> {
+        let hkcu = winreg::RegKey::predef(winreg::enums::HKEY_CURRENT_USER);
+        let key = hkcu.open_subkey(NSIS_UNINSTALL_SUBKEY).ok()?;
+        let raw: String = key.get_value("InstallLocation").ok()?;
+        let cleaned = raw.trim().trim_matches('"').trim().to_string();
+        if cleaned.is_empty() {
+            return None;
+        }
+        Some(PathBuf::from(cleaned))
+    }
+
+    /// 当前进程若就是 NSIS 安装目录里的 lanmate-app.exe，返回官方卸载器路径。
+    pub fn nsis_uninstaller() -> Option<PathBuf> {
+        let dir = nsis_install_dir()?;
+        if !super::same_file(&current_exe(), &dir.join("lanmate-app.exe")) {
+            return None;
+        }
+        let u = dir.join("uninstall.exe");
+        if u.is_file() {
+            Some(u)
         } else {
-            current_exe()
+            None
         }
     }
 
@@ -223,41 +253,6 @@ mod imp {
         }
     }
 
-    /// 创建指向 target 的快捷方式（带图标与工作目录）。
-    /// 用 PowerShell WScript.Shell COM 生成完整 .lnk——纯 Rust 的 lnk crate
-    /// 写入功能是半成品（不写 LinkInfo，Windows 未必能解析），不用。
-    fn make_lnk(target: &Path, dest: &Path) -> Result<(), String> {
-        use std::os::windows::process::CommandExt;
-        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-        let esc = |p: &Path| p.to_string_lossy().replace('\'', "''");
-        let t = esc(target);
-        let d = esc(dest);
-        let wd = esc(target.parent().unwrap_or(target));
-        let script = format!(
-            "$ws=New-Object -ComObject WScript.Shell;\
-             $s=$ws.CreateShortcut('{d}');\
-             $s.TargetPath='{t}';\
-             $s.WorkingDirectory='{wd}';\
-             $s.IconLocation='{t},0';\
-             $s.Save()",
-            d = d,
-            t = t,
-            wd = wd
-        );
-        let out = std::process::Command::new("powershell")
-            .args(["-NoProfile", "-NonInteractive", "-Command", &script])
-            .creation_flags(CREATE_NO_WINDOW)
-            .output()
-            .map_err(|e| format!("启动 PowerShell 失败：{e}"))?;
-        if !out.status.success() {
-            return Err(format!(
-                "创建快捷方式失败：{}",
-                String::from_utf8_lossy(&out.stderr).trim()
-            ));
-        }
-        Ok(())
-    }
-
     fn run_key() -> Result<winreg::RegKey, String> {
         let hkcu = winreg::RegKey::predef(winreg::enums::HKEY_CURRENT_USER);
         hkcu.open_subkey_with_flags(
@@ -271,7 +266,8 @@ mod imp {
         run_key()
             .ok()
             .and_then(|k| k.get_value::<String, _>(AUTOSTART_VALUE).ok())
-            .is_some()
+            .map(|v| super::autostart_targets_exe(&v, &current_exe()))
+            .unwrap_or(false)
     }
 
     pub fn set_autostart(enable: bool) -> Result<(), String> {
@@ -294,40 +290,32 @@ mod imp {
     }
 
     pub fn install_state() -> InstallState {
+        let cur_nsis = nsis_install_dir()
+            .map(|d| super::same_file(&current_exe(), &d.join("lanmate-app.exe")))
+            .unwrap_or(false);
+        let expected = nsis_install_dir()
+            .unwrap_or_else(nsis_default_dir)
+            .join("lanmate-app.exe");
+        let path = if cur_nsis {
+            current_exe().to_string_lossy().into_owned()
+        } else {
+            expected.to_string_lossy().into_owned()
+        };
         InstallState {
-            install_supported: super::INSTALL_SUPPORTED,
-            installed: installed_exe().exists(),
-            install_path: installed_exe().to_string_lossy().to_string(),
+            // Windows 只提供 NSIS 安装版，不提供自复制「安装」按钮（界面隐藏安装按钮但保留卸载）
+            install_supported: false,
+            installed: cur_nsis,
+            nsis: cur_nsis,
+            install_path: path,
             desktop_shortcut: desktop_lnk_path().map(|p| p.exists()).unwrap_or(false),
             startmenu_shortcut: startmenu_lnk_path().map(|p| p.exists()).unwrap_or(false),
             autostart: get_autostart(),
         }
     }
 
-    /// 安装：复制 exe → 建两个快捷方式。幂等；安装副本正在运行被锁时保留旧副本继续。
+    /// Windows 不再提供绿色 exe 自复制「安装到本机」，安装与覆盖统一由官方 NSIS 安装包完成。
     pub fn install_app() -> Result<InstallState, String> {
-        let src = current_exe();
-        let dst = installed_exe();
-        std::fs::create_dir_all(install_dir()).map_err(|e| format!("创建安装目录失败：{e}"))?;
-        if !super::same_file(&src, &dst) {
-            match std::fs::copy(&src, &dst) {
-                Ok(_) => {}
-                Err(e) => {
-                    if !dst.exists() {
-                        return Err(format!("复制程序失败：{e}"));
-                    }
-                    // 旧副本被占用（正在运行）：保留旧版继续刷新快捷方式
-                }
-            }
-        }
-        if let Some(p) = desktop_lnk_path() {
-            make_lnk(&dst, &p)?;
-        }
-        if let Some(p) = startmenu_lnk_path() {
-            make_lnk(&dst, &p)?;
-        }
-        remove_legacy_lnks();
-        Ok(install_state())
+        Err("Windows 请通过官方 NSIS 安装包安装到本机".into())
     }
 
     /// 卸载：移除快捷方式与自启，删除安装目录（被占用时尽力而为）。
@@ -340,26 +328,12 @@ mod imp {
         }
         remove_legacy_lnks();
         let _ = set_autostart(false);
-        let _ = std::fs::remove_dir_all(install_dir());
         Ok(install_state())
     }
 
     #[cfg(test)]
     mod tests {
         use super::*;
-
-        #[test]
-        fn lnk_roundtrip_save_and_open() {
-            let dir = std::env::temp_dir().join(format!("lanmate-lnk-test-{}", std::process::id()));
-            std::fs::create_dir_all(&dir).unwrap();
-            let dest = dir.join("test-shortcut.lnk");
-            let target = std::env::temp_dir().join("some-target.exe");
-            make_lnk(&target, &dest).expect("create lnk");
-            assert!(dest.exists(), "lnk file should exist");
-            let size = dest.metadata().unwrap().len();
-            assert!(size > 200, "lnk too small ({size} bytes), likely empty shell");
-            let _ = std::fs::remove_dir_all(&dir);
-        }
 
         #[test]
         fn registry_write_read_delete() {
@@ -387,6 +361,23 @@ mod imp {
             let json = serde_json::to_string(&st).unwrap();
             assert!(json.contains("desktop_shortcut"));
         }
+
+        #[test]
+        fn autostart_target_matching_ignores_quotes_case_and_slashes() {
+            let exe = PathBuf::from(r"C:/Users/Test/AppData/Local/LanMate/lanmate-app.exe");
+            assert!(super::super::autostart_targets_exe(
+                r#""C:/Users/Test/AppData/Local/LanMate/lanmate-app.exe" --hidden"#,
+                &exe
+            ));
+            assert!(super::super::autostart_targets_exe(
+                "c:/users/test/appdata/local/lanmate/lanmate-app.exe",
+                &exe
+            ));
+            assert!(!super::super::autostart_targets_exe(
+                r#""D:/download/lanmate-app.exe" --hidden"#,
+                &exe
+            ));
+        }
     }
 }
 
@@ -394,6 +385,9 @@ mod imp {
 
 #[cfg(target_os = "macos")]
 mod imp {
+    pub fn nsis_uninstaller() -> Option<PathBuf> {
+        None
+    }
     use super::{app_bundle_dir, copy_dir, launch_agent_plist, same_file, APP_BUNDLE, APP_ID, InstallState};
     use std::path::{Path, PathBuf};
 
@@ -463,6 +457,7 @@ mod imp {
         InstallState {
             install_supported: super::INSTALL_SUPPORTED,
             installed: installed_bundle().is_some(),
+            nsis: false,
             install_path: installed_app().to_string_lossy().into_owned(),
             desktop_shortcut: false,
             startmenu_shortcut: false,
@@ -532,6 +527,9 @@ mod imp {
 
 #[cfg(target_os = "linux")]
 mod imp {
+    pub fn nsis_uninstaller() -> Option<PathBuf> {
+        None
+    }
     use super::{autostart_desktop_entry, APP_ID, InstallState};
     use std::path::PathBuf;
 
@@ -574,6 +572,7 @@ mod imp {
         InstallState {
             install_supported: super::INSTALL_SUPPORTED,
             installed: true,
+            nsis: false,
             install_path: autostart_target().to_string_lossy().into_owned(),
             desktop_shortcut: false,
             startmenu_shortcut: false,

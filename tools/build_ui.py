@@ -24,6 +24,7 @@ import io
 import json
 import os
 import re
+VER = json.load(open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "app", "app", "tauri.conf.json"), encoding="utf-8"))["version"]
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SRC = os.path.join(ROOT, "prototype", "lanmate-prototype.html")
@@ -66,6 +67,9 @@ html = re.sub(r'\s*<button class="demo-btn"[^>]*>[^<]*</button>', "", html)
 html = re.sub(r'\s*<button class="icon-btn" onclick="showToast\(\'原型演示：最小化到任务栏\'\)"[^>]*>.*?</button>', "", html, flags=re.S)
 html = re.sub(r'\s*<button class="icon-btn" onclick="showToast\(\'原型演示：关闭到托盘常驻\'\)"[^>]*>.*?</button>', "", html, flags=re.S)
 html = re.sub(r'\s*<button class="icon-btn" id="bellBtn".*?</button>', "", html, flags=re.S)
+# 删除侧栏左下角原型静态装饰「托盘」假标签（无点击绑定，tray-hint 仅示意）
+html, n_tray_hint = re.subn(r'\s*<div class="tray-hint"[^>]*>.*?</div>', "", html, count=1, flags=re.S)
+assert n_tray_hint == 1, "侧栏 tray-hint 假标签未匹配"
 
 # 删除悬浮窗演示小组件（触发按钮已删，本体一并删除避免残留引用）
 gi = html.find('<div class="float-widget" id="floatWidget"')
@@ -229,7 +233,7 @@ if gi > 0:
 # 端口：显示真实端口（只读）
 html = html.replace('<input class="pkg-param" style="width:80px" value="9500"><input class="pkg-param" style="width:80px" value="9501"><input class="pkg-param" style="width:80px" value="8899">',
                     '<input class="pkg-param" style="width:80px" value="43110" readonly><input class="pkg-param" style="width:80px" value="43111" readonly><input class="pkg-param" style="width:80px" value="43112" readonly>')
-html = html.replace("版本 1.0.0 · Tauri 2 · Windows / macOS / Linux", "版本 0.19.0 · Tauri 2 · Windows / macOS / Linux")
+html = html.replace("版本 1.0.0 · Tauri 2 · Windows / macOS / Linux", f"版本 {VER} · Tauri 2 · Windows / macOS / Linux")
 # 接收策略：自动接收开关接真实命令（信任设备列表由 bridge.js 渲染）
 html = html.replace('onclick="showToast(\'原型演示：切换自动接收\')"', 'onclick="toggleAutoRecv(this)"')
 # 「不接收文件」「启动时不显示窗口」两个开关：去掉演示 onclick，由 bridge.js 按 data-bool 绑定真实读写
@@ -256,9 +260,9 @@ html = html.replace("onclick=\"showToast('原型演示：更改保存目录')\""
 # 状态栏与关于页显示真实版本号（bridge.js 用 self_update_info 回填）
 html = html.replace(
     '  <div class="statusbar">\n    <span><span class="st-dot on"></span>在线',
-    '  <div class="statusbar">\n    <span class="mono" id="stVersion" title="当前版本">v0.19.0</span>\n    <span><span class="st-dot on"></span>在线')
-html = html.replace("版本 0.19.0 · Tauri 2 · Windows / macOS / Linux",
-                    '<span id="aboutVersion">版本 0.19.0</span> · Tauri 2 · Windows / macOS / Linux')
+    '  <div class="statusbar">\n    <span class="mono" id="stVersion" title="当前版本">v__VER__</span>\n    <span><span class="st-dot on"></span>在线')
+html = html.replace(f"版本 {VER} · Tauri 2 · Windows / macOS / Linux",
+                    f'<span id="aboutVersion">版本 {VER}</span> · Tauri 2 · Windows / macOS / Linux')
 # 文件站：复制地址按钮接真实实现
 html = html.replace('onclick="showToast(\'已复制 http://192.168.1.23:8899 到剪贴板\')"', 'onclick="copyStationUrl()"')
 
@@ -393,7 +397,6 @@ room_inner = room_inner.replace("<h2>公共聊天室</h2>", "").strip()
 chat_tabs_html = (
     '<div class="chat-tabs">'
     '<button class="chat-tab active" data-ctab="msg">消息</button>'
-    '<button class="chat-tab" data-ctab="mass">群发</button>'
     '<button class="chat-tab" data-ctab="room">聊天室 <span class="nav-badge" id="navBadgeRoom">0</span></button>'
     '</div>'
 )
@@ -457,7 +460,7 @@ html = html.replace(old_show.group(0), '''function showPage(id){
 
 sync_chat_fn = '''function syncChatLayout(){
   const room=state.chatTab==="room";
-  $$(".chat-tab").forEach(x=>x.classList.toggle("active",x.dataset.ctab===state.chatTab));
+  $$(".chat-tab").forEach(x=>x.classList.toggle("active",x.dataset.ctab===(state.chatTab==="mass"?"msg":state.chatTab)));
   const cs=document.querySelector("#page-chat .chat-split");
   if(cs)cs.style.display=room?"none":"flex";
   const left=document.querySelector("#page-chat .chat-left"),div=$("#chatDivider"),right=document.querySelector("#page-chat .chat-right"),rp=$("#chatRoomPane");
@@ -477,6 +480,19 @@ old_rc_all = '''function renderChat(){
   if(state.chatTab==="msg"){'''
 assert old_rc_all in html, "renderChat 开头未匹配"
 html = html.replace(old_rc_all, sync_chat_fn, 1)
+
+# 群发收进「消息」列表内：入口内聚 + 返回消息列表；修复空会话残留旧头部与假展开收件人按钮
+_chat_pairs = [
+    ('<div class="search-box" style="margin-bottom:8px;height:28px"><svg class="ic ic-s"><use href="#ic-search"/></svg><input placeholder="搜索会话" oninput="filterSessions(this.value)"></div>', '<div class="search-box" style="margin-bottom:8px;height:28px"><svg class="ic ic-s"><use href="#ic-search"/></svg><input placeholder="搜索会话" oninput="filterSessions(this.value)"></div><button class="btn btn-secondary btn-sm" style="width:100%;margin-bottom:10px" onclick="openChatMass([])">📢 发起群发</button>'),
+    ('<div class="search-box" style="margin-bottom:8px;height:28px"><svg class="ic ic-s"><use href="#ic-search"/></svg><input placeholder="搜索机器"></div>', '<button class="btn btn-text btn-sm" style="margin-bottom:4px;padding-left:0" onclick="exitMassMode()">← 返回消息列表</button><div class="search-box" style="margin-bottom:8px;height:28px"><svg class="ic ic-s"><use href="#ic-search"/></svg><input placeholder="搜索机器"></div>'),
+    ('    if(!s){stream.innerHTML="";return}', '    if(!s){head.innerHTML="";stream.innerHTML=\'<div class="empty-state">选择左侧会话开始聊天，或点击列表上方的「发起群发」</div>\';return}'),
+    ('<div><div class="ch-name">群发</div><div class="ch-sub">已选 <b>${state.massSelected.size}</b> 台</div></div>', '<div style="flex:1;min-width:0"><div class="ch-name">群发</div><div class="ch-sub">已选 <b>${state.massSelected.size}</b> 台 <button class="btn btn-text" style="height:20px;font-size:12px" onclick="toggleMassNames(this)">展开收件人 ▾</button><div id="massNameBox" style="display:none;margin-top:4px;font-size:12px;color:var(--text-secondary);max-height:60px;overflow:auto"></div></div></div>'),
+    ('  updateMassFoot();\n  renderChatRight();', '  updateMassFoot();\n  const ci=$("#chatInput");if(ci)ci.placeholder=state.chatTab==="mass"?("群发消息：发送给左侧勾选的 "+state.massSelected.size+" 台机器（未勾选不会发出）"):"输入消息，Enter 发送，Shift+Enter 换行";\n  renderChatRight();'),
+]
+for _o, _n in _chat_pairs:
+    assert html.count(_o) == 1, "聊天内联模板未唯一匹配: " + _o[:60]
+    html = html.replace(_o, _n)
+
 rcr_old = '''function renderChatRight(){
   const head=$("#chatHead"),stream=$("#chatStream");'''
 rcr_new = '''function renderChatRight(){
@@ -632,6 +648,18 @@ if demo_start > 0:
 else:
     html = re.sub(r"</script>\s*(</body>\s*</html>\s*)?$", TAIL, html, count=1)
 
+# 21h. 机器详情卡原型残留修复与孤儿函数清理；版本占位符回填
+_o_dep_fake = r"""<button class="btn btn-secondary" onclick="showToast('软件部署开发中：请先用发送文件发送安装包')">部署软件</button>"""
+_n_dep_real = r"""<button class="btn btn-secondary" onclick="openDeployForPeer('${m.id}')">部署软件</button>"""
+assert html.count(_o_dep_fake) == 1, "详情卡假部署按钮未匹配"
+html = html.replace(_o_dep_fake, _n_dep_real)
+assert html.count("prefillWizard('dispatch','${m.id}')") == 1, "详情卡发送文件死参数未匹配"
+html = html.replace("prefillWizard('dispatch','${m.id}')", "prefillWizard('d','${m.id}')")
+html, _n_fs1 = re.subn(r'function fsEnter\(i\)\{[^\n]*\n[^\n]*\n', '', html, count=1)
+html, _n_fs2 = re.subn(r'function fsJump\(p\)\{[^\n]*\n', '', html, count=1)
+assert _n_fs1 == 1 and _n_fs2 == 1, "孤儿 fsEnter/fsJump 未匹配"
+html = html.replace("__VER__", VER)
+
 io.open(DST, "w", encoding="utf-8").write(html)
 
 # 静态死引用检查：所有 $("#id") 必须对应存在的 id，否则内联脚本会中途 TypeError 中断初始化
@@ -706,7 +734,7 @@ checks = {
     "ARP已接线": "arp_table" in js and "arpRefresh" in js,
     "Ping监控页已加": 'id="toolsPingmon"' in html and 'id="pmChart"' in html and 'id="btnPmToggle"' in html,
     "Ping监控已接线": "ping_once" in js and "pmToggle" in js and "pmDraw" in js,
-    "版本已升0.19.0": "版本 0.19.0" in html,
+    "版本号与配置一致": f"版本 {VER}" in html,
     "收件箱页签已加": 'data-ttab="inbox"' in html and 'id="cntInbox"' in html,
     "收件箱已接线": "received_list" in js and "refreshInbox" in js and "received_forget" in js and "received_clear" in js and "openInboxPath" in js,
     "接收策略已接": "toggleAutoRecv(this)" in html and 'id="trustedPeers"' in html,
@@ -720,7 +748,9 @@ checks = {
     "加密开关已接": 'id="setTls"' in html and 'id="tlsFp"' in html and "原型演示：切换加密传输" not in html,
     "浏览器地址已接": "copyStationUrl()" in html and 'id="browserUrl"' in html and "192.168.1.23:8899" not in html,
     "传输行文字槽位固定宽": ".tr-line2 .t-rate{min-width:88px}" in html and "tr-txt" in js,
-    "检查更新已接线": 'id="updStateTxt"' in html and "checkForUpdate" in js and "request_update" in js and "apply_self_update" in js,
+    "检查更新已接线": 'id="updStateTxt"' in html and "checkForUpdate" in js and "apply_nsis_update" in js and "installer_url" in js,
+    "Windows无绿色自替换调用": "apply_self_update" not in js and "downloadPortableUpdate" not in js,
+    "详情卡无假部署与死参数": "软件部署开发中" not in html and "prefillWizard('dispatch'" not in html,
     "更新源已接线": 'id="setUpdateUrl"' in html and "get_update_url" in js and "set_update_url" in js,
     "更新提醒已接线": "lanUpdateNotify" in js and "updNotifyOnce" in js and "__SELF_UPDATED__" in js,
     "输入框顶边可拖高": 'id="chatResizer"' in html and "resize:none" in html and "chat-resizer" in html,
@@ -755,6 +785,8 @@ checks = {
     and os.path.isfile(os.path.join(os.path.dirname(DST), "extras.js")),
     "网卡选择已加": 'id="nicSel"' in html and "list_net_interfaces" in js and "set_bind_ip" in js,
     "本机地址实时显示": 'id="stSelfIp"' in html and "updateSelfIp" in js and "本机 192.168.1.23" not in html,
+    "群发收进消息列表": 'data-ctab="mass"' not in html and "exitMassMode" in html and "发起群发" in html,
+    "无左下角假托盘标签": 'class="tray-hint"' not in html,
 }
 print("index.html 构建完成: %d -> %d 字符" % (n0, len(html)))
 fails = 0

@@ -15,22 +15,8 @@ pub fn arch_id() -> &'static str {
     std::env::consts::ARCH
 }
 
-/// 便携模式的标记文件名：把它放在可执行文件旁边，配置、聊天记录等数据就都存在程序目录里，
-/// 整个目录可以随 U 盘带走。
-pub const PORTABLE_MARKER: &str = "lanmate.portable";
-
-/// 便携模式的数据目录（可执行文件所在目录下的 `data`）；不是便携模式时返回 None。
-pub fn portable_dir() -> Option<PathBuf> {
-    let exe = std::env::current_exe().ok()?;
-    let dir = exe.parent()?;
-    dir.join(PORTABLE_MARKER)
-        .is_file()
-        .then(|| dir.join("data"))
-}
-
 /// 应用配置目录（不存在则创建）。
-/// 便携模式：程序目录下的 `data`；
-/// 否则 Windows `%APPDATA%\lanmate`、macOS `~/Library/Application Support/lanmate`、Linux `~/.config/lanmate`。
+/// Windows `%APPDATA%\lanmate`、macOS `~/Library/Application Support/lanmate`、Linux `~/.config/lanmate`。
 /// 环境变量 `LANMATE_CONFIG_DIR` 可指定别的目录：同一台机器上并排跑两套联测时各用各的配置和聊天记录。
 pub fn app_config_dir() -> PathBuf {
     if let Ok(dir) = std::env::var("LANMATE_CONFIG_DIR") {
@@ -41,12 +27,10 @@ pub fn app_config_dir() -> PathBuf {
             return dir;
         }
     }
-    let dir = portable_dir().unwrap_or_else(|| {
-        dirs::config_dir()
-            .or_else(dirs::home_dir)
-            .unwrap_or_else(|| PathBuf::from("."))
-            .join(crate::config::APP_DIR)
-    });
+    let dir = dirs::config_dir()
+        .or_else(dirs::home_dir)
+        .unwrap_or_else(|| PathBuf::from("."))
+        .join(crate::config::APP_DIR);
     let _ = std::fs::create_dir_all(&dir);
     dir
 }

@@ -51,8 +51,8 @@ Typical scenarios:
 |---|---|
 | 🔍 Auto Discovery | UDP broadcast; peers on the LAN see each other automatically, no manual IP setup. If broadcast is blocked (e.g. by corporate Wi-Fi), peers fall back to registering with each machine directly |
 | 💬 Instant Messaging | Direct TCP connection with delivery receipts; failures are explicitly reported (offline/timeout). Chat history persists locally in SQLite |
-| 📁 File Transfer | Built-in HTTP file station with resume support, SHA-256 integrity checks, and Unicode filenames |
-| 🗂️ Folder Transfer | Drag a whole folder into the chat window — it is zipped automatically and sent via the file protocol |
+| 📁 File Transfer | Dedicated HTTP file station separate from chat frames (≤1MiB): 64-bit u64 sizes/offsets (no 2GB/4GB cap), constant-memory streaming with 64 KiB buffers on both send (seek + chunked read) and receive (.part append), HTTP Range (206) resume with `.part.fid` ownership markers, automatic retry-from-offset (up to 100 consecutive no-progress retries), pause/cancel, optional chunked SHA-256 verification before atomic rename, non-overwriting filenames, and path-traversal protection. Browser uploads are likewise streamed to `.part` before rename |
+| 🗂️ Folder Transfer | Drag a folder into chat or the send page to pack it in a background thread with Store (no recompression) and Zip64 enabled (files >4GB inside a folder pack fine), streaming 256 KiB chunks with `zip-progress` events, `.part`-then-rename and orphan temp cleanup, then send over the resumable HTTP pipeline; receivers get a standard `.zip` file (not auto-extracted) |
 | 🖼️ Image Messages | Paste screenshots with Ctrl+V (attached to the input box first, sent with your message); the recipient sees the image inline with click-to-zoom |
 | 📢 Batch Dispatch | Pick files, check multiple machines, push to all — recipients auto-accept; offline machines are queued and can be retried. Recipients can switch to "ask first" in Settings; trusted devices still auto-accept |
 | ⏯️ Transfer Manager | Live speed/ETA display; pause, resume (from breakpoint), and cancel supported |
@@ -63,7 +63,7 @@ Typical scenarios:
 | 🔐 Encrypted Transfer | Optional: devices verify each other by certificate fingerprint and exchange files and messages over an encrypted channel; older versions and browsers still connect in plain mode |
 | 🖥️ Command Line | `lanmate-cli` sends files, folders or a text message to a computer on the LAN from a terminal, script or headless server |
 | 🚫 Block Incoming Files | Refuse files sent by others and browser uploads with one switch; the sender is told, chat and manual downloads keep working |
-| 💼 Portable & Silent Start | Drop a `lanmate.portable` file next to the program to keep all data in the program folder; launch at startup no longer opens a window, and the app can start hidden in the tray |
+| 💼 Portable & Silent Start | Launch at startup without opening a window and stay in the tray; configuration and chat history live in the standard OS application data directory |
 | 🌙 Dark Theme | Choose light, dark or follow the system in Settings |
 | ✂️ Screenshot Sending | Click "Screenshot", drag over any screen region; it is attached to the input as an image (Windows and macOS; not available in the Linux build) |
 | 📦 Software Deployment | Push installers (exe, msi) to several computers; recipients enable "Allow remote deployment" and decide themselves whether to install silently |
@@ -153,7 +153,7 @@ lanMate/
 
 - **Core**: Rust (stable, std threading model — no tokio; sufficient for LAN scale and compiles fast)
 - **UI**: Tauri 2 + WebView2, vanilla HTML/JS static pages (embedded into the exe at compile time — single-file distribution)
-- **Protocol**: UDP broadcast discovery (2s heartbeat, 10s offline timeout; if no neighbour broadcast is heard for 12 seconds, the app registers with each machine's file station in the subnet so both sides come online) → TCP custom framing (magic `LMN1` + length + JSON, ≤1MiB) → HTTP file station (Range-based resume)
+- **Protocol**: UDP broadcast discovery (2s heartbeat, 10s offline timeout; if no neighbour broadcast is heard for 12 seconds, the app registers with each machine's file station in the subnet so both sides come online) → TCP custom framing (magic `LMN1` + length + JSON, ≤1MiB) → HTTP file station (64 KiB streaming chunks, u64 lengths and Range resume, `.part.fid` ownership & optional SHA-256 checks — not bound by the 1MiB chat frame cap)
 - **Build pipeline**: `prototype/lanmate-prototype.html` → `tools/build_ui.py` (clientification + 95 static checks) → `cargo build --release`
 
 ### Port Convention
@@ -184,13 +184,13 @@ The installers per platform:
 
 | OS | Download | How to use |
 |---|---|---|
-| Windows 10+ | `lanmate-app.exe` (portable) or `LANMate_<version>_x64-setup.exe` | Copy the portable exe anywhere and double-click; or create shortcuts via Settings → Install |
+| Windows 10+ | `LANMate_<version>_x64-setup.exe` (NSIS installer) | Run the installer to install for the current user (default `%LOCALAPPDATA%\LanMate`, no admin rights required) with desktop and Start Menu shortcuts |
 | macOS 10.15+ | Apple silicon: `LANMate_<version>_aarch64.dmg`; Intel: `LANMate_<version>_x64.dmg` | Open the dmg and drag the app to Applications |
-| Linux x86_64 / arm64 | `LANMate_<version>_amd64.deb`, `LANMate_<version>_arm64.deb`, or the matching `.AppImage` | `sudo apt install ./LANMate_<version>_xxx.deb`; make the AppImage executable and run it |
+| Linux x86_64 / arm64 | `LANMate_<version>_amd64.deb`, `LANMate_<version>_arm64.deb` | `sudo apt install ./LANMate_<version>_xxx.deb` |
 
 Machines on different systems can message each other and exchange files directly. Two system prompts must be allowed on first run, otherwise peers cannot be discovered:
 
-- **Windows**: click **Allow access** in the firewall prompt. If the installer reports that **WebView2** is missing (common on freshly installed Windows 10, Windows Server and machines without internet access): the UI relies on Microsoft's Edge WebView2 runtime, which the installer downloads during setup by default, so setup fails offline. Download Microsoft's **WebView2 Runtime "Evergreen Standalone Installer"** (the offline package, x64 or x86) on a machine with internet, copy it over, run it once, then install LANMate. The portable `lanmate-app.exe` needs it as well
+- **Windows**: click **Allow access** in the firewall prompt. If the installer reports that **WebView2** is missing (common on freshly installed Windows 10, Windows Server and machines without internet access): the UI relies on Microsoft's Edge WebView2 runtime, which the installer downloads during setup by default, so setup fails offline. Download Microsoft's **WebView2 Runtime "Evergreen Standalone Installer"** (the offline package, x64 or x86) on a machine with internet, copy it over, run it once, then install LANMate.
 - **macOS**: the app is not notarized by Apple (it only carries an ad-hoc code signature, which macOS 15+ needs to identify the app for local-network access; unsigned builds can receive but cannot send); right-click it and choose **Open** the first time (or click **Open Anyway** in System Settings → Privacy & Security); choose **Allow** when asked for local-network access (if no prompt appears, enable LANMate in System Settings → Privacy & Security → Local Network, delete stale entries for it if present, then reopen the app)
 - **Linux**: GNOME hides tray icons by default; enable the AppIndicator extension if you want one
 
@@ -210,13 +210,13 @@ cd LANMate/app
 # Development build
 cargo run
 
-# Release build (target/release/lanmate-app, or lanmate-app.exe on Windows; single-file, directly runnable)
+# Release binary (target/release/lanmate-app; use tauri build for distributable installers)
 cargo build --release
 
 # Run core library tests (66 tests, incl. discovery/messaging/file transfer/fallback registration/browser upload/encrypted transfer e2e, chat history & inbox records, and network tools)
 cargo test -p lanmate-core
 
-# Build installers (.dmg / .deb / .AppImage / NSIS) with the same configuration GitHub Actions uses
+# Build installers (.dmg / .deb / NSIS) with the same configuration GitHub Actions uses
 npm install -g @tauri-apps/cli@^2
 cd app && tauri build
 # Command line tool lanmate-cli (optional)
@@ -301,7 +301,7 @@ On Linux and macOS, make the downloaded CLI executable first: `chmod +x lanmate-
 - [x] v0.18 Node identity authentication (an Ed25519 key per device; messages, notices and discovery packets are signed; trusted devices are recorded by public key; optional "verified devices only" mode), main.rs split into feature modules, clippy and desktop unit tests added to CI
 - [x] v0.18 Device remarks (give devices on your LAN a name only you see, stored locally by node ID; cleared automatically when a device's key changes)
 - [x] v0.17.1 Ad-hoc code signing for macOS builds (fixes local-network permission not applying on macOS 15+, where the app could receive but not send), plus a CI signing gate
-- [x] NSIS installer, plus macOS .dmg and Linux .deb / .AppImage (built automatically on five targets by GitHub Actions)
+- [x] NSIS installer, plus macOS .dmg and Linux .deb (installers only, built automatically on five targets by GitHub Actions)
 
 - [ ] macOS notarized signing (Developer ID + notarization, requires an Apple Developer account), mobile apps (Android / iOS), mDNS discovery (need external prerequisites)
 

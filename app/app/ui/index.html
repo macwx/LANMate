@@ -615,7 +615,6 @@ body.nudge-shake{animation:lanNudge .7s ease-in-out}
       <button class="nav-item" data-page="notes" title="便签"><svg class="ic"><use href="#ic-note"/></svg><span class="lbl">便签</span></button>
       <div class="side-bottom">
         <button class="nav-item" id="navSettings" title="设置"><svg class="ic"><use href="#ic-gear"/></svg><span class="lbl">设置</span></button>
-        <div class="tray-hint" title="托盘常驻示意"><svg class="ic" style="width:12px;height:12px"><use href="#ic-monitor"/></svg>托盘</div>
       </div>
     </nav>
 
@@ -651,7 +650,7 @@ body.nudge-shake{animation:lanNudge .7s ease-in-out}
 
       <!-- 2. 聊天 -->
       <section class="page" id="page-chat">
-        <div class="chat-tabs"><button class="chat-tab active" data-ctab="msg">消息</button><button class="chat-tab" data-ctab="mass">群发</button><button class="chat-tab" data-ctab="room">聊天室 <span class="nav-badge" id="navBadgeRoom">0</span></button></div>
+        <div class="chat-tabs"><button class="chat-tab active" data-ctab="msg">消息</button><button class="chat-tab" data-ctab="room">聊天室 <span class="nav-badge" id="navBadgeRoom">0</span></button></div>
 
         <div class="chat-split">
           <div class="chat-left"><div class="chat-left-body" id="chatLeftBody"></div>
@@ -897,7 +896,7 @@ body.nudge-shake{animation:lanNudge .7s ease-in-out}
 
   <!-- 状态栏 -->
   <div class="statusbar">
-    <span class="mono" id="stVersion" title="当前版本">v0.19.0</span>
+    <span class="mono" id="stVersion" title="当前版本">v0.19.1</span>
     <span><span class="st-dot on"></span>在线 · 已发现 <b id="stTotal">17</b> 台（离线 <b id="stOffline">8</b> 台）</span>
     <span id="stTasks">传输中 2 · 排队 1</span>
     <span class="sep"></span>
@@ -1119,7 +1118,7 @@ body.nudge-shake{animation:lanNudge .7s ease-in-out}
             <h4>关于</h4>
             <div style="display:flex;align-items:center;gap:12px;padding:8px 0">
               <svg viewBox="0 0 32 26" width="42" height="34"><path d="M9 13 L6.5 4.5 L14.5 8.5 Z" fill="#F2762E"/><path d="M23 13 L25.5 4.5 L17.5 8.5 Z" fill="#F2762E"/><path d="M3.5 24 C3.5 17.5 9 13.5 16 13.5 C23 13.5 28.5 17.5 28.5 24 Z" fill="#F2762E"/><circle cx="13" cy="18.6" r="1.3" fill="#4A2E15"/><circle cx="19" cy="18.6" r="1.3" fill="#4A2E15"/></svg>
-              <div><div style="font-size:15px;font-weight:600">LanMate</div><div class="mono"><span id="aboutVersion">版本 0.19.0</span> · Tauri 2 · Windows / macOS / Linux</div></div>
+              <div><div style="font-size:15px;font-weight:600">LanMate</div><div class="mono"><span id="aboutVersion">版本 0.19.1</span> · Tauri 2 · Windows / macOS / Linux</div></div>
             </div>
             <div class="set-row"><div class="s-ico"><svg class="ic ic-s"><use href="#ic-refresh"/></svg></div><div class="s-main"><div class="s-name">检查更新</div><div class="s-desc" id="updStateTxt">当前已是最新版本</div></div><div class="s-ctrl" id="updCtrl"><button class="btn btn-secondary btn-sm" id="btnCheckUpdate" onclick="checkForUpdate()">检查更新</button></div></div>
             <div class="set-row"><div class="s-ico"><svg class="ic ic-s"><use href="#ic-deploy"/></svg></div><div class="s-main"><div class="s-name">自定义更新源</div><div class="s-desc">可选。指向 latest.json（{version, notes, url, sha256}），企业内网可自建更新服务器</div></div><div class="s-ctrl"><input class="select" id="setUpdateUrl" placeholder="https://…" style="width:170px"><button class="btn btn-secondary btn-sm" onclick="saveUpdateUrl()">保存</button></div></div>
@@ -1503,8 +1502,8 @@ function detailCardHTML(m){
     <div class="op-grid">
       <button class="btn btn-primary" onclick="openChatWith('${m.id}')">发消息</button>
       <button class="btn btn-secondary" onclick='sendFileTo(M("${m.id}")||state.foundNew.find(x=>x.id==="${m.id}"))'>传文件</button>
-      <button class="btn btn-secondary" onclick="prefillWizard('dispatch','${m.id}')">发送文件</button>
-      <button class="btn btn-secondary" onclick="showToast('软件部署开发中：请先用发送文件发送安装包')">部署软件</button>
+      <button class="btn btn-secondary" onclick="prefillWizard('d','${m.id}')">发送文件</button>
+      <button class="btn btn-secondary" onclick="openDeployForPeer('${m.id}')">部署软件</button>
       <button class="btn btn-secondary" onclick="openSharer('${m.id}')">查看文件站</button>
       <button class="btn btn-secondary" onclick="openAssetModal('${m.id}')">资产详情</button>
       <button class="btn btn-secondary" onclick="editPeerRemark('${m.id}')">${m.remark?"修改备注":"设置备注"}</button>
@@ -1556,7 +1555,7 @@ $$(".chat-tab").forEach(t=>t.addEventListener("click",()=>{
 
 function syncChatLayout(){
   const room=state.chatTab==="room";
-  $$(".chat-tab").forEach(x=>x.classList.toggle("active",x.dataset.ctab===state.chatTab));
+  $$(".chat-tab").forEach(x=>x.classList.toggle("active",x.dataset.ctab===(state.chatTab==="mass"?"msg":state.chatTab)));
   const cs=document.querySelector("#page-chat .chat-split");
   if(cs)cs.style.display=room?"none":"flex";
   const left=document.querySelector("#page-chat .chat-left"),div=$("#chatDivider"),right=document.querySelector("#page-chat .chat-right"),rp=$("#chatRoomPane");
@@ -1573,7 +1572,7 @@ function renderChat(){
   }else if(state.chatTab==="msg"){
     $("#chatLeftFoot").style.display="none";
     const list=[...SESSIONS].sort((a,b)=>(b.pinned?1:0)-(a.pinned?1:0));
-    left.innerHTML=`<div class="search-box" style="margin-bottom:8px;height:28px"><svg class="ic ic-s"><use href="#ic-search"/></svg><input placeholder="搜索会话" oninput="filterSessions(this.value)"></div>`
+    left.innerHTML=`<div class="search-box" style="margin-bottom:8px;height:28px"><svg class="ic ic-s"><use href="#ic-search"/></svg><input placeholder="搜索会话" oninput="filterSessions(this.value)"></div><button class="btn btn-secondary btn-sm" style="width:100%;margin-bottom:10px" onclick="openChatMass([])">📢 发起群发</button>`
       +list.map(s=>{const m=M(s.peer);const last=s.messages[s.messages.length-1];
         const prev=s.mass?"[群发] "+((last&&last.text)||""):(!last?"":(last.type==="file"?"[文件] "+((last.file&&last.file.name)||""):(last.type==="image"?"[图片]":(last.type==="voice"?"[语音]":(last.type==="sys"?(last.text||""):last.text||"")))));
         const name=s.mass?"群发记录":m.name;
@@ -1586,7 +1585,7 @@ function renderChat(){
   }else{
     $("#chatLeftFoot").style.display="flex";
     const all=MACHINES.filter(m=>m.online);
-    left.innerHTML=`<div class="search-box" style="margin-bottom:8px;height:28px"><svg class="ic ic-s"><use href="#ic-search"/></svg><input placeholder="搜索机器"></div>
+    left.innerHTML=`<button class="btn btn-text btn-sm" style="margin-bottom:4px;padding-left:0" onclick="exitMassMode()">← 返回消息列表</button><div class="search-box" style="margin-bottom:8px;height:28px"><svg class="ic ic-s"><use href="#ic-search"/></svg><input placeholder="搜索机器"></div>
       <label class="rcpt-head"><input type="checkbox" id="massAll" ${state.massSelected.size===all.length?"checked":""}> 全部在线机器（${all.length}）</label>`
       +GROUPS.map(g=>{
         const ms=MACHINES.filter(m=>m.group===g&&m.online);
@@ -1609,6 +1608,7 @@ function renderChat(){
     });
   }
   updateMassFoot();
+  const ci=$("#chatInput");if(ci)ci.placeholder=state.chatTab==="mass"?("群发消息：发送给左侧勾选的 "+state.massSelected.size+" 台机器（未勾选不会发出）"):"输入消息，Enter 发送，Shift+Enter 换行";
   renderChatRight();
 }
 function updateMassFoot(){
@@ -1627,12 +1627,12 @@ function renderChatRight(){
   const head=$("#chatHead"),stream=$("#chatStream");
   if(state.chatTab==="mass"){
     head.innerHTML=`<div class="avatar" style="background:var(--brand-500)">📢</div>
-      <div><div class="ch-name">群发</div><div class="ch-sub">已选 <b>${state.massSelected.size}</b> 台</div></div>`;
+      <div style="flex:1;min-width:0"><div class="ch-name">群发</div><div class="ch-sub">已选 <b>${state.massSelected.size}</b> 台 <button class="btn btn-text" style="height:20px;font-size:12px" onclick="toggleMassNames(this)">展开收件人 ▾</button><div id="massNameBox" style="display:none;margin-top:4px;font-size:12px;color:var(--text-secondary);max-height:60px;overflow:auto"></div></div></div>`;
     const mass=SESSIONS.find(s=>s.mass);
     stream.innerHTML=(mass?mass.messages:[]).map(m=>massBubbleHTML(m)).join("")||'<div class="empty-state">还没有群发记录</div>';
   }else{
     const s=activeSessionObj();
-    if(!s){stream.innerHTML="";return}
+    if(!s){head.innerHTML="";stream.innerHTML='<div class="empty-state">选择左侧会话开始聊天，或点击列表上方的「发起群发」</div>';return}
     if(s.mass){ /* 群发记录会话 */
       head.innerHTML=`<div class="avatar" style="background:var(--brand-500)">📢</div>
         <div><div class="ch-name">群发记录</div><div class="ch-sub">历史全员 / 分组群发消息</div></div>`;
@@ -2177,9 +2177,6 @@ function renderFsBrowser(){
       ${!items.length?'<div class="empty-state">此目录为空</div>':""}
     </div>`;
 }
-function fsEnter(i){const sh=SHARERS[state.activeSharer];const it=sh.tree[state.fsPath][i];
-  if(it&&it.d){state.fsPath=state.fsPath+it.n+"/";renderFsBrowser()}else showToast("原型演示：仅目录可进入")}
-function fsJump(p){const sh=SHARERS[state.activeSharer];if(sh.tree[p]){state.fsPath=p;renderFsBrowser()}else showToast("目录不存在（原型仅支持已有路径）")}
 function fsDownload(name,size,who){
   showBanner("已创建下载任务",`${name}（${size||"—"}）← ${who}`,"brand",()=>showPage("transfers"));
   TRANSFERS.active.push({id:"t"+Date.now(),dir:"in",name,peer:who,size:size||"—",pct:2,rate:"连接中…",eta:"…"});
