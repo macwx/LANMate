@@ -2643,7 +2643,7 @@ checksum = "e2db585e1d738fc771bf08a151420d3ed193d9d895a36df7f6f8a9456b911ddc"
 
 [[package]]
 name = "lanmate-app"
-version = "0.18.0"
+version = "0.18.1"
 dependencies = [
  "base64 0.22.1",
  "dirs 5.0.1",
@@ -2665,7 +2665,7 @@ dependencies = [
 
 [[package]]
 name = "lanmate-cli"
-version = "0.18.0"
+version = "0.18.1"
 dependencies = [
  "clap",
  "lanmate-core",
@@ -2674,7 +2674,7 @@ dependencies = [
 
 [[package]]
 name = "lanmate-core"
-version = "0.18.0"
+version = "0.18.1"
 dependencies = [
  "dirs 5.0.1",
  "ed25519-dalek",
@@ -2695,7 +2695,7 @@ dependencies = [
 
 [[package]]
 name = "lanmate-service"
-version = "0.18.0"
+version = "0.18.1"
 
 [[package]]
 name = "libappindicator"
