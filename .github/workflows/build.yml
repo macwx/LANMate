@@ -120,7 +120,18 @@ jobs:
           set -euo pipefail
           args=(--target "${{ matrix.target }}" --bundles "${{ matrix.bundles }}")
           if [ -n "$EXTRA_CONFIG" ]; then args+=(--config "$EXTRA_CONFIG"); fi
-          tauri build "${args[@]}"
+          # macOS 偶发 hdiutil "couldn't eject - Resource busy"，失败后重跑打包阶段（增量编译已缓存）
+          for attempt in 1 2 3; do
+            if tauri build "${args[@]}"; then
+              break
+            fi
+            if [ "$attempt" = "3" ]; then
+              echo "tauri build failed after 3 attempts" >&2
+              exit 1
+            fi
+            echo "tauri build attempt $attempt failed, retrying in 15s..." >&2
+            sleep 15
+          done
 
       # macOS 15 起「本地网络」权限靠代码签名识别 App：未签名的包开关会失效，只能收不能发。
       # 配置里的 signingIdentity "-" 会做 ad-hoc 签名；这里做门禁，签名缺失或无效直接失败。

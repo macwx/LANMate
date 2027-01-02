@@ -295,7 +295,7 @@ pub(crate) async fn download_url_to_file(
             use std::os::windows::process::CommandExt;
             cmd.creation_flags(0x0800_0000);
         }
-        let mut child = cmd.spawn().map_err(|e| std::io::Error::new(std::io::ErrorKind::Other, format!("启动下载工具失败：{e}")))?;
+        let mut child = cmd.spawn().map_err(|e| std::io::Error::other(format!("启动下载工具失败：{e}")))?;
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(920);
         loop {
             match child.try_wait() {

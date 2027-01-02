@@ -60,11 +60,11 @@ fn main() {
     tauri::Builder::default()
         // 单实例插件必须最先挂载：双击绿色版 lanmate-app.exe 时第二实例把路径转交运行中的实例后退出。
         // windows.rs 先发 cwd 再逐个 push args_os，所以回调的 args[0] 就是第二实例的 exe 路径。
-        .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
+        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
             crate::shell::show_main(app);
             #[cfg(windows)]
             {
-                let Some(exe_str) = args.first() else { return };
+                let Some(exe_str) = _args.first() else { return };
                 let second = PathBuf::from(exe_str);
                 let Ok(cur) = std::env::current_exe() else { return };
                 if !update::portable_replacement_candidate(&second, &cur) {
