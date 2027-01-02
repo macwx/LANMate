@@ -5,47 +5,80 @@
 <title>截图</title>
 <style>
   html,body{margin:0;height:100%;overflow:hidden;background:#111;cursor:crosshair;user-select:none;-webkit-user-select:none}
-  #shot{position:absolute;left:0;top:0;width:100%;height:100%;display:block}
+  #shot{position:absolute;left:0;top:0;width:100%;height:100%;display:block;opacity:0;transition:opacity .12s}
+  #shot.ready{opacity:1}
   #sel{position:absolute;display:none;border:2px solid #F2762E;box-sizing:border-box;box-shadow:0 0 0 100000px rgba(0,0,0,.38)}
   #size{position:absolute;display:none;background:#F2762E;color:#fff;font:12px/18px "Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;padding:0 6px;border-radius:3px;white-space:nowrap}
   #tip{position:fixed;left:50%;top:14px;transform:translateX(-50%);background:rgba(0,0,0,.72);color:#fff;font:13px/20px "Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;padding:6px 14px;border-radius:8px;pointer-events:none}
+  #err{position:fixed;inset:0;display:none;align-items:center;justify-content:center;background:rgba(12,14,18,.92);cursor:default}
+  #err .card{background:#1e222b;color:#eee;padding:24px 28px;border-radius:12px;max-width:460px;font:14px/1.6 "Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;box-shadow:0 12px 40px rgba(0,0,0,.45)}
+  #errMsg{color:#f6a38a;margin:8px 0 18px;word-break:break-all}
+  #err button{margin-right:10px;padding:7px 16px;border:0;border-radius:6px;cursor:pointer;font-size:13px}
+  #retryBtn{background:#F2762E;color:#fff}
+  #closeBtn{background:#363c4a;color:#eee}
 </style>
 </head>
 <body>
 <img id="shot" alt="">
 <div id="sel"></div><div id="size"></div>
 <div id="tip">拖动框选要发送的区域 · 双击发送整屏 · Esc 取消</div>
+<div id="err"><div class="card"><b>截图暂时无法显示</b><div id="errMsg"></div><button id="retryBtn">重试加载</button><button id="closeBtn">关闭并返回</button></div></div>
 <script>
 (function(){
   const invoke=window.__TAURI__.core.invoke, emit=window.__TAURI__.event.emit;
   const img=document.getElementById("shot"), sel=document.getElementById("sel"), sizeTip=document.getElementById("size");
-  let x0=0,y0=0,dragging=false;
-  function close(){window.close()}
-  function fail(msg){emit("screenshot-failed",{error:String(msg)});close()}
-  invoke("screen_capture").then(b64=>{img.src="data:image/png;base64,"+b64}).catch(e=>fail(e));
+  const errBox=document.getElementById("err"), errMsg=document.getElementById("errMsg"), tip=document.getElementById("tip");
+  let x0=0,y0=0,dragging=false,done=false,closing=false,loading=false;
+  function close(){
+    if(closing)return;closing=true;
+    invoke("close_screenshot_window").catch(()=>{window.close()});
+  }
+  async function loadShot(){
+    if(loading||done||closing)return;
+    loading=true;errBox.style.display="none";tip.style.display="block";
+    try{
+      const b64=await invoke("screen_capture");
+      if(done||closing)return;
+      img.classList.remove("ready");
+      img.src="data:image/png;base64,"+b64;
+      if(img.decode){await img.decode()}else{await new Promise((res,rej)=>{img.onload=res;img.onerror=rej})}
+      if(!img.naturalWidth||!img.naturalHeight)throw new Error("截图图像为空");
+      img.classList.add("ready");
+    }catch(e){
+      emit("screenshot-failed",{error:String(e)}).catch(()=>{});
+      errMsg.textContent=String(e);
+      errBox.style.display="flex";
+      tip.style.display="none";
+    }finally{loading=false}
+  }
+  document.getElementById("closeBtn").addEventListener("click",e=>{e.stopPropagation();close()});
+  document.getElementById("retryBtn").addEventListener("click",e=>{e.stopPropagation();loadShot()});
+  loadShot();
 
   function rect(a,b,c,d){return {l:Math.min(a,c),t:Math.min(b,d),w:Math.abs(c-a),h:Math.abs(d-b)}}
   function draw(r){
     sel.style.display="block";sel.style.left=r.l+"px";sel.style.top=r.t+"px";sel.style.width=r.w+"px";sel.style.height=r.h+"px";
     sizeTip.style.display="block";
-    sizeTip.style.left=(r.l+r.w+6)+"px";sizeTip.style.top=(r.t+r.h+6)+"px";
+    sizeTip.style.left=Math.min(window.innerWidth-90,r.l+r.w+6)+"px";sizeTip.style.top=Math.min(window.innerHeight-26,r.t+r.h+6)+"px";
     sizeTip.textContent=Math.round(r.w)+" × "+Math.round(r.h);
   }
   function crop(r){
+    if(done||closing||errBox.style.display==="flex")return;
     // 图片按窗口铺满显示，裁剪时换算成图片像素
     const kx=img.naturalWidth/img.clientWidth, ky=img.naturalHeight/img.clientHeight;
     const w=Math.round(r.w*kx), h=Math.round(r.h*ky);
     if(w<2||h<2)return;
+    done=true;
     const cv=document.createElement("canvas");cv.width=w;cv.height=h;
     cv.getContext("2d").drawImage(img,Math.round(r.l*kx),Math.round(r.t*ky),w,h,0,0,w,h);
     cv.toBlob(blob=>{
-      if(!blob){fail("截图编码失败");return}
+      if(!blob){emit("screenshot-failed",{error:"截图编码失败"});close();return}
       const fr=new FileReader();
-      fr.onload=()=>{emit("screenshot-captured",{data:String(fr.result).split(",")[1]||""});close()};
+      fr.onload=()=>{emit("screenshot-captured",{data:String(fr.result).split(",")[1]||""}).finally(close);setTimeout(close,1200)};
       fr.readAsDataURL(blob);
     },"image/png");
   }
-  document.addEventListener("mousedown",e=>{if(e.button!==0)return;dragging=true;x0=e.clientX;y0=e.clientY;draw(rect(x0,y0,x0,y0))});
+  document.addEventListener("mousedown",e=>{if(e.button!==0||errBox.style.display==="flex")return;dragging=true;x0=e.clientX;y0=e.clientY;draw(rect(x0,y0,x0,y0))});
   document.addEventListener("mousemove",e=>{if(dragging)draw(rect(x0,y0,e.clientX,e.clientY))});
   document.addEventListener("mouseup",e=>{
     if(!dragging)return;dragging=false;

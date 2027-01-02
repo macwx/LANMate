@@ -204,20 +204,22 @@ mod imp {
     }
 
     /// 旧版中文名快捷方式文件名，安装/卸载时顺手清理，避免新旧两个入口并存。
-    const LEGACY_LNK: &str = "蓝莓特 LANMate.lnk";
+    const LEGACY_LNK: [&str; 2] = ["蓝莓特 LANMate.lnk", "蓝莓特LANMate.lnk"];
 
     fn remove_legacy_lnks() {
-        if let Some(d) = dirs::desktop_dir() {
-            let _ = std::fs::remove_file(d.join(LEGACY_LNK));
-        }
-        if let Some(d) = dirs::data_dir() {
-            let _ = std::fs::remove_file(
-                d.join("Microsoft")
-                    .join("Windows")
-                    .join("Start Menu")
-                    .join("Programs")
-                    .join(LEGACY_LNK),
-            );
+        for name in LEGACY_LNK {
+            if let Some(d) = dirs::desktop_dir() {
+                let _ = std::fs::remove_file(d.join(name));
+            }
+            if let Some(d) = dirs::data_dir() {
+                let _ = std::fs::remove_file(
+                    d.join("Microsoft")
+                        .join("Windows")
+                        .join("Start Menu")
+                        .join("Programs")
+                        .join(name),
+                );
+            }
         }
     }
 

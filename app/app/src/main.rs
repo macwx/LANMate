@@ -58,6 +58,39 @@ use shell::flash_window;
 fn main() {
     cleanup_update_leftovers();
     tauri::Builder::default()
+        // 单实例插件必须最先挂载：双击绿色版 lanmate-app.exe 时第二实例把路径转交运行中的实例后退出。
+        // windows.rs 先发 cwd 再逐个 push args_os，所以回调的 args[0] 就是第二实例的 exe 路径。
+        .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
+            crate::shell::show_main(app);
+            #[cfg(windows)]
+            {
+                let Some(exe_str) = args.first() else { return };
+                let second = PathBuf::from(exe_str);
+                let Ok(cur) = std::env::current_exe() else { return };
+                if !update::portable_replacement_candidate(&second, &cur) {
+                    return;
+                }
+                let handle = app.clone();
+                std::thread::spawn(move || {
+                    let newer = update::exe_version_of(&second)
+                        .map(|v| lanmate_core::version_gt(&v, env!("CARGO_PKG_VERSION")))
+                        .unwrap_or(false);
+                    if newer {
+                        if let Err(e) = update::prepare_and_launch_update(&handle, &cur, &second) {
+                            let _ = handle.emit(
+                                "single-instance-notice",
+                                serde_json::json!({ "message": format!("新版本替换失败：{e}") }),
+                            );
+                        }
+                    } else {
+                        let _ = handle.emit(
+                            "single-instance-notice",
+                            serde_json::json!({ "message": "双击的程序版本不高于当前运行版本，已为你打开当前窗口" }),
+                        );
+                    }
+                });
+            }
+        }))
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_notification::init())
         // 「按住说话」需要麦克风：页面只在本机用户按下按钮时才会申请，这里直接放行，
@@ -66,15 +99,9 @@ fn main() {
             tauri::webview::PermissionKind::Microphone => tauri::webview::PermissionResponse::Allow,
             _ => tauri::webview::PermissionResponse::Default,
         })
-        .plugin(
-            tauri_plugin_global_shortcut::Builder::new()
-                .with_handler(|app, _shortcut, event| {
-                    if event.state() == ShortcutState::Pressed {
-                        show_main(app);
-                    }
-                })
-                .build(),
-        )
+        // 不配全局 with_handler（它会对所有热键额外触发，导致截图快捷键也弹出主窗口）；
+        // 在 setup 里分别用 on_shortcut 绑定 Alt+Z（呼出主窗口）与截图快捷键。
+        .plugin(tauri_plugin_global_shortcut::Builder::new().build())
         .invoke_handler(tauri::generate_handler![
             messaging::get_self_info,
             messaging::get_peers,
@@ -90,8 +117,14 @@ fn main() {
             transfers::download_file,
             settings::recv_dir,
             settings::set_recv_dir,
+            settings::default_recv_dir_get,
             settings::recv_policy_get,
             settings::recv_policy_set,
+            settings::deploy_mode_set,
+            settings::hidden_nav_get,
+            settings::hidden_nav_set,
+            settings::screenshot_hotkey_get,
+            settings::screenshot_hotkey_set,
             settings::peer_remark_list,
             settings::peer_remark_set,
             settings::trusted_peer_set,
@@ -107,6 +140,7 @@ fn main() {
             screenshot::screen_capture,
             deploy::deploy_run,
             screenshot::open_screenshot_window,
+            screenshot::close_screenshot_window,
             settings::open_path,
             settings::find_received,
             messaging::received_list,
@@ -147,6 +181,8 @@ fn main() {
             update::self_update_info,
             update::request_update,
             update::apply_self_update,
+            update::apply_nsis_installer,
+            update::download_url_to_file,
             update::get_update_url,
             update::set_update_url,
             update::open_url,
@@ -210,7 +246,8 @@ fn main() {
         // 关闭按钮：Windows / macOS 隐藏到托盘（退出走托盘菜单），Linux 关闭即退出；拖入文件 → 发给当前聊天会话
         .on_window_event(|window, event| match event {
             WindowEvent::CloseRequested { api, .. } => {
-                if HIDE_ON_CLOSE {
+                // 只拦截主窗口「关闭最小化到托盘」；截图选区窗口、大屏窗口等子窗口点关闭应直接销毁
+                if HIDE_ON_CLOSE && window.label() == "main" {
                     api.prevent_close();
                     let _ = window.hide();
                 }
@@ -245,9 +282,20 @@ fn main() {
                     .map_err(|e| format!("打开聊天历史库失败: {e}"))?,
             );
 
-            // 0.1 全局热键 Alt+Z 呼出主窗口（被别的程序占用时不影响启动，只是这个快捷键用不了）
-            if let Err(e) = app.global_shortcut().register("Alt+Z") {
+            // 0.1 全局热键：Alt+Z 呼出主窗口 + 可配置截图快捷键（被占用时不影响启动）
+            if let Err(e) = app.global_shortcut().on_shortcut("Alt+Z", |app, _sc, ev| {
+                if ev.state() == ShortcutState::Pressed {
+                    show_main(app);
+                }
+            }) {
                 eprintln!("注册全局热键 Alt+Z 失败（可能已被其它程序占用）: {e}");
+            }
+            let shot_hk = settings::load_shot_hotkey();
+            app.manage(settings::ShotHotkey(Mutex::new(shot_hk.clone())));
+            if !shot_hk.is_empty() {
+                if let Err(e) = settings::register_shot_hotkey(app.handle(), &shot_hk) {
+                    eprintln!("{e}");
+                }
             }
 
             // 0.2 托盘图标（左键显示，右键菜单）
@@ -471,6 +519,9 @@ fn main() {
             // 恢复共享表：shares.json + 粘贴图片目录重建（重启后历史图片仍可预览）
             load_shares_from(&shares_json_path(), &offers);
             restore_paste_shares(&offers);
+            // 大文件辅助：清理 zip_temp 下未被在架共享引用的孤儿打包文件，后台串行补齐小文件 SHA-256
+            shares::cleanup_zip_temp(&offers);
+            shares::backfill_offer_hashes(&offers);
 
             app.manage(AppState {
                 self_peer,

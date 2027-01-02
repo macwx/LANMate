@@ -502,43 +502,80 @@ try{window.__e2eFlush(hist)}catch(e){}
     on("btnWinClose",()=>win.close());
   }catch(e){console.error("window controls",e)}
 
-  /* ---- 机器详情：对方电脑公开的共享文件夹（Windows 的 net view；点击即可打开） ---- */
-  const SMB_CACHE={};   // 机器 id -> {loading, shares, error}
-  {
-    const base=window.renderMachineDetail;
-    window.renderMachineDetail=function(){
-      base();
-      const box=document.getElementById("machineDetail");
-      const m=state.selectedMachine?M(state.selectedMachine):null;
-      if(!box||!m)return;
-      let host=document.getElementById("smbSection");
-      if(!host){
-        host=document.createElement("div");
-        host.id="smbSection";
-        host.style.cssText="margin-top:14px;padding-top:12px;border-top:1px solid var(--border-default)";
-        box.appendChild(host);
-      }
-      const c=SMB_CACHE[m.id]||{loading:false,shares:null,error:""};
-      let inner='<div style="font-size:12px;font-weight:600;color:var(--text-secondary);margin-bottom:8px;display:flex;align-items:center;gap:8px">共享文件夹'
-        +'<button class="btn btn-text btn-sm" style="margin-left:auto" onclick="loadSmbShares(\''+esc(m.id)+'\')">'+((c.shares||c.error)?"刷新":"查看")+'</button></div>';
-      if(c.loading)inner+='<div style="font-size:12px;color:var(--text-tertiary)">正在读取…</div>';
-      else if(c.error)inner+='<div style="font-size:12px;color:var(--text-tertiary)">'+esc(c.error)+'</div>';
-      else if(c.shares)inner+=c.shares.length
-        ?c.shares.map(x=>'<div style="display:flex;align-items:center;gap:8px;padding:5px 0;font-size:13px"><span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="'+esc(x.comment||"")+'">📁 '+esc(x.name)+(x.comment?' <span style="opacity:.55;font-size:12px">'+esc(x.comment)+'</span>':"")+'</span><button class="btn btn-text btn-sm" onclick="openSmbShare(\''+esc(m.ip)+'\',\''+esc(x.name)+'\')">打开</button></div>').join("")
-        :'<div style="font-size:12px;color:var(--text-tertiary)">对方没有公开的共享文件夹</div>';
-      host.innerHTML=inner;
-    };
-    window.loadSmbShares=async function(id){
-      const m=M(id);if(!m)return;
-      SMB_CACHE[id]={loading:true,shares:null,error:""};
-      renderMachineDetail();
-      try{SMB_CACHE[id]={loading:false,shares:await invoke("net_smb_shares",{host:m.ip}),error:""}}
-      catch(e){SMB_CACHE[id]={loading:false,shares:null,error:String(e&&e.message||e)}}
-      if(state.selectedMachine===id)renderMachineDetail();
-    };
-    window.openSmbShare=function(ip,name){invoke("open_path",{path:"\\\\"+ip+"\\"+name}).catch(e=>showToast("打开失败："+e))};
-  }
-
+  /* ---- 机器详情：对方电脑公开的共享文件夹（Windows 的 net view；点击即可打开） ---- */
+
+  const SMB_CACHE={};   // 机器 id -> {loading, shares, error}
+
+  {
+
+    const base=window.renderMachineDetail;
+
+    window.renderMachineDetail=function(){
+
+      base();
+
+      const box=document.getElementById("machineDetail");
+
+      const m=state.selectedMachine?M(state.selectedMachine):null;
+
+      if(!box||!m)return;
+
+      let host=document.getElementById("smbSection");
+
+      if(!host){
+
+        host=document.createElement("div");
+
+        host.id="smbSection";
+
+        host.style.cssText="margin-top:14px;padding-top:12px;border-top:1px solid var(--border-default)";
+
+        box.appendChild(host);
+
+      }
+
+      const c=SMB_CACHE[m.id]||{loading:false,shares:null,error:""};
+
+      let inner='<div style="font-size:12px;font-weight:600;color:var(--text-secondary);margin-bottom:8px;display:flex;align-items:center;gap:8px">共享文件夹'
+
+        +'<button class="btn btn-text btn-sm" style="margin-left:auto" onclick="loadSmbShares(\''+esc(m.id)+'\')">'+((c.shares||c.error)?"刷新":"查看")+'</button></div>';
+
+      if(c.loading)inner+='<div style="font-size:12px;color:var(--text-tertiary)">正在读取…</div>';
+
+      else if(c.error)inner+='<div style="font-size:12px;color:var(--text-tertiary)">'+esc(c.error)+'</div>';
+
+      else if(c.shares)inner+=c.shares.length
+
+        ?c.shares.map(x=>'<div style="display:flex;align-items:center;gap:8px;padding:5px 0;font-size:13px"><span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="'+esc(x.comment||"")+'">📁 '+esc(x.name)+(x.comment?' <span style="opacity:.55;font-size:12px">'+esc(x.comment)+'</span>':"")+'</span><button class="btn btn-text btn-sm" onclick="openSmbShare(\''+esc(m.ip)+'\',\''+esc(x.name)+'\')">打开</button></div>').join("")
+
+        :'<div style="font-size:12px;color:var(--text-tertiary)">对方没有公开的共享文件夹</div>';
+
+      host.innerHTML=inner;
+
+    };
+
+    window.loadSmbShares=async function(id){
+
+      const m=M(id);if(!m)return;
+
+      SMB_CACHE[id]={loading:true,shares:null,error:""};
+
+      renderMachineDetail();
+
+      try{SMB_CACHE[id]={loading:false,shares:await invoke("net_smb_shares",{host:m.ip}),error:""}}
+
+      catch(e){SMB_CACHE[id]={loading:false,shares:null,error:String(e&&e.message||e)}}
+
+      if(state.selectedMachine===id)renderMachineDetail();
+
+    };
+
+    window.openSmbShare=function(ip,name){invoke("open_path",{path:"\\\\"+ip+"\\"+name}).catch(e=>showToast("打开失败："+e))};
+
+  }
+
+
+
   /* ---- 1. 在线对端（2s 轮询） ---- */
   /* 接收策略：confirm=true 时对方分发的文件需手动确认（信任的设备 trusted 除外）。
      声明在前、稍后再从后端读取，避免启动初期收到消息时变量还未初始化 */
@@ -631,7 +668,7 @@ try{window.__e2eFlush(hist)}catch(e){}
       if(state.page==="assets")renderAssets();
     }catch(e){console.error("refreshPeers",e)}
   }
-  try{REMARKS=await invoke("peer_remark_list")}catch(e){}
+  try{REMARKS=await invoke("peer_remark_list")||{}}catch(e){REMARKS=REMARKS||{}}
   await refreshPeers();
   setInterval(refreshPeers,2000);
   try{listen("peers-changed",()=>{refreshPeers()})}catch(e){}
@@ -1033,7 +1070,8 @@ try{window.__e2eFlush(hist)}catch(e){}
       let realPath=p,note="";
       const kind=await invoke("path_kind",{path:p}).catch(()=>"file");
       if(kind==="dir"){
-        const z=await invoke("zip_folder",{path:p}).catch(e=>{showToast("压缩文件夹失败："+e);return null});
+        showToast("正在后台打包文件夹（仅打包不二次压缩）…");
+        const z=await invoke("zip_folder",{path:p}).catch(e=>{showToast("打包文件夹失败："+e);return null});
         if(!z)continue;
         realPath=z.path;zipped++;
         note="（已打包为 "+z.name+"）";
@@ -1073,15 +1111,14 @@ try{window.__e2eFlush(hist)}catch(e){}
     pendingImg=null;renderImgAttach();
   };
   function attachPendingImg(f){
-    if(state.chatTab!=="mass"){
-      const s=activeSessionObj();
-      if(!s){showToast("请先选择一个会话再粘贴图片");return}
-    }
+    if(state.chatTab==="room")state.chatTab="msg";
+    if(state.page!=="chat")showPage("chat");else renderChat();
     if(pendingImg&&pendingImg.url)URL.revokeObjectURL(pendingImg.url);
     const ts=new Date();const pad=n=>String(n).padStart(2,"0");
     pendingImg={file:f,url:URL.createObjectURL(f),
       name:"截图 "+ts.getFullYear()+"-"+pad(ts.getMonth()+1)+"-"+pad(ts.getDate())+" "+pad(ts.getHours())+pad(ts.getMinutes())+pad(ts.getSeconds())+".png"};
     renderImgAttach();
+    if(!activeSessionObj()&&state.chatTab!=="mass")showToast("截图已就绪：请在左侧选择一个会话，再点击发送");
     const input=$("#chatInput");if(input)input.focus();
   }
   /* ---- 截图发送：全屏选区窗口（ui/shot.html）框选后，把裁剪结果挂到输入框 ---- */
@@ -1094,7 +1131,6 @@ try{window.__e2eFlush(hist)}catch(e){}
   });
   listen("screenshot-failed",ev=>showToast("截图失败："+((ev.payload&&ev.payload.error)||"未知原因")));
   window.startScreenshot=async function(){
-    if(!activeSessionObj()){showToast("请先选择一个会话再截图");return}
     try{await invoke("open_screenshot_window")}catch(e){showToast("截图失败："+e)}
   };
   /* 图片分片上传 → 本机共享（fid 供任意对端经文件站拉取）；单发/群发共用 */
@@ -1363,6 +1399,7 @@ try{window.__e2eFlush(hist)}catch(e){}
       let p=raw;
       const kind=await invoke("path_kind",{path:p}).catch(()=>"file");
       if(kind==="dir"){
+        showToast("正在后台打包文件夹（仅打包不二次压缩）…");
         const z=await invoke("zip_folder",{path:p}).catch(e=>{showToast("打包文件夹失败："+e);return null});
         if(!z)continue;
         p=z.path;
@@ -1459,9 +1496,10 @@ try{window.__e2eFlush(hist)}catch(e){}
 
   /* ---- 5. 文件站：我的共享 ---- */
   window.renderFileStation=async function(){
-    const mine=$("#fsMine"),others=$("#fsOthers");
+    const mine=$("#fsMine"),others=$("#fsOthers"),tr=$("#fsTransfers");
+    $$("#fsTabs button").forEach(b=>b.classList.toggle("active",b.dataset.ftab===state.fsTab));
     if(state.fsTab==="mine"){
-      mine.style.display="";others.style.display="none";
+      mine.style.display="";others.style.display="none";if(tr)tr.style.display="none";
       const offers=await invoke("offer_list").catch(()=>[]);
       const ip=selfInfo?selfInfo.addr:"本机";
       mine.innerHTML=`
@@ -1480,9 +1518,12 @@ try{window.__e2eFlush(hist)}catch(e){}
         :'<tr><td colspan="4"><div class="empty-state">暂无共享文件</div></td></tr>'}
         </tbody></table>
         <div style="margin-top:12px"><button class="btn btn-secondary btn-sm" onclick="pickShareFiles()">＋ 添加文件</button></div>`;
-    }else{
-      mine.style.display="none";others.style.display="flex";
+    }else if(state.fsTab==="others"){
+      mine.style.display="none";others.style.display="flex";if(tr)tr.style.display="none";
       renderSharerList();renderFsBrowser();
+    }else{
+      mine.style.display="none";others.style.display="none";
+      if(tr){tr.style.display="flex";renderTransfers()}
     }
   };
   window.copyShareAddr=function(){
@@ -1544,19 +1585,47 @@ try{window.__e2eFlush(hist)}catch(e){}
   };
   /* 下载（带去重：同一文件同时只允许一个任务） */
   const activeDl=new Set();
-  window.startDownload=function(peerId,fileId,name,auto){
+  const fidLocalPath={};   // fid -> 已下载落盘的本地路径（含重启后从收件箱恢复）
+  const jsq=v=>String(v==null?"":v).replace(/\\/g,"\\\\").replace(/'/g,"\\'");
+  function dirOfPath(p){const s=String(p||"");const i=Math.max(s.lastIndexOf("\\"),s.lastIndexOf("/"));return i>0?s.slice(0,i):s}
+  async function findLocalFileFor(fid,name){
+    const cands=[];
+    if(fid&&fidLocalPath[fid])cands.push(fidLocalPath[fid]);
+    if(fid)INBOX.filter(r=>r.fid===fid&&r.path).forEach(r=>cands.push(r.path));
+    if(name)INBOX.filter(r=>r.name===name&&r.path).forEach(r=>cands.push(r.path));
+    for(const p of cands){
+      const kind=await invoke("path_kind",{path:p}).catch(()=>"missing");
+      if(kind==="file")return p;
+    }
+    return "";
+  }
+  window.openSharedLocal=async function(fid,name){
+    const p=await findLocalFileFor(fid,name);
+    if(p){invoke("open_path",{path:p}).catch(e=>showToast("打开失败："+e))}
+    else{
+      showToast("未找到本地文件（可能已被移动或删除），已打开接收目录");
+      invoke("open_path",{path:recvDir}).catch(()=>{});
+    }
+    if(state.page==="chat")renderChatRight();
+  };
+  window.startDownload=function(peerId,fileId,name,auto,stay){
     if(activeDl.has(fileId)){
-      if(!auto)showToast("该文件已在下载中，可在传输管理查看进度");
-      showPage("transfers");return;
+      if(!auto)showToast("该文件已在下载中，可在 文件站 → 传输管理 查看进度");
+      if(!auto&&!stay)showPage("transfers");
+      return;
     }
     activeDl.add(fileId);
     const peer=sharerPeers.find(x=>x.id===peerId)||M(peerId)||{name:"对端"};
     const t={id:fileId,dir:"in",name,peer:peer.name||peer.user||"对端",size:"—",pct:0,rate:"连接中…",eta:"…",fid:fileId,peerId};
     TRANSFERS.active.push(t);updateStatusbar();
-    if(!auto){
+    if(!auto&&!stay){
       showBanner("已创建下载任务",name+" ← "+(peer.name||peer.user||"对端"),"brand",()=>showPage("transfers"));
       showPage("transfers");renderTransfers();
-    }else renderTransfers();
+    }else{
+      if(!auto&&stay)showBanner("开始下载",name+" 已保存到接收目录（完成后可直接点卡片上的「打开」）","brand",()=>showPage("transfers"));
+      renderTransfers();
+    }
+    if(state.page==="chat")renderChatRight();
     invoke("download_file",{peerId,fileId}).catch(e=>{
       activeDl.delete(fileId);
       const i=TRANSFERS.active.findIndex(x=>x.id===fileId);
@@ -1565,6 +1634,7 @@ try{window.__e2eFlush(hist)}catch(e){}
         TRANSFERS.active.splice(i,1);
       }
       renderTransfers();updateStatusbar();
+      if(state.page==="chat")renderChatRight();
     });
   };
   window.openSharer=function(pid){
@@ -1695,9 +1765,10 @@ try{window.__e2eFlush(hist)}catch(e){}
     /* 后端对重复发起的拒绝事件：忽略，绝不能把正在下载的那条任务误杀进“失败” */
     if(!d.ok&&d.error&&d.error.includes("已在下载中"))return;
     activeDl.delete(d.id);
+    if(d.ok&&d.path&&d.id)fidLocalPath[d.id]=d.path;
     if(d.ok)refreshInbox();   /* 收件箱：后端已在落盘时登记，这里刷新列表与角标 */
     const i=TRANSFERS.active.findIndex(x=>x.id===d.id);
-    if(i<0)return;
+    if(i<0){if(state.page==="chat")renderChatRight();return}
     const t=TRANSFERS.active[i];
     if(!d.ok&&d.error==="已取消"){
       /* 暂停（可续传）：保留在“进行中”，继续按钮会从断点续传 */
@@ -1707,13 +1778,16 @@ try{window.__e2eFlush(hist)}catch(e){}
     }
     TRANSFERS.active.splice(i,1);
     if(d.ok){
-      TRANSFERS.done.unshift({id:"d"+Date.now(),dir:"in",name:t.name,peer:t.peer,size:t.size,path:d.path||"",day:"今天",time:nowTime()});
-      showBanner("传输完成",t.name+" 已保存到 "+(d.path||recvDir),"success",()=>showPage("transfers"));
+      TRANSFERS.done.unshift({id:"d"+Date.now(),fid:t.fid||d.id,dir:"in",name:t.name,peer:t.peer,size:t.size,path:d.path||"",day:"今天",time:nowTime()});
+      const p=d.path||"";
+      showBanner("传输完成",t.name+" 已保存到 "+(p||recvDir)+"（点击打开所在文件夹）","success",
+        ()=>{if(p)invoke("open_path",{path:p}).catch(()=>showPage("transfers"));else showPage("transfers")});
     }else{
       TRANSFERS.failed.unshift({id:"f"+Date.now(),dir:"in",name:t.name,peer:t.peer,reason:d.error||"未知错误"});
       showBanner("传输失败",t.name+"："+(d.error||"未知错误"),"error");
     }
     renderTransfers();updateStatusbar();
+    if(state.page==="chat")renderChatRight();
   });
   /* 暂停 / 继续：真实取消 + 断点续传 */
   window.togglePause=function(id,p){
@@ -1735,6 +1809,16 @@ try{window.__e2eFlush(hist)}catch(e){}
     TRANSFERS.active=TRANSFERS.active.filter(t=>t.id!==id);
     renderTransfers();updateStatusbar();showToast("已取消任务（已下载部分保留断点）");
   };
+  (function(){
+    const btn=document.getElementById("pauseAllBtn");
+    if(!btn)return;
+    btn.addEventListener("click",()=>{
+      const list=TRANSFERS.active.filter(t=>!t.paused&&!t.queued);
+      if(!list.length){showToast("当前没有正在进行的下载任务");return}
+      list.forEach(t=>togglePause(t.id,true));
+      showToast("已全部暂停（共 "+list.length+" 个任务，保留断点可续传）");
+    });
+  })();
   /* 传输记录“打开文件夹”：定位到本地文件（真实 open_path，替换原型演示按钮） */
   window.openTransferPath=async function(id){
     const t=TRANSFERS.done.find(x=>x.id===id);
@@ -1753,8 +1837,10 @@ try{window.__e2eFlush(hist)}catch(e){}
   let INBOX=[];
   window.refreshInbox=async function(){
     try{INBOX=await invoke("received_list")}catch(e){INBOX=[]}
+    INBOX.forEach(r=>{if(r.fid&&r.path)fidLocalPath[r.fid]=r.path});
     const c=$("#cntInbox");if(c)c.textContent=INBOX.length;
     if(state.transferTab==="inbox")renderTransfers();
+    if(state.page==="chat"&&state.chatTab!=="room")renderChatRight();
   };
   /* 文件已被移动或删除时退回到接收目录，不让按钮“点了没反应” */
   window.openInboxPath=async function(id){
@@ -1873,24 +1959,33 @@ try{window.__e2eFlush(hist)}catch(e){}
     }
     pickShareFiles();
   };
-  /* 文件卡片 / 图片下载：优先按 fid 直取，兼容旧消息按文件名匹配 */
+  /* 文件卡片 / 图片下载：优先按 fid 直取，兼容旧消息按文件名匹配；聊天卡片发起时留在当前页 */
   window.downloadShared=async function(peerId,ref,name){
     try{
-      if(ref&&ref.startsWith("f-")){startDownload(peerId,ref,name);return}
+      if(ref&&ref.startsWith("f-")){startDownload(peerId,ref,name,false,true);return}
       const files=await invoke("fetch_peer_files",{peerId});
       const f=files.find(x=>x.name===name);
       if(!f){showToast("对方文件站上未找到「"+name+"」（可能已停止共享）");return}
-      startDownload(peerId,f.id,name);
+      startDownload(peerId,f.id,name,false,true);
     }catch(e){showToast("获取对方文件列表失败："+e)}
   };
-  /* 图片放大灯箱：点击图片气泡查看大图（可下载/关闭） */
+  /* 图片放大灯箱：点击图片气泡查看大图（已下载则打开所在文件夹，否则下载） */
   window.openLightbox=function(url,name,fid,peerId){
     const lb=$("#imgLightbox");if(!lb)return;
     const img=$("#lightboxImg");if(img)img.src=url;
     const nm=$("#lightboxName");if(nm)nm.textContent=name||"图片预览";
     const btn=$("#lightboxDl");
     if(btn){
-      if(fid&&peerId){btn.style.display="";btn.onclick=function(){downloadShared(peerId,fid,name||"")}}
+      if(fid&&peerId){
+        btn.style.display="";
+        if(fidLocalPath[fid]){
+          btn.textContent="打开";
+          btn.onclick=async function(){closeLightbox();openSharedLocal(fid,name||"")};
+        }else{
+          btn.textContent="下载";
+          btn.onclick=function(){closeLightbox();downloadShared(peerId,fid,name||"")};
+        }
+      }
       else btn.style.display="none";
     }
     lb.classList.add("open");
@@ -1916,7 +2011,13 @@ try{window.__e2eFlush(hist)}catch(e){}
       const f=msg.file;
       /* 图片扩展名的文件消息也按图片气泡渲染（兼容 FILE| 协议发来的图片） */
       const asImage=msg.type==="image"||/\.(png|jpe?g|gif|webp|bmp)$/i.test(f.name||"");
-      const dlBtn=f.fid?'<button class="btn btn-primary btn-sm" onclick="downloadShared(\''+f.peerId+'\',\''+f.fid+'\',\''+String(f.name).replace(/'/g,"\\'")+'\')">下载</button>':"";
+      const localP=(f.fid&&fidLocalPath[f.fid])||"";
+      let dlBtn="";
+      if(f.fid&&!me){
+        if(activeDl.has(f.fid))dlBtn='<button class="btn btn-secondary btn-sm" disabled>下载中…</button>';
+        else if(localP)dlBtn='<button class="btn btn-primary btn-sm" onclick="openSharedLocal(\''+jsq(f.fid)+'\',\''+jsq(f.name)+'\')">打开</button>';
+        else dlBtn='<button class="btn btn-primary btn-sm" onclick="downloadShared(\''+jsq(f.peerId)+'\',\''+jsq(f.fid)+'\',\''+jsq(f.name)+'\')">下载</button>';
+      }
       if(asImage){
         const url=stationURL(me?null:s.peer,f.fid);
         const nm=String(f.name).replace(/'/g,"\\'");
@@ -1931,11 +2032,12 @@ try{window.__e2eFlush(hist)}catch(e){}
       const nm=String(f.name).replace(/\\/g,"\\\\").replace(/'/g,"\\'");
       const trustBtn=(f.pending&&f.fid&&!me)?'<button class="btn btn-text btn-sm" onclick="trustAndDownload(\''+f.peerId+'\',\''+f.fid+'\',\''+nm+'\')">信任并接收</button>':"";
       const acts=me?"":trustBtn+dlBtn;
-      const sub=me?"<span style='color:var(--success)'>✓ 已共享 · 对方可下载</span>":"";
+      const sub=me?"<span style='color:var(--success)'>✓ 已共享 · 对方可下载</span>":(localP?'<span style="color:var(--success)">✓ 已下载</span>':"");
+      const savedLine=(!me&&localP)?`<div style="font-size:11px;color:var(--text-tertiary);margin-top:3px;max-width:240px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="已保存到 ${esc(localP)}（点「打开」在文件夹中定位）">保存位置：${esc(dirOfPath(localP))}</div>`:"";
       return `<div class="msg-row ${me?"me":""}" style="max-width:70%"><div class="msg-col">${me?"":`<div class="msg-name">${esc((M(s.peer)||{}).name||"")}</div>`}
         <div class="bubble"><div class="file-card">
           <div class="file-ico ${cls}">${ico}</div>
-          <div style="min-width:0"><div class="f-name">${esc(f.name)}</div><div class="f-sub"><span class="mono">${esc(f.size)}</span>${sub}</div></div>
+          <div style="min-width:0"><div class="f-name">${esc(f.name)}</div><div class="f-sub"><span class="mono">${esc(f.size)}</span>${sub}</div>${savedLine}</div>
           <div class="f-actions">${acts}</div>
         </div><div class="msg-badge-row"><span class="m-time">${msg.time}</span></div></div></div></div>`;
     }
@@ -1961,17 +2063,45 @@ try{window.__e2eFlush(hist)}catch(e){}
   window.openRecvDir=function(){
     invoke("open_path",{path:recvDir}).catch(e=>showToast("打开失败："+e));
   };
-  /* 设置：更改接收目录（本次运行内生效） */
+  /* 设置：更改接收目录（自动建目录、校验可写并持久化，重启后仍生效） */
+  window.applyRecvDir=async function(path){
+    const inp=document.getElementById("setRecvDirInput");
+    try{
+      const next=await invoke("set_recv_dir",{path:String(path||"").trim()});
+      recvDir=next;
+      if(inp)inp.value=next;
+      showToast("接收目录已保存："+next+"（重启后仍生效）");
+      return true;
+    }catch(e){
+      if(inp)inp.value=recvDir;
+      showToast("设置接收目录失败："+e);
+      return false;
+    }
+  };
   window.changeRecvDir=async function(){
     try{
       const p=await dlg.open({directory:true,title:"选择接收文件保存目录"});
       if(!p)return;
-      recvDir=await invoke("set_recv_dir",{path:p});
-      const inp=document.getElementById("setRecvDirInput");
-      if(inp)inp.value=recvDir;
-      showToast("接收目录已更改为："+recvDir);
-    }catch(e){showToast("更改失败："+e)}
+      await applyRecvDir(Array.isArray(p)?p[0]:p);
+    }catch(e){showToast("选择目录失败："+e)}
   };
+  window.resetRecvDir=async function(){
+    try{
+      const def=await invoke("default_recv_dir_get");
+      await applyRecvDir(def);
+    }catch(e){showToast("恢复默认目录失败："+e)}
+  };
+  (function(){
+    const inp=document.getElementById("setRecvDirInput");
+    if(!inp)return;
+    inp.value=recvDir;
+    inp.title="可直接输入或粘贴目录路径，回车或失焦保存";
+    inp.addEventListener("change",()=>{
+      const v=inp.value.trim();
+      if(v&&v!==recvDir)applyRecvDir(v);else inp.value=recvDir;
+    });
+    inp.addEventListener("keydown",ev=>{if(ev.key==="Enter"){ev.preventDefault();inp.blur()}});
+  })();
   /* 设置：本机昵称回填 + 保存（持久化；广播每轮取最新身份，其他人 2 秒内可见） */
   const nick=document.getElementById("setNickname");
   if(nick&&selfInfo)nick.value=selfInfo.user;
@@ -2021,12 +2151,10 @@ try{window.__e2eFlush(hist)}catch(e){}
      状态与保存都走后端 config；Linux 关闭即退出、没有可靠的托盘，「启动时不显示窗口」没有意义，隐藏 */
   const BOOL_SWITCH_TIPS={
     block_incoming:["已开启：不接收对方发来的文件","已关闭：恢复接收文件"],
-    start_hidden:["已开启：启动后不显示窗口，驻留托盘","已关闭：启动时显示主窗口"],
-    allow_deploy:["已开启：别人可以向这台电脑部署软件","已关闭：对方发来的安装包只作为普通文件"],
-    deploy_execute:["已开启：收到的部署包会自动静默安装","已关闭：部署包只下载，不运行"]
+    start_hidden:["已开启：启动后不显示窗口，驻留托盘","已关闭：启动时显示主窗口"]
   };
-  // 自动运行安装程序只在 Windows 有意义
-  if(SELF_OS!=="windows"){const el=document.getElementById("deployExecRow");if(el)el.style.display="none"}
+  // 远程部署只在 Windows 有意义
+  if(SELF_OS!=="windows"){const el=document.getElementById("deployModeRow");if(el)el.style.display="none"}
   if(SELF_OS==="linux"){const el=document.getElementById("setStartHidden");if(el)el.closest(".set-row").style.display="none"}
   try{recvPolicy=await invoke("recv_policy_get")}catch(e){}
   renderRemarkList();
@@ -2045,6 +2173,94 @@ try{window.__e2eFlush(hist)}catch(e){}
       }catch(e){showToast("设置失败："+e)}
     });
   });
+  /* ---- 设置扩展（v0.19.0）：侧栏菜单显隐 / 截图全局快捷键 / 部署确认三档 ---- */
+  const NAV_KEYS=["files","dispatch","deploy","assets","tools","notes"];
+  function applyHiddenNav(list){
+    const hidden=Array.isArray(list)?list.filter(k=>NAV_KEYS.includes(k)):[];
+    $$(".sidenav .nav-item[data-page]").forEach(el=>{
+      const p=el.dataset.page;
+      if(NAV_KEYS.includes(p))el.style.display=hidden.includes(p)?"none":"";
+    });
+    $$("[data-nav-visible]").forEach(el=>el.classList.toggle("on",!hidden.includes(el.dataset.navVisible)));
+    if(hidden.includes(state.page))showPage("machines");
+  }
+  (async function(){
+    let hidden=[];
+    try{hidden=await invoke("hidden_nav_get")}catch(e){}
+    applyHiddenNav(hidden);
+    $$("[data-nav-visible]").forEach(el=>{
+      el.addEventListener("click",async ev=>{
+        ev.preventDefault();
+        const key=el.dataset.navVisible;
+        const cur=hidden.slice();
+        const next=cur.includes(key)?cur.filter(k=>k!==key):cur.concat(key);
+        try{
+          hidden=await invoke("hidden_nav_set",{items:next});
+          applyHiddenNav(hidden);
+        }catch(e){showToast("保存菜单显示设置失败："+e)}
+      });
+    });
+  })();
+  (function(){
+    const inp=document.getElementById("shotHotkeyInput");
+    if(!inp)return;
+    let recording=false,prev="";
+    const refreshPlaceholder=()=>{inp.placeholder=inp.value?"点击录入新快捷键":"未设置（点击录入快捷键）"};
+    invoke("screenshot_hotkey_get").then(v=>{if(!recording){inp.value=v||"";refreshPlaceholder()}}).catch(()=>{});
+    const save=async hk=>{
+      try{
+        const v=await invoke("screenshot_hotkey_set",{hotkey:hk});
+        inp.value=v||"";refreshPlaceholder();
+        showToast(v?("截图快捷键已设为 "+v+"，立即生效"):"已禁用全局截图快捷键");
+      }catch(e){
+        inp.value=prev;refreshPlaceholder();
+        showToast("快捷键设置失败："+e);
+      }
+    };
+    window.clearShotHotkey=()=>{recording=false;save("")};
+    window.resetShotHotkey=()=>{recording=false;save("Alt+Shift+A")};
+    inp.addEventListener("focus",()=>{
+      recording=true;prev=inp.value;inp.value="请按下组合键…（Esc 取消）";
+    });
+    inp.addEventListener("click",()=>{if(!recording){recording=true;prev=inp.value;inp.value="请按下组合键…（Esc 取消）"}});
+    inp.addEventListener("blur",()=>{
+      if(recording){recording=false;inp.value=prev;refreshPlaceholder()}
+    });
+    inp.addEventListener("keydown",ev=>{
+      if(!recording)return;
+      ev.preventDefault();ev.stopPropagation();
+      if(ev.key==="Escape"){recording=false;inp.value=prev;refreshPlaceholder();inp.blur();return}
+      if(/^(Control|Shift|Alt|Meta)(Left|Right)$/.test(ev.code||""))return;
+      const parts=[];
+      if(ev.ctrlKey)parts.push("Ctrl");
+      if(ev.altKey)parts.push("Alt");
+      if(ev.shiftKey)parts.push("Shift");
+      if(ev.metaKey)parts.push("Super");
+      let key=ev.code||String(ev.key||"").toUpperCase();
+      const mKey=key.match(/^Key([A-Z])$/);if(mKey)key=mKey[1];
+      const mDig=key.match(/^Digit([0-9])$/);if(mDig)key=mDig[1];
+      if(!key)return;
+      const combo=parts.concat(key).join("+");
+      recording=false;
+      save(combo).then(()=>inp.blur());
+    },true);
+  })();
+  (function(){
+    const sel=document.getElementById("setDeployMode");
+    if(!sel)return;
+    const cur=recvPolicy.deploy_mode||(recvPolicy.allow_deploy?(recvPolicy.deploy_execute?"always":"ask"):"off");
+    sel.value=cur;
+    sel.addEventListener("change",async()=>{
+      try{
+        recvPolicy=await invoke("deploy_mode_set",{mode:sel.value});
+        const m=sel.value;
+        showToast(m==="off"?"远程部署已关闭：对方发来的安装包按普通文件处理":m==="ask"?"已设为每次询问：收到部署请求会弹窗由你决定":"已设为自动安装：收到已验证身份的部署包将自动下载运行（请谨慎开启）");
+      }catch(e){
+        sel.value=recvPolicy.deploy_mode||"off";
+        showToast("保存部署设置失败："+e);
+      }
+    });
+  })();
   /* ---- 8.4c 浏览器访问文件站：手机等设备用浏览器打开地址，即可下载共享文件、上传到接收目录 ---- */
   function stationBaseUrl(){return "http://"+((selfInfo&&selfInfo.addr)||"127.0.0.1")+":43112"}
   function fillBrowserUrl(){
@@ -2287,7 +2503,7 @@ try{window.__e2eFlush(hist)}catch(e){}
     if(btn){btn.disabled=true;btn.textContent="检查中…"}
     if(txt)txt.textContent="正在检查更新…";
     const my=window.__SELF_INFO__.version;
-    const res={latest:null,notes:"",url:"",sha:"",lanPeers:[]};
+    const res={latest:null,notes:"",url:"",sha:"",installerUrl:"",installerSha:"",lanPeers:[]};
     /* ① 局域网邻居（只看与本机同平台的：其它系统的程序包用不了） */
     try{
       const peers=await invoke("get_peers");
@@ -2309,10 +2525,16 @@ try{window.__e2eFlush(hist)}catch(e){}
           }
           if(!res.url){
             const assets=j.assets||[];
-            // Windows 找不到免安装 exe 时退而取任意 exe（可能是安装器，下载后需手动运行）
-            const asset=assets.find(a=>isPlatformAsset(a.name))
-              ||(SELF_OS==="windows"?assets.find(a=>/\.exe$/i.test(a.name||"")):null);
+            // Windows 优先绿色免安装 exe；找不到时只回退到 Release 页面（安装器由专门的安装按钮处理，避免把安装器当绿色版原地替换）
+            const asset=assets.find(a=>isPlatformAsset(a.name));
             res.url=asset?asset.browser_download_url:(SELF_OS==="windows"?"https://github.com/macwx/LANMate/releases/latest":"");
+            if(asset&&asset.digest)res.sha=String(asset.digest).replace(/^sha256:/i,"").trim();
+            const nsis=assets.find(a=>/-setup\.exe$/i.test(a.name||"")&&/(x64|x86_64)/i.test(a.name||""))
+              ||assets.find(a=>/-setup\.exe$/i.test(a.name||""));
+            if(nsis){
+              res.installerUrl=nsis.browser_download_url||"";
+              res.installerSha=nsis.digest?String(nsis.digest).replace(/^sha256:/i,"").trim():"";
+            }
           }
         }
       }
@@ -2334,6 +2556,8 @@ try{window.__e2eFlush(hist)}catch(e){}
               res.latest=String(j2.version);res.notes=String(j2.notes||"").slice(0,300);
               res.url=String((plat&&plat.url)||j2.url||"");
               res.sha=String((plat&&plat.sha256)||j2.sha256||"");
+              const inst=j2.installer_url||((j2.installer&&j2.installer.url)||"");
+              if(inst){res.installerUrl=String(inst);res.installerSha=String(j2.installer_sha256||(j2.installer&&j2.installer.sha256)||"")}
             }
           }
         }
@@ -2365,9 +2589,14 @@ try{window.__e2eFlush(hist)}catch(e){}
     txt.textContent=s;
     if(ctrl){
       let h='<button class="btn btn-secondary btn-sm" id="btnCheckUpdate" onclick="checkForUpdate()">检查更新</button>';
-      if(IN_PLACE&&res.lanPeers.length)
-        h='<button class="btn btn-primary btn-sm" onclick="updateFromLan(\''+esc(res.lanPeers[0].id)+'\')">从 '+esc(res.lanPeers[0].name)+' 获取</button>'+h;
-      if(res.url)h+='<button class="btn btn-secondary btn-sm" onclick="openUpdateUrl()">'+(/\.(exe|dmg|AppImage|deb)$/i.test(res.url)?"下载安装包":"下载页")+'</button>';
+      if(IN_PLACE){
+        if(res.url)h='<button class="btn btn-primary btn-sm" id="btnPortableUpd" data-upd-dl="1" onclick="downloadPortableUpdate()">立即升级并重启</button>'+h;
+        if(res.installerUrl)h+='<button class="btn btn-secondary btn-sm" id="btnNsisUpd" data-upd-dl="1" onclick="downloadNsisInstaller()">下载安装包并安装</button>';
+        if(!res.url&&res.lanPeers.length)
+          h='<button class="btn btn-primary btn-sm" onclick="updateFromLan(\''+esc(res.lanPeers[0].id)+'\')">从 '+esc(res.lanPeers[0].name)+' 获取</button>'+h;
+      }else if(res.url){
+        h+='<button class="btn btn-secondary btn-sm" onclick="openUpdateUrl()">下载 '+(/\.dmg$/i.test(res.url)?"macOS 安装包":".AppImage")+'</button>';
+      }
       ctrl.innerHTML=h;
     }
   }
@@ -2375,6 +2604,56 @@ try{window.__e2eFlush(hist)}catch(e){}
     const u=window.__LAST_UPDATE_RES__&&window.__LAST_UPDATE_RES__.url;
     if(!u){showToast("未配置下载地址");return}
     invoke("open_url",{url:u}).catch(e=>showToast("打开失败："+e));
+  };
+  let updBusy=false,updBtn=null,updBtnOrig="";
+  listen("update-download-progress",ev=>{
+    if(updBtn){
+      const mb=(((ev.payload&&ev.payload.received)||0)/1048576).toFixed(1);
+      updBtn.textContent="下载中 "+mb+" MB…";
+    }
+  });
+  async function downloadUpdatePkg(url,name,sha,btnId){
+    if(updBusy){showToast("已有更新包正在下载");return null}
+    updBusy=true;
+    updBtn=document.getElementById(btnId);
+    if(updBtn){updBtnOrig=updBtn.textContent;updBtn.disabled=true;updBtn.textContent="准备下载…"}
+    showToast("正在后台下载更新包，完成后将自动安装重启…");
+    try{
+      const p=await invoke("download_url_to_file",{url,name,expectSha256:sha||null});
+      if(updBtn)updBtn.textContent="正在重启安装…";
+      return p;
+    }catch(e){
+      showToast("下载更新包失败："+e);
+      if(updBtn){updBtn.disabled=false;updBtn.textContent=updBtnOrig||"重试下载"}
+      return null;
+    }finally{
+      updBusy=false;
+      if(updBtn)updBtn.disabled=false;
+      updBtn=null;
+    }
+  }
+  window.downloadPortableUpdate=async function(){
+    const r=window.__LAST_UPDATE_RES__||{};
+    if(!r.url){showToast("没有可用的绿色版下载地址");return}
+    const p=await downloadUpdatePkg(r.url,"lanmate-app.exe",r.sha,"btnPortableUpd");
+    if(!p)return;
+    showBanner("正在安装更新","新版本已下载并通过校验，应用即将退出并替换重启（旧版自动备份 .bak）","success",null);
+    invoke("apply_self_update",{newPath:p,expectSha256:r.sha||null}).catch(e=>{
+      showToast("安装更新失败："+e);
+      renderUpdateState(r);
+    });
+  };
+  window.downloadNsisInstaller=async function(){
+    const r=window.__LAST_UPDATE_RES__||{};
+    if(!r.installerUrl){showToast("没有可用的安装包下载地址");return}
+    const fname=(r.installerUrl.split("/").pop()||"LanMate-setup.exe").split("?")[0];
+    const p=await downloadUpdatePkg(r.installerUrl,fname,r.installerSha,"btnNsisUpd");
+    if(!p)return;
+    showBanner("即将启动安装程序","当前版本退出后，请在安装向导中完成安装（安装器会自动清理旧快捷方式）","brand",null);
+    invoke("apply_nsis_installer",{installerPath:p,silent:false,expectSha256:r.installerSha||null}).catch(e=>{
+      showToast("启动安装程序失败："+e);
+      renderUpdateState(r);
+    });
   };
   /* 从局域网获取：发 NEEDUPD，对端回共享自己的 exe，download-done 后提示安装 */
   window.updateFromLan=async function(peerId){
@@ -2422,7 +2701,7 @@ try{window.__e2eFlush(hist)}catch(e){}
       "局域网内 "+newer.name+" 正在运行新版本，可在 设置→关于 获取更新");
   }
   /* 自更新完成后首次启动：提示更新结果 */
-  if(window.__SELF_UPDATED__){
+  if(window.__SELF_UPDATED__||(window.__SELF_INFO__&&window.__SELF_INFO__.self_updated)){
     setTimeout(()=>showToast("已更新到 "+window.__SELF_INFO__.version+" ✓"),1200);
   }
   /* 启动 60 秒后后台静默检查（GitHub/自定义源 + 当前在线邻居），不打扰；
@@ -2506,34 +2785,99 @@ try{window.__e2eFlush(hist)}catch(e){}
   function deployResult(p,status,msg){
     invoke("send_chat",{peerId:p.from,text:"DEPLOY-RESULT|"+p.fid+"|"+status+"|"+(msg||"")}).catch(()=>{});
   }
+  function currentDeployMode(){
+    return recvPolicy.deploy_mode||(recvPolicy.allow_deploy?(recvPolicy.deploy_execute?"always":"ask"):"off");
+  }
+  const PENDING_DEPLOY_ASK={};   // fid -> {from,from_name,fid,name,size,args}
+  function syncDeployAskPill(){
+    const n=Object.keys(PENDING_DEPLOY_ASK).length;
+    let pill=document.getElementById("deployAskPill");
+    if(!n){if(pill)pill.remove();return}
+    if(!pill){
+      pill=document.createElement("button");
+      pill.id="deployAskPill";
+      pill.type="button";
+      pill.style.cssText="position:fixed;right:22px;bottom:56px;z-index:950;padding:9px 16px;border-radius:22px;border:1px solid var(--brand-500,#f3c9a6);background:var(--brand-600,#e58a3c);color:#fff;font-size:13px;font-weight:600;cursor:pointer;box-shadow:0 6px 20px rgba(0,0,0,.2)";
+      pill.onclick=()=>{const k=Object.keys(PENDING_DEPLOY_ASK)[0];if(k)openDeployAsk(k)};
+      document.body.appendChild(pill);
+    }
+    pill.textContent="⚠ 待确认部署 "+n+" 项（点击处理）";
+  }
+  window.openDeployAsk=function(fid){
+    const item=PENDING_DEPLOY_ASK[fid];
+    if(!item)return;
+    window.__CURRENT_DEPLOY_ASK__=fid;
+    const body=document.getElementById("deployAskBody");
+    if(body)body.innerHTML='<div style="font-size:13px;line-height:1.7">'
+      +'<div><b>'+esc(item.from_name||"对方")+'</b> 请求向本机部署软件：</div>'
+      +'<div style="margin:10px 0;padding:10px 12px;border:1px solid var(--border-default);border-radius:8px;background:var(--bg-app)">'
+      +'<div><b>'+esc(item.name)+'</b> <span style="color:var(--text-tertiary);font-size:12px">'+fmtSize(item.size)+'</span></div>'
+      +(item.args?'<div style="margin-top:4px;font-size:12px;color:var(--text-secondary)">运行参数：<code>'+esc(item.args)+'</code></div>':"")
+      +'</div>'
+      +'<div style="font-size:12px;color:var(--text-tertiary)">发送方身份已验证。「允许并安装」将下载并运行安装程序；「仅保存文件」只下载到接收目录，不会自动运行。</div></div>';
+    syncDeployAskPill();
+    openModal("deployAskModal");
+  };
+  window.deployAskChoice=function(act){
+    if(act==="minimize"){
+      closeModal("deployAskModal");
+      syncDeployAskPill();
+      if(Object.keys(PENDING_DEPLOY_ASK).length)showToast("已收起部署确认，可点右下角橙色入口随时重新打开");
+      return;
+    }
+    const fid=window.__CURRENT_DEPLOY_ASK__;
+    const item=PENDING_DEPLOY_ASK[fid];
+    closeModal("deployAskModal");
+    if(!item){syncDeployAskPill();return}
+    delete PENDING_DEPLOY_ASK[fid];
+    syncDeployAskPill();
+    if(act==="reject"){
+      deployResult(item,"fail","对方拒绝本次部署");
+      showToast("已拒绝「"+item.name+"」的部署请求");
+    }else if(act==="install"){
+      PENDING_DEPLOY[fid]={from:item.from,fid,name:item.name,args:item.args,forceRun:true};
+      showBanner("正在接收部署","「"+item.name+"」下载完成后将自动运行安装","brand",null);
+      startDownload(item.from,fid,item.name,true);
+    }else if(act==="save"){
+      PENDING_DEPLOY[fid]={from:item.from,fid,name:item.name,args:item.args,forceRun:false};
+      startDownload(item.from,fid,item.name,true);
+      showToast("开始下载「"+item.name+"」，完成后仅保存到接收目录");
+    }
+  };
   listen("deploy-inbound",ev=>{
     const c=ev.payload||{};
     const parts=String(c.text||"").split("|");
     const fid=parts[1],name=parts[2],size=+parts[3]||0,args=parts[4]||"";
     if(!fid||!name)return;
     const who=c.from_name||"对方";
-    /* 未开启远程部署，或发送方身份没有经过验证（旧版本 / 被冒充）：都当作普通文件通知，绝不自动运行 */
-    if(!recvPolicy.allow_deploy||!c.verified){
-      // 未允许远程部署：当作普通文件通知，由用户决定是否下载
+    const mode=currentDeployMode();
+    /* 关闭远程部署，或发送方身份没有经过验证（旧版本 / 被冒充）：都当作普通文件通知，绝不自动运行 */
+    if(mode==="off"||!c.verified){
       const s=ensureSession(c.from);
       s.messages.push({from:"peer",type:"file",time:nowTime(),file:{name,size:fmtSize(size),fid,dir:"in",state:"shared",peerId:c.from}});
       s.unread=(s.unread||0)+1;updateStatusbar();
-      showBanner(who+" 发来安装包","「"+name+"」— "+(c.verified?"本机未开启远程部署":"对方身份未经验证（版本过旧或身份可疑），不会自动部署")+"，点击前往聊天后可手动下载","warn",()=>openChatWith(c.from));
+      showBanner(who+" 发来安装包","「"+name+"」— "+(c.verified?"本机已关闭远程部署，按普通文件处理":"对方身份未经验证（版本过旧或身份可疑），不会自动部署")+"，点击前往聊天后可手动下载","warn",()=>openChatWith(c.from));
       if(state.page==="chat")renderChat();
       return;
     }
-    PENDING_DEPLOY[fid]={from:c.from,fid,name,args};
-    showBanner("正在接收部署","「"+name+"」来自 "+who,"brand",null);
-    startDownload(c.from,fid,name,true);
+    if(mode==="always"){
+      PENDING_DEPLOY[fid]={from:c.from,fid,name,args,forceRun:true};
+      showBanner("正在自动接收部署包","「"+name+"」来自 "+who+"（已设为自动安装）","brand",null);
+      startDownload(c.from,fid,name,true);
+      return;
+    }
+    /* ask：每次询问用户（弹窗 + 可最小化后从右下角常驻入口重新打开） */
+    PENDING_DEPLOY_ASK[fid]={from:c.from,from_name:who,fid,name,size,args};
+    openDeployAsk(fid);
   });
-  /* 接收方：部署包下载完成 → 按设置决定是否运行 */
+  /* 接收方：部署包下载完成 → 按本次选择决定是否运行 */
   listen("download-done",ev=>{
     const d=ev.payload||{};
     const p=PENDING_DEPLOY[d.id];
     if(!p)return;
     delete PENDING_DEPLOY[d.id];
     if(!d.ok||!d.path){deployResult(p,"fail","下载失败："+(d.error||""));return}
-    const canRun=recvPolicy.deploy_execute&&SELF_OS==="windows"&&/\.(exe|msi)$/i.test(p.name||"");
+    const canRun=!!p.forceRun&&SELF_OS==="windows"&&/\.(exe|msi)$/i.test(p.name||"");
     if(!canRun){deployResult(p,"saved","已保存到接收目录，未自动运行");showToast("部署包「"+p.name+"」已保存到接收目录");return}
     PENDING_DEPLOY_PATH[d.path]=p;
     invoke("deploy_run",{path:d.path,args:p.args}).catch(e=>{delete PENDING_DEPLOY_PATH[d.path];deployResult(p,"fail",String(e&&e.message||e))});
@@ -2886,6 +3230,21 @@ try{window.__e2eFlush(hist)}catch(e){}
       &&document.activeElement&&document.activeElement.id==="noteInput"){
       ev.preventDefault();noteAdd();
     }
+  });
+
+  /* 大文件文件夹后台打包进度（节流 800ms 刷新常驻短横幅） */
+  let lastZipBanner=0;
+  listen("zip-progress",ev=>{
+    const now=Date.now();
+    if(now-lastZipBanner<800)return;
+    lastZipBanner=now;
+    const d=ev.payload||{};
+    const pct=d.total_bytes?Math.min(100,Math.round(d.done_bytes/d.total_bytes*100)):0;
+    showBanner("正在后台打包文件夹",fmtSize(d.done_bytes||0)+" / "+fmtSize(d.total_bytes||0)+"（"+pct+"%）· 已处理 "+(d.done_files||0)+"/"+(d.total_files||0)+" 个文件 · 仅打包不二次压缩","brand",null,false);
+  });
+  listen("single-instance-notice",ev=>{
+    const m=(ev.payload&&ev.payload.message)||"";
+    if(m)showToast(m);
   });
 
   /* 初始渲染 */

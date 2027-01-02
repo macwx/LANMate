@@ -99,7 +99,13 @@ pub(crate) fn download_file(
                         .file_name()
                         .map(|n| n.to_string_lossy().into_owned())
                         .unwrap_or_default();
-                    inbox.record_received(&name, &p.to_string_lossy(), meta.len(), &peer_name);
+                    inbox.record_received_with_fid(
+                        &name,
+                        &p.to_string_lossy(),
+                        meta.len(),
+                        &peer_name,
+                        &file_id,
+                    );
                 }
                 DownloadDone {
                     id: file_id,

@@ -137,21 +137,35 @@ pub(crate) fn recv_dir(state: State<AppState>) -> String {
         .into_owned()
 }
 
-/// 更改接收目录（持久化到配置，重启后仍生效）。
+/// 默认接收目录（「恢复默认」按钮展示用）。
+#[tauri::command]
+pub(crate) fn default_recv_dir_get() -> String {
+    super::shell::default_recv_dir().to_string_lossy().into_owned()
+}
+
+/// 更改接收目录（自动创建不存在的目录，验证可写后持久化到 config.json，重启后仍生效）。
 #[tauri::command]
 pub(crate) fn set_recv_dir(state: State<AppState>, path: String) -> Result<String, String> {
-    let p = PathBuf::from(&path);
-    if !p.is_dir() {
-        return Err("所选路径不是文件夹".into());
+    let raw = path.trim();
+    if raw.is_empty() {
+        return Err("目录路径不能为空".into());
     }
+    let p = PathBuf::from(raw);
+    if p.exists() && !p.is_dir() {
+        return Err("所选路径是一个文件，不是文件夹".into());
+    }
+    std::fs::create_dir_all(&p).map_err(|e| format!("无法创建目录：{e}"))?;
     let abs = p.canonicalize().map_err(|e| format!("路径无效: {e}"))?;
-    let _ = std::fs::create_dir_all(&abs);
+    let probe = abs.join(format!(".lanmate-write-test-{}", std::process::id()));
+    std::fs::write(&probe, b"ok").map_err(|e| format!("目录不可写，请换一个目录：{e}"))?;
+    let _ = std::fs::remove_file(&probe);
     let s = abs
         .to_string_lossy()
         .trim_start_matches(r"\\?\")
         .to_string();
+    lanmate_core::save_config_key("recv_dir", serde_json::json!(s))
+        .map_err(|e| format!("保存接收目录配置失败: {e}"))?;
     *state.recv_dir.lock().unwrap() = abs;
-    let _ = lanmate_core::save_config_key("recv_dir", serde_json::json!(s));
     Ok(s)
 }
 
@@ -197,10 +211,49 @@ pub(crate) struct RecvPolicy {
     pub trusted_keys: Vec<String>,
     /// 「不接收文件」：拒收对方分发的文件和浏览器上传
     pub block: bool,
-    /// 允许别人把安装包远程部署到本机
+    /// 允许别人把安装包远程部署到本机（兼容旧前端：等于 deploy_mode != "off"）
     pub allow_deploy: bool,
-    /// 收到部署包后自动静默安装（仅 Windows 的 exe / msi）
+    /// 收到部署包后自动静默安装（兼容旧前端：等于 deploy_mode == "always"）
     pub deploy_execute: bool,
+    /// 部署确认策略：off（关闭，按普通文件接收）/ ask（每次询问）/ always（自动下载并运行）
+    pub deploy_mode: String,
+}
+
+/// 纯函数：从配置值推导部署三档模式（含旧版 allow_deploy / deploy_execute 迁移）。
+pub(crate) fn resolve_deploy_mode(mode: Option<&str>, allow_deploy: bool, deploy_execute: bool) -> String {
+    match mode.map(str::trim) {
+        Some(m @ ("off" | "ask" | "always")) => m.to_string(),
+        _ if !allow_deploy => "off".to_string(),
+        _ if deploy_execute => "always".to_string(),
+        _ => "ask".to_string(),
+    }
+}
+
+pub(crate) fn current_deploy_mode() -> String {
+    let cfg = lanmate_core::config::load_config();
+    resolve_deploy_mode(
+        cfg.get("deploy_mode").and_then(|v| v.as_str()),
+        lanmate_core::config::bool_setting("allow_deploy"),
+        lanmate_core::config::bool_setting("deploy_execute"),
+    )
+}
+
+fn save_deploy_mode(mode: &str) -> Result<(), String> {
+    lanmate_core::save_config_key("deploy_mode", serde_json::json!(mode))
+        .map_err(|e| format!("写入配置失败: {e}"))?;
+    lanmate_core::save_config_key("allow_deploy", serde_json::json!(mode != "off"))
+        .map_err(|e| format!("写入配置失败: {e}"))?;
+    lanmate_core::save_config_key("deploy_execute", serde_json::json!(mode == "always"))
+        .map_err(|e| format!("写入配置失败: {e}"))
+}
+
+#[tauri::command]
+pub(crate) fn deploy_mode_set(mode: String) -> Result<RecvPolicy, String> {
+    if !matches!(mode.as_str(), "off" | "ask" | "always") {
+        return Err("未知的部署确认方式".into());
+    }
+    save_deploy_mode(&mode)?;
+    Ok(load_recv_policy())
 }
 
 /// config.json 顶层的一个字符串数组：去空白、去空项。
@@ -235,13 +288,15 @@ fn load_recv_policy() -> RecvPolicy {
         })
         .unwrap_or_default();
     let trusted_keys: Vec<String> = read_string_list(&cfg, "trusted_keys");
+    let deploy_mode = current_deploy_mode();
     RecvPolicy {
         confirm,
         trusted,
         trusted_keys,
         block: lanmate_core::config::incoming_blocked(),
-        allow_deploy: lanmate_core::config::bool_setting("allow_deploy"),
-        deploy_execute: lanmate_core::config::bool_setting("deploy_execute"),
+        allow_deploy: deploy_mode != "off",
+        deploy_execute: deploy_mode == "always",
+        deploy_mode,
     }
 }
 
@@ -282,7 +337,139 @@ pub(crate) fn bool_setting_set(key: String, value: bool) -> Result<(), String> {
         return Err("未知的设置项".into());
     }
     lanmate_core::save_config_key(&key, serde_json::json!(value))
-        .map_err(|e| format!("写入配置失败: {e}"))
+        .map_err(|e| format!("写入配置失败: {e}"))?;
+    // 旧布尔开关与新三档 deploy_mode 保持同步，避免两套 UI 状态互相打架
+    if key == "allow_deploy" {
+        let cur = current_deploy_mode();
+        if !value && cur != "off" {
+            save_deploy_mode("off")?;
+        } else if value && cur == "off" {
+            let next = if lanmate_core::config::bool_setting("deploy_execute") { "always" } else { "ask" };
+            save_deploy_mode(next)?;
+        }
+    } else if key == "deploy_execute" {
+        if value && current_deploy_mode() == "always" {
+            // 已是自动档，无需重复写
+        } else if value && current_deploy_mode() != "off" {
+            save_deploy_mode("always")?;
+        } else if !value && current_deploy_mode() == "always" {
+            save_deploy_mode("ask")?;
+        }
+    }
+    Ok(())
+}
+
+// ---------- 侧栏菜单显隐 ----------
+
+/// 允许隐藏的功能页（机器列表、聊天与设置固定显示）。
+pub(crate) const HIDEABLE_NAV: [&str; 6] = ["files", "dispatch", "deploy", "assets", "tools", "notes"];
+
+pub(crate) fn filter_hidden_nav(items: &[String]) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for s in items {
+        let t = s.trim();
+        if HIDEABLE_NAV.contains(&t) && !out.iter().any(|x| x == t) {
+            out.push(t.to_string());
+        }
+    }
+    out
+}
+
+#[tauri::command]
+pub(crate) fn hidden_nav_get() -> Vec<String> {
+    let cfg = lanmate_core::load_config();
+    filter_hidden_nav(&read_string_list(&cfg, "hidden_nav_items"))
+}
+
+#[tauri::command]
+pub(crate) fn hidden_nav_set(items: Vec<String>) -> Result<Vec<String>, String> {
+    let clean = filter_hidden_nav(&items);
+    lanmate_core::save_config_key("hidden_nav_items", serde_json::json!(clean))
+        .map_err(|e| format!("写入配置失败: {e}"))?;
+    Ok(clean)
+}
+
+// ---------- 全局截图快捷键 ----------
+
+#[derive(Default)]
+pub(crate) struct ShotHotkey(pub std::sync::Mutex<String>);
+
+pub(crate) const DEFAULT_SHOT_HOTKEY: &str = "Alt+Shift+A";
+
+pub(crate) fn load_shot_hotkey() -> String {
+    match lanmate_core::load_config().get("screenshot_hotkey").and_then(|v| v.as_str()) {
+        Some(s) => s.trim().to_string(),
+        None => DEFAULT_SHOT_HOTKEY.to_string(),
+    }
+}
+
+pub(crate) fn validate_shot_hotkey(raw: &str) -> Result<String, String> {
+    use tauri_plugin_global_shortcut::{Code, Modifiers, Shortcut};
+    let s = raw.trim();
+    if s.is_empty() {
+        return Ok(String::new());
+    }
+    let hk: Shortcut = s
+        .parse()
+        .map_err(|_| "快捷键格式不正确，例如 Alt+Shift+A 或 Ctrl+Alt+Q".to_string())?;
+    if hk.mods.contains(Modifiers::ALT) && !hk.mods.intersects(Modifiers::CONTROL | Modifiers::SUPER) && hk.key == Code::KeyZ {
+        return Err("Alt+Z 已用于呼出主窗口，请换一个组合".into());
+    }
+    let key_name = format!("{:?}", hk.key);
+    let fkey = key_name.strip_prefix('F').and_then(|n| n.parse::<u8>().ok()).is_some_and(|n| (1..=12).contains(&n));
+    if hk.mods.is_empty() && !fkey && key_name != "PrintScreen" {
+        return Err("单个字母/数字容易误触，请加上 Ctrl / Alt / Shift 修饰键（或使用 F1-F12、PrintScreen）".into());
+    }
+    Ok(s.to_string())
+}
+
+pub(crate) fn register_shot_hotkey(app: &AppHandle, hotkey: &str) -> Result<(), String> {
+    use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
+    if hotkey.trim().is_empty() {
+        return Ok(());
+    }
+    app.global_shortcut()
+        .on_shortcut(hotkey, |app, _sc, event| {
+            if event.state() == ShortcutState::Pressed {
+                super::screenshot::trigger_hotkey_screenshot(app);
+            }
+        })
+        .map_err(|e| format!("快捷键 {hotkey} 注册失败（可能已被其它软件占用）：{e}"))
+}
+
+#[tauri::command]
+pub(crate) fn screenshot_hotkey_get(state: State<ShotHotkey>) -> String {
+    state.0.lock().map(|g| g.clone()).unwrap_or_default()
+}
+
+#[tauri::command]
+pub(crate) fn screenshot_hotkey_set(
+    app: AppHandle,
+    state: State<ShotHotkey>,
+    hotkey: String,
+) -> Result<String, String> {
+    use tauri_plugin_global_shortcut::GlobalShortcutExt;
+    let next = validate_shot_hotkey(&hotkey)?;
+    let mut guard = state.0.lock().map_err(|_| "快捷键状态锁异常".to_string())?;
+    let prev = guard.clone();
+    if prev == next {
+        return Ok(next);
+    }
+    // 先注册新键再释放旧键：新键被占用时直接失败，旧键仍然可用
+    if !next.is_empty() {
+        register_shot_hotkey(&app, &next)?;
+    }
+    if !prev.is_empty() {
+        let _ = app.global_shortcut().unregister(prev.as_str());
+    }
+    if let Err(e) = lanmate_core::save_config_key("screenshot_hotkey", serde_json::json!(next)) {
+        if !prev.is_empty() {
+            let _ = register_shot_hotkey(&app, &prev);
+        }
+        return Err(format!("保存快捷键失败: {e}"));
+    }
+    *guard = next.clone();
+    Ok(next)
 }
 
 /// 把设备加入或移出信任列表，返回更新后的策略。
@@ -683,5 +870,28 @@ mod remark_tests {
         assert_eq!(remark_entry(&legacy).unwrap().key, "");
         assert_eq!(remark_entry(&serde_json::json!({"name": ""})), None);
         assert_eq!(remark_entry(&serde_json::json!({"key": "abc"})), None);
+    }
+
+    #[test]
+    fn deploy_mode_migration_and_hidden_nav_filter() {
+        assert_eq!(resolve_deploy_mode(None, false, false), "off");
+        assert_eq!(resolve_deploy_mode(None, true, false), "ask");
+        assert_eq!(resolve_deploy_mode(None, true, true), "always");
+        assert_eq!(resolve_deploy_mode(Some("ask"), false, false), "ask");
+        assert_eq!(resolve_deploy_mode(Some("bogus"), true, true), "always");
+
+        let raw = vec!["notes".to_string(), "machines".to_string(), "notes".to_string(), "room".to_string(), "files".to_string()];
+        assert_eq!(filter_hidden_nav(&raw), vec!["notes".to_string(), "files".to_string()]);
+    }
+
+    #[test]
+    fn shot_hotkey_validation_rules() {
+        assert_eq!(validate_shot_hotkey("").unwrap(), "");
+        assert!(validate_shot_hotkey("Alt+Shift+A").is_ok());
+        assert!(validate_shot_hotkey("PrintScreen").is_ok());
+        assert!(validate_shot_hotkey("F9").is_ok());
+        assert!(validate_shot_hotkey("Alt+Z").is_err());
+        assert!(validate_shot_hotkey("A").is_err());
+        assert!(validate_shot_hotkey("not-a-hotkey").is_err());
     }
 }

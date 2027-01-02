@@ -99,6 +99,7 @@ fn main() {
                         name: fname.clone(),
                         size: meta.len(),
                         path: p,
+                        sha256: None,
                     },
                 );
                 shared += 1;
@@ -234,7 +235,7 @@ fn main() {
                     let ms: u64 = std::env::var("PROBE_VOICE_MS").ok().and_then(|s| s.parse().ok()).unwrap_or(1500);
                     offers_x.write().unwrap().insert(
                         "probe-voice".into(),
-                        files::FileOffer { id: "probe-voice".into(), name: name.clone(), size: meta.len(), path: p },
+                        files::FileOffer { id: "probe-voice".into(), name: name.clone(), size: meta.len(), path: p, sha256: None },
                     );
                     match transport::send_chat(
                         &app_x,
@@ -260,7 +261,7 @@ fn main() {
                             if std::fs::write(&path, PNG).is_ok() {
                                 offers_x.write().unwrap().insert(
                                     "probe-wall".into(),
-                                    files::FileOffer { id: "probe-wall".into(), name: name.clone(), size: PNG.len() as u64, path },
+                                    files::FileOffer { id: "probe-wall".into(), name: name.clone(), size: PNG.len() as u64, path, sha256: None },
                                 );
                             }
                             let base = format!("http://127.0.0.1:{probe_http_port}");
@@ -352,7 +353,7 @@ fn main() {
                             let size = 4u64 * 1024 * 1024;
                             offers.write().unwrap().insert(
                                 "probe-speed".into(),
-                                files::FileOffer { id: "probe-speed".into(), name: "测速数据 4MB.bin".into(), size, path },
+                                files::FileOffer { id: "probe-speed".into(), name: "测速数据 4MB.bin".into(), size, path, sha256: None },
                             );
                             let _ = transport::send_chat(&app, &format!("CTL|SPEED-READY|probe-speed|测速数据 4MB.bin|{size}"), &probe_peer.id, &probe_peer.user);
                             log("[speed] 已共享 4 MB 测速数据");

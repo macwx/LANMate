@@ -525,6 +525,14 @@ body.nudge-shake{animation:lanNudge .7s ease-in-out}
 .sidenav{overflow-y:auto}
 /* ---- 互动功能（找电脑 / 聊天室 / 投票接龙），样式随 extras.js 一并生效 ---- */
 .op-label{font-size:11px;color:var(--text-tertiary);margin:12px 0 6px}
+
+/* ---- v0.19.0：聊天室 / 传输合并与设置扩展 ---- */
+#page-chat>.chat-tabs{height:38px;flex-shrink:0;padding:0 10px}
+#page-chat>.chat-tabs .chat-tab{flex:0 0 auto;padding:0 20px;position:relative}
+#chatRoomPane .page-head{margin-bottom:10px}
+#fsTransfers .page-head{margin-bottom:12px}
+#navToggleBox label{cursor:pointer;padding:4px 0}
+#shotHotkeyInput{cursor:pointer;text-align:center}
 </style>
 </head>
 <body>
@@ -599,8 +607,6 @@ body.nudge-shake{animation:lanNudge .7s ease-in-out}
     <nav class="sidenav">
       <button class="nav-item active" data-page="machines" title="机器列表"><svg class="ic"><use href="#ic-monitor"/></svg><span class="lbl">机器列表</span></button>
       <button class="nav-item" data-page="chat" title="聊天"><svg class="ic"><use href="#ic-chat"/></svg><span class="lbl">聊天</span><span class="nav-badge" id="navBadgeChat">2</span></button>
-      <button class="nav-item" data-page="room" title="公共聊天室"><svg class="ic"><use href="#ic-user"/></svg><span class="lbl">聊天室</span><span class="nav-badge" id="navBadgeRoom">1</span></button>
-      <button class="nav-item" data-page="transfers" title="传输管理"><svg class="ic"><use href="#ic-transfer"/></svg><span class="lbl">传输管理</span><span class="nav-badge warn" id="navBadgeTransfer">1</span></button>
       <button class="nav-item" data-page="dispatch" title="发送文件"><svg class="ic"><use href="#ic-dispatch"/></svg><span class="lbl">发送文件</span></button>
       <button class="nav-item" data-page="deploy" title="软件部署"><svg class="ic"><use href="#ic-deploy"/></svg><span class="lbl">软件部署</span></button>
       <button class="nav-item" data-page="files" title="文件站"><svg class="ic"><use href="#ic-folder"/></svg><span class="lbl">文件站</span></button>
@@ -645,13 +651,10 @@ body.nudge-shake{animation:lanNudge .7s ease-in-out}
 
       <!-- 2. 聊天 -->
       <section class="page" id="page-chat">
+        <div class="chat-tabs"><button class="chat-tab active" data-ctab="msg">消息</button><button class="chat-tab" data-ctab="mass">群发</button><button class="chat-tab" data-ctab="room">聊天室 <span class="nav-badge" id="navBadgeRoom">0</span></button></div>
+
         <div class="chat-split">
-          <div class="chat-left">
-            <div class="chat-tabs">
-              <button class="chat-tab active" data-ctab="msg">消息</button>
-              <button class="chat-tab" data-ctab="mass">群发</button>
-            </div>
-            <div class="chat-left-body" id="chatLeftBody"></div>
+          <div class="chat-left"><div class="chat-left-body" id="chatLeftBody"></div>
             <div class="rcpt-foot" id="chatLeftFoot" style="display:none">已选 0 台</div>
           </div>
           <div class="col-divider" id="chatDivider" title="左右拖动调整会话列表宽度"></div>
@@ -680,12 +683,9 @@ body.nudge-shake{animation:lanNudge .7s ease-in-out}
             </div>
           </div>
         </div>
-      </section>
-
-      <!-- 2b. 公共聊天室：当前在线的同事共用一个频道，投票与接龙也在这里 -->
-      <section class="page" id="page-room">
-        <div class="page-head">
-          <h2>公共聊天室</h2>
+        <div id="chatRoomPane" style="display:none;flex:1;min-height:0;flex-direction:column;padding:12px 20px 14px">
+          <div class="page-head">
+          
           <span class="crumb" id="roomMembers">在线 0 人</span>
           <div class="head-actions">
             <button class="btn btn-secondary btn-sm" onclick="pollNewOpen()">📊 发起投票</button>
@@ -708,26 +708,15 @@ body.nudge-shake{animation:lanNudge .7s ease-in-out}
             <div class="scroll-area" id="roomPolls"></div>
           </div>
         </div>
+        </div>
+
       </section>
 
+      <!-- 2b. 公共聊天室：当前在线的同事共用一个频道，投票与接龙也在这里 -->
+      
+
       <!-- 3. 传输管理 -->
-      <section class="page" id="page-transfers">
-        <div class="page-head">
-          <h2>传输管理</h2>
-          <span class="tr-crumb">正在传输与已完成的文件记录都在这里 · 关闭页面不中断后台传输</span>
-          <div class="head-actions">
-            <button class="btn btn-secondary btn-sm" id="clearDoneBtn" onclick="clearDoneTransfers()">清空已完成</button>
-            <button class="btn btn-secondary btn-sm" id="pauseAllBtn">全部暂停</button>
-          </div>
-        </div>
-        <div class="tabbar" id="transferTabs">
-          <button class="active" data-ttab="active">进行中 <span class="badge gray" id="cntActive">0</span></button>
-          <button data-ttab="done">已完成 <span class="badge gray" id="cntDone">0</span></button>
-          <button data-ttab="failed">失败 <span class="badge gray" id="cntFailed">0</span></button>
-          <button data-ttab="inbox">收件箱 <span class="badge gray" id="cntInbox">0</span></button>
-        </div>
-        <div class="scroll-area" id="transferList"></div>
-      </section>
+      
 
       <!-- 4. 发送文件（单页，无步骤条） -->
       <section class="page" id="page-dispatch">
@@ -772,7 +761,7 @@ body.nudge-shake{animation:lanNudge .7s ease-in-out}
 
       <!-- 6. 文件站 -->
       <section class="page" id="page-files">
-        <div class="page-head">
+<div class="page-head">
           <h2>文件站</h2>
           <div class="head-actions">
             <button class="btn btn-primary" onclick="copyStationUrl()">复制我的地址</button>
@@ -784,11 +773,29 @@ body.nudge-shake{animation:lanNudge .7s ease-in-out}
         <div class="tabbar" id="fsTabs">
           <button class="active" data-ftab="mine">我的共享</button>
           <button data-ftab="others">浏览他人 <span class="badge gray" id="fsOnlineCnt">3</span></button>
+          <button data-ftab="transfers" style="position:relative">传输管理 <span class="nav-badge warn" id="navBadgeTransfer">0</span></button>
         </div>
         <div class="scroll-area" id="fsMine"></div>
         <div class="fs-split" id="fsOthers" style="display:none">
           <div class="fs-left" id="sharerList"></div>
           <div class="fs-right" id="fsBrowser"></div>
+        </div>
+        <div id="fsTransfers" style="display:none;flex:1;min-height:0;flex-direction:column">
+          <div class="page-head">
+          
+          <span class="tr-crumb">正在传输与已完成的文件记录都在这里 · 关闭页面不中断后台传输</span>
+          <div class="head-actions">
+            <button class="btn btn-secondary btn-sm" id="clearDoneBtn" onclick="clearDoneTransfers()">清空已完成</button>
+            <button class="btn btn-secondary btn-sm" id="pauseAllBtn">全部暂停</button>
+          </div>
+        </div>
+        <div class="tabbar" id="transferTabs">
+          <button class="active" data-ttab="active">进行中 <span class="badge gray" id="cntActive">0</span></button>
+          <button data-ttab="done">已完成 <span class="badge gray" id="cntDone">0</span></button>
+          <button data-ttab="failed">失败 <span class="badge gray" id="cntFailed">0</span></button>
+          <button data-ttab="inbox">收件箱 <span class="badge gray" id="cntInbox">0</span></button>
+        </div>
+        <div class="scroll-area" id="transferList"></div>
         </div>
       </section>
 
@@ -890,7 +897,7 @@ body.nudge-shake{animation:lanNudge .7s ease-in-out}
 
   <!-- 状态栏 -->
   <div class="statusbar">
-    <span class="mono" id="stVersion" title="当前版本">v0.18.1</span>
+    <span class="mono" id="stVersion" title="当前版本">v0.19.0</span>
     <span><span class="st-dot on"></span>在线 · 已发现 <b id="stTotal">17</b> 台（离线 <b id="stOffline">8</b> 台）</span>
     <span id="stTasks">传输中 2 · 排队 1</span>
     <span class="sep"></span>
@@ -950,6 +957,8 @@ body.nudge-shake{animation:lanNudge .7s ease-in-out}
           <button data-anchor="set-receive"><svg class="ic ic-s"><use href="#ic-shield"/></svg>接收策略</button>
           <button data-anchor="set-transfer"><svg class="ic ic-s"><use href="#ic-transfer"/></svg>传输</button>
           <button data-anchor="set-network"><svg class="ic ic-s"><use href="#ic-wifi"/></svg>网络</button>
+          <button data-anchor="set-shortcut"><svg class="ic ic-s"><use href="#ic-search"/></svg>快捷键</button>
+          <button data-anchor="set-nav"><svg class="ic ic-s"><use href="#ic-monitor"/></svg>菜单与界面</button>
           <button data-anchor="set-install"><svg class="ic ic-s"><use href="#ic-deploy"/></svg>安装与自启</button>
           <button data-anchor="set-about"><svg class="ic ic-s"><use href="#ic-info"/></svg>关于</button>
         </div>
@@ -1004,16 +1013,13 @@ body.nudge-shake{animation:lanNudge .7s ease-in-out}
               <div class="s-main"><div class="s-name">不接收文件</div><div class="s-desc">拒收对方发送的文件和浏览器上传，对方会收到提示；聊天和手动下载不受影响</div></div>
               <div class="s-ctrl"><button class="switch" id="setBlockIncoming" data-bool="block_incoming"></button></div>
             </div>
-            <div class="set-row">
+            <div class="set-row" id="deployModeRow">
               <div class="s-ico"><svg class="ic ic-s"><use href="#ic-deploy"/></svg></div>
-              <div class="s-main"><div class="s-name">允许远程部署</div><div class="s-desc">别人可以把安装包部署到这台电脑；关闭时对方发来的安装包只作为普通文件通知，不会自动接收。只有发送方身份经过验证（v0.18 及以上）的部署包才会被接收</div></div>
-              <div class="s-ctrl"><button class="switch" id="setAllowDeploy" data-bool="allow_deploy"></button></div>
+              <div class="s-main"><div class="s-name">软件部署（对方推送安装包）</div><div class="s-desc">关闭：仅作为普通文件接收，不自动安装；每次询问：下载前先弹窗征求同意；自动安装运行：下载后静默安装（仅限身份已验证的 Windows 对端，谨慎开启）</div></div>
+              <div class="s-ctrl"><select class="select" id="setDeployMode" style="width:170px"><option value="off">关闭（当普通文件）</option><option value="ask">每次询问我</option><option value="always">自动安装运行</option></select></div>
             </div>
-            <div class="set-row" id="deployExecRow">
-              <div class="s-ico"><svg class="ic ic-s"><use href="#ic-deploy"/></svg></div>
-              <div class="s-main"><div class="s-name">自动运行安装程序</div><div class="s-desc">收到部署包后自动静默安装（仅 Windows 的 exe、msi）；关闭时只下载到接收目录，不运行。注意：这等于允许同事在这台电脑上运行程序，只在自己完全信任的网络里打开</div></div>
-              <div class="s-ctrl"><button class="switch" id="setDeployExec" data-bool="deploy_execute"></button></div>
-            </div>
+            
+            
             <div class="set-row">
               <div class="s-ico"><svg class="ic ic-s"><use href="#ic-shield"/></svg></div>
               <div class="s-main"><div class="s-name">信任的设备</div><div class="s-desc">这些设备发来的文件无需确认，直接接收</div><div id="trustedPeers" style="display:flex;flex-wrap:wrap;gap:6px;margin-top:6px"></div></div>
@@ -1032,8 +1038,8 @@ body.nudge-shake{animation:lanNudge .7s ease-in-out}
                         <h4>传输</h4>
             <div class="set-row">
               <div class="s-ico"><svg class="ic ic-s"><use href="#ic-folder"/></svg></div>
-              <div class="s-main"><div class="s-name">默认保存目录</div><div class="s-desc">接收文件保存位置</div></div>
-              <div class="s-ctrl" style="display:flex;gap:6px"><input class="pkg-param" style="width:180px" id="setRecvDirInput" value=""><button class="btn btn-secondary btn-sm" onclick="changeRecvDir()">更改</button></div>
+              <div class="s-main"><div class="s-name">默认保存目录</div><div class="s-desc">接收文件的保存位置（保存在配置文件中，重启后仍生效；更改立即应用到新下载）</div></div>
+              <div class="s-ctrl" style="display:flex;gap:6px;flex-wrap:wrap"><input class="pkg-param" id="setRecvDirInput" style="width:220px" placeholder="接收目录路径"><button class="btn btn-secondary btn-sm" onclick="changeRecvDir()">选择目录</button><button class="btn btn-secondary btn-sm" onclick="openRecvDir()">打开</button><button class="btn btn-text btn-sm" onclick="resetRecvDir()">恢复默认</button></div>
             </div>
             
             
@@ -1050,7 +1056,40 @@ body.nudge-shake{animation:lanNudge .7s ease-in-out}
             
             
           </div>
-          <div class="set-group" id="set-install" style="border-bottom:none">
+          <div class="set-group" id="set-shortcut">
+            <h4>截图与快捷键</h4>
+            <div class="set-row">
+              <div class="s-ico"><svg class="ic ic-s"><use href="#ic-folder"/></svg></div>
+              <div class="s-main"><div class="s-name">全局截图快捷键</div><div class="s-desc">在任何界面按下即框选截图；点击输入框后按下新组合键立即生效（需含 Ctrl/Alt/Shift，或用 F1-F12 / PrintScreen；不能与 Alt+Z 冲突）</div></div>
+              <div class="s-ctrl" style="display:flex;gap:6px;align-items:center">
+                <input class="select" id="shotHotkeyInput" readonly style="width:150px" placeholder="点击录入快捷键" value="Alt+Shift+A">
+                <button class="btn btn-text btn-sm" onclick="clearShotHotkey()">禁用</button>
+                <button class="btn btn-text btn-sm" onclick="resetShotHotkey()">恢复默认</button>
+              </div>
+            </div>
+            <div class="set-row">
+              <div class="s-ico"><svg class="ic ic-s"><use href="#ic-monitor"/></svg></div>
+              <div class="s-main"><div class="s-name">呼出主窗口</div><div class="s-desc">固定快捷键 Alt+Z（主窗口藏在托盘时按下即可呼出）</div></div>
+              <div class="s-ctrl"><span class="mono" style="font-size:13px;color:var(--text-secondary)">Alt+Z</span></div>
+            </div>
+          </div>
+          <div class="set-group" id="set-nav">
+            <h4>侧栏菜单显示</h4>
+            <div class="set-row" style="align-items:flex-start">
+              <div class="s-ico"><svg class="ic ic-s"><use href="#ic-monitor"/></svg></div>
+              <div class="s-main" style="flex:1"><div class="s-name">功能入口开关</div><div class="s-desc">关闭后对应图标从左侧菜单隐藏（已接收的文件与功能本身不受影响）；机器列表、聊天（含聊天室）、设置固定显示</div>
+                <div id="navToggleBox" style="display:grid;grid-template-columns:repeat(2,minmax(180px,1fr));gap:6px 18px;margin-top:10px">
+                  <label style="display:flex;align-items:center;justify-content:space-between;font-size:13px;cursor:pointer">文件站（含传输管理）<button class="switch on" data-nav-visible="files"></button></label>
+                  <label style="display:flex;align-items:center;justify-content:space-between;font-size:13px;cursor:pointer">发送文件<button class="switch on" data-nav-visible="dispatch"></button></label>
+                  <label style="display:flex;align-items:center;justify-content:space-between;font-size:13px;cursor:pointer">软件部署<button class="switch on" data-nav-visible="deploy"></button></label>
+                  <label style="display:flex;align-items:center;justify-content:space-between;font-size:13px;cursor:pointer">资产概览<button class="switch on" data-nav-visible="assets"></button></label>
+                  <label style="display:flex;align-items:center;justify-content:space-between;font-size:13px;cursor:pointer">工具箱<button class="switch on" data-nav-visible="tools"></button></label>
+                  <label style="display:flex;align-items:center;justify-content:space-between;font-size:13px;cursor:pointer">便签<button class="switch on" data-nav-visible="notes"></button></label>
+                </div>
+              </div>
+            </div>
+          </div>
+                    <div class="set-group" id="set-install" style="border-bottom:none">
             <h4>安装与自启</h4>
             <div class="set-row">
               <div class="s-ico"><svg class="ic ic-s"><use href="#ic-deploy"/></svg></div>
@@ -1080,7 +1119,7 @@ body.nudge-shake{animation:lanNudge .7s ease-in-out}
             <h4>关于</h4>
             <div style="display:flex;align-items:center;gap:12px;padding:8px 0">
               <svg viewBox="0 0 32 26" width="42" height="34"><path d="M9 13 L6.5 4.5 L14.5 8.5 Z" fill="#F2762E"/><path d="M23 13 L25.5 4.5 L17.5 8.5 Z" fill="#F2762E"/><path d="M3.5 24 C3.5 17.5 9 13.5 16 13.5 C23 13.5 28.5 17.5 28.5 24 Z" fill="#F2762E"/><circle cx="13" cy="18.6" r="1.3" fill="#4A2E15"/><circle cx="19" cy="18.6" r="1.3" fill="#4A2E15"/></svg>
-              <div><div style="font-size:15px;font-weight:600">LanMate</div><div class="mono"><span id="aboutVersion">版本 0.18.1</span> · Tauri 2 · Windows / macOS / Linux</div></div>
+              <div><div style="font-size:15px;font-weight:600">LanMate</div><div class="mono"><span id="aboutVersion">版本 0.19.0</span> · Tauri 2 · Windows / macOS / Linux</div></div>
             </div>
             <div class="set-row"><div class="s-ico"><svg class="ic ic-s"><use href="#ic-refresh"/></svg></div><div class="s-main"><div class="s-name">检查更新</div><div class="s-desc" id="updStateTxt">当前已是最新版本</div></div><div class="s-ctrl" id="updCtrl"><button class="btn btn-secondary btn-sm" id="btnCheckUpdate" onclick="checkForUpdate()">检查更新</button></div></div>
             <div class="set-row"><div class="s-ico"><svg class="ic ic-s"><use href="#ic-deploy"/></svg></div><div class="s-main"><div class="s-name">自定义更新源</div><div class="s-desc">可选。指向 latest.json（{version, notes, url, sha256}），企业内网可自建更新服务器</div></div><div class="s-ctrl"><input class="select" id="setUpdateUrl" placeholder="https://…" style="width:170px"><button class="btn btn-secondary btn-sm" onclick="saveUpdateUrl()">保存</button></div></div>
@@ -1161,7 +1200,19 @@ body.nudge-shake{animation:lanNudge .7s ease-in-out}
   <div id="toast"></div>
 </div>
 
-<script>
+  <div class="modal-mask" id="deployAskModal">
+    <div class="modal" style="max-width:460px">
+      <div class="modal-head"><svg class="ic ic-s" style="color:var(--brand-500)"><use href="#ic-deploy"/></svg>软件部署确认<button class="icon-btn" style="margin-left:auto" title="收起（稍后从横幅打开）" onclick="deployAskChoice('minimize')"><svg class="ic ic-s"><use href="#ic-x"/></svg></button></div>
+      <div style="padding:14px 20px 6px" id="deployAskBody"></div>
+      <div style="display:flex;gap:8px;justify-content:flex-end;padding:12px 20px 16px;flex-wrap:wrap">
+        <button class="btn btn-text btn-sm" style="color:var(--danger)" onclick="deployAskChoice('reject')">拒绝</button>
+        <button class="btn btn-text btn-sm" onclick="deployAskChoice('minimize')">收起</button>
+        <button class="btn btn-secondary btn-sm" onclick="deployAskChoice('save')">仅保存文件</button>
+        <button class="btn btn-primary btn-sm" onclick="deployAskChoice('install')">允许并安装</button>
+      </div>
+    </div>
+  </div>
+  <script>
 "use strict";
 /* ============================================================
    LanMate 可点击原型 · 数据与交互脚本
@@ -1277,10 +1328,13 @@ function showBanner(title,desc,level,onClick,sticky){
 
 /* ---------- 页面切换 ---------- */
 function showPage(id){
+  if(id==="room"){id="chat";state.chatTab="room"}
+  else if(id==="transfers"){id="files";state.fsTab="transfers"}
   state.page=id;
   $$(".page").forEach(p=>p.classList.toggle("active",p.id==="page-"+id));
   $$(".sidenav .nav-item[data-page]").forEach(n=>n.classList.toggle("active",n.dataset.page===id));
   if(id==="chat")renderChat();
+  if(id==="files"){if(typeof renderFileStation==="function")renderFileStation();if(state.fsTab==="transfers")renderTransfers()}
   if(id==="transfers")renderTransfers();
   if(id==="machines")renderMachines();
   if(id==="tools")renderTools();
@@ -1304,8 +1358,7 @@ function updateStatusbar(){
   const active=TRANSFERS.active.filter(t=>!t.paused&&!t.queued);
   const queued=TRANSFERS.active.filter(t=>t.queued).length;
   $("#stTasks").textContent=`传输中 ${active.length} · 排队 ${queued}`;
-  $("#navBadgeTransfer").textContent=TRANSFERS.failed.length;
-  $("#navBadgeTransfer").classList.toggle("show",TRANSFERS.failed.length>0);
+  const nbt=$("#navBadgeTransfer");if(nbt){nbt.textContent=TRANSFERS.failed.length;nbt.classList.toggle("show",TRANSFERS.failed.length>0)}
   const unread=SESSIONS.reduce((a,s)=>a+(s.unread||0),0);
   $("#navBadgeChat").textContent=unread>99?"99+":unread;
   $("#navBadgeChat").classList.toggle("show",unread>0);
@@ -1501,9 +1554,23 @@ $$(".chat-tab").forEach(t=>t.addEventListener("click",()=>{
   renderChat();
 }));
 
+function syncChatLayout(){
+  const room=state.chatTab==="room";
+  $$(".chat-tab").forEach(x=>x.classList.toggle("active",x.dataset.ctab===state.chatTab));
+  const cs=document.querySelector("#page-chat .chat-split");
+  if(cs)cs.style.display=room?"none":"flex";
+  const left=document.querySelector("#page-chat .chat-left"),div=$("#chatDivider"),right=document.querySelector("#page-chat .chat-right"),rp=$("#chatRoomPane");
+  if(left)left.style.display=room?"none":"";
+  if(div)div.style.display=room?"none":"";
+  if(right)right.style.display=room?"none":"";
+  if(rp)rp.style.display=room?"flex":"none";
+}
 function renderChat(){
+  syncChatLayout();
   const left=$("#chatLeftBody");
-  if(state.chatTab==="msg"){
+  if(state.chatTab==="room"){
+    left.innerHTML="";$("#chatLeftFoot").style.display="none";
+  }else if(state.chatTab==="msg"){
     $("#chatLeftFoot").style.display="none";
     const list=[...SESSIONS].sort((a,b)=>(b.pinned?1:0)-(a.pinned?1:0));
     left.innerHTML=`<div class="search-box" style="margin-bottom:8px;height:28px"><svg class="ic ic-s"><use href="#ic-search"/></svg><input placeholder="搜索会话" oninput="filterSessions(this.value)"></div>`
@@ -1556,6 +1623,7 @@ function filterSessions(q){q=q.toLowerCase();$$("#chatLeftBody .session-item").f
 
 function activeSessionObj(){return SESSIONS.find(s=>s.id===state.activeSession)}
 function renderChatRight(){
+  if(state.chatTab==="room"){if(typeof window.roomRefresh==="function")window.roomRefresh();return}
   const head=$("#chatHead"),stream=$("#chatStream");
   if(state.chatTab==="mass"){
     head.innerHTML=`<div class="avatar" style="background:var(--brand-500)">📢</div>
@@ -1694,10 +1762,6 @@ $$("#transferTabs button").forEach(b=>b.addEventListener("click",()=>{
   $$("#transferTabs button").forEach(x=>x.classList.toggle("active",x===b));
   renderTransfers();
 }));
-$("#pauseAllBtn").addEventListener("click",()=>{
-  TRANSFERS.active.forEach(t=>{if(!t.queued)t.paused=true});
-  renderTransfers();updateStatusbar();showToast("已全部暂停（支持断点续传）");
-});
 function renderTransfers(){
   $("#cntActive").textContent=TRANSFERS.active.length;
   $("#cntDone").textContent=TRANSFERS.done.length;
@@ -1751,28 +1815,6 @@ function retryTransfer(id){const t=TRANSFERS.failed.find(x=>x.id===id);if(!t)ret
   TRANSFERS.active.push({id:"t"+Date.now(),dir:t.dir,name:t.name,peer:t.peer,size:"—",pct:1,rate:"重连中…",eta:"…"});
   renderTransfers();updateStatusbar();showBanner("已重新发起传输",t.name+" → "+t.peer,"brand",()=>showPage("transfers"));}
 function removeFailed(id){TRANSFERS.failed=TRANSFERS.failed.filter(x=>x.id!==id);renderTransfers();updateStatusbar()}
-/* 进度自动推进 */
-setInterval(()=>{
-  let changed=false;
-  TRANSFERS.active.forEach(t=>{
-    if(t.queued||t.paused)return;
-    t.pct=Math.min(100,t.pct+Math.random()*2+0.5);
-    if(t.rate!=="重连中…"&&t.rate!=="0 MB/s")t.rate=(6+Math.random()*4).toFixed(1)+" MB/s";
-    else t.rate=(4+Math.random()*3).toFixed(1)+" MB/s";
-    if(t.pct>=100){t.justDone=true;changed=true}
-  });
-  const finished=TRANSFERS.active.filter(t=>t.justDone);
-  if(finished.length){
-    TRANSFERS.active=TRANSFERS.active.filter(t=>!t.justDone);
-    finished.forEach(t=>TRANSFERS.done.unshift({id:"d"+Date.now()+Math.random(),dir:t.dir,name:t.name,peer:t.peer,size:t.size,day:"今天",time:nowTime()}));
-    const f=finished[0];
-    showBanner("传输完成",`${f.dir==="in"?"已收到":"已发送"} 「${f.name}」(${f.size})`,"success",()=>showPage("transfers"));
-  }
-  if(state.page==="transfers"&&state.transferTab==="active")renderTransfers();
-  else{}
-  updateStatusbar();
-},700);
-
 /* ============================================================
    4/5. 向导通用（步骤条 + 目标选择）
    ============================================================ */

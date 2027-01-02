@@ -36,6 +36,8 @@ pub struct ReceivedRecord {
     /// 发送方昵称；浏览器上传没有发送方，记为空串
     pub peer: String,
     pub ts: i64,
+    /// 文件共享 id（下载来源 fid；浏览器上传或旧记录没有时为空串），供聊天卡片把「下载」切换为「打开」
+    pub fid: String,
 }
 
 /// 收件记录最多保留的条数：超出后自动淘汰最旧的（只删记录，不删文件）。
@@ -66,6 +68,8 @@ impl Store {
                  peer  TEXT    NOT NULL,
                  ts    INTEGER NOT NULL);",
         )?;
+        // 老库没有 fid 列时补齐（重复添加会报错，忽略即可）
+        let _ = conn.execute_batch("ALTER TABLE received ADD COLUMN fid TEXT NOT NULL DEFAULT ''");
         Ok(Self { conn: Mutex::new(conn) })
     }
 
@@ -111,15 +115,20 @@ impl Store {
 
     /// 登记一条收到的文件（失败静默——收件箱不阻塞收发主链路）。
     pub fn record_received(&self, name: &str, path: &str, size: u64, peer: &str) {
-        self.record_with(name, path, size, peer, RECEIVED_KEEP);
+        self.record_received_with_fid(name, path, size, peer, "");
     }
 
-    fn record_with(&self, name: &str, path: &str, size: u64, peer: &str, keep: i64) {
+    /// 登记一条收到的文件并记录来源 fid（聊天文件卡片据此从「下载」变为「打开」）。
+    pub fn record_received_with_fid(&self, name: &str, path: &str, size: u64, peer: &str, fid: &str) {
+        self.record_with(name, path, size, peer, fid, RECEIVED_KEEP);
+    }
+
+    fn record_with(&self, name: &str, path: &str, size: u64, peer: &str, fid: &str, keep: i64) {
         let mut conn = self.conn.lock().unwrap();
         let ok = Connection::execute(
             &mut *conn,
-            "INSERT INTO received(name, path, size, peer, ts) VALUES (?1, ?2, ?3, ?4, ?5)",
-            rusqlite::params![name, path, size as i64, peer, now_ms()],
+            "INSERT INTO received(name, path, size, peer, ts, fid) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+            rusqlite::params![name, path, size as i64, peer, now_ms(), fid],
         )
         .is_ok();
         if !ok {
@@ -138,7 +147,7 @@ impl Store {
     pub fn list_received(&self, limit: i64) -> Vec<ReceivedRecord> {
         let conn = self.conn.lock().unwrap();
         let mut stmt = match conn.prepare(
-            "SELECT id, name, path, size, peer, ts FROM received ORDER BY id DESC LIMIT ?1",
+            "SELECT id, name, path, size, peer, ts, fid FROM received ORDER BY id DESC LIMIT ?1",
         ) {
             Ok(s) => s,
             Err(_) => return Vec::new(),
@@ -156,6 +165,7 @@ impl Store {
                 size: r.get(3).unwrap_or(0),
                 peer: r.get(4).unwrap_or_default(),
                 ts: r.get(5).unwrap_or(0),
+                fid: r.get(6).unwrap_or_default(),
             });
         }
         out
@@ -203,12 +213,14 @@ mod tests {
         let path = temp_db("received");
         remove_db(&path);
         let store = Store::open(&path).unwrap();
-        store.record_received("a.txt", "/tmp/a.txt", 10, "张三");
+        store.record_received_with_fid("a.txt", "/tmp/a.txt", 10, "张三", "fid-a");
         store.record_received("b.txt", "/tmp/b.txt", 20, "");
         let list = store.list_received(50);
         assert_eq!(list.len(), 2);
         assert_eq!(list[0].name, "b.txt", "新的记录排在前面");
+        assert_eq!(list[0].fid, "", "无 fid 记录为空串");
         assert_eq!(list[1].peer, "张三");
+        assert_eq!(list[1].fid, "fid-a", "fid 应随收件记录保存并读出");
         assert_eq!(list[1].size, 10);
         assert!(list[0].ts > 0);
         store.forget_received(list[0].id);
@@ -226,12 +238,37 @@ mod tests {
         remove_db(&path);
         let store = Store::open(&path).unwrap();
         for i in 0..8 {
-            store.record_with(&format!("{i}.bin"), "/tmp/x", 1, "peer", 5);
+            store.record_with(&format!("{i}.bin"), "/tmp/x", 1, "peer", "", 5);
         }
         let list = store.list_received(10_000);
         assert_eq!(list.len(), 5, "超出上限的旧记录被淘汰");
         assert_eq!(list[0].name, "7.bin", "保留的是最新的那些");
         assert_eq!(list[4].name, "3.bin");
+        remove_db(&path);
+    }
+
+    /// 用旧版表结构（没有 fid 列）预先建库：Store::open 自动迁移补列，旧记录保留且 fid 为空串。
+    #[test]
+    fn legacy_received_table_without_fid_is_migrated() {
+        let path = temp_db("migrate-fid");
+        remove_db(&path);
+        {
+            let c = Connection::open(&path).unwrap();
+            c.execute_batch(
+                "CREATE TABLE received(
+                    id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, path TEXT NOT NULL,
+                    size INTEGER NOT NULL, peer TEXT NOT NULL, ts INTEGER NOT NULL);
+                 INSERT INTO received(name,path,size,peer,ts) VALUES('old.zip','/tmp/old.zip',5,'u',1);",
+            )
+            .unwrap();
+        }
+        let store = Store::open(&path).unwrap();
+        let list = store.list_received(10);
+        assert_eq!(list.len(), 1);
+        assert_eq!(list[0].name, "old.zip");
+        assert_eq!(list[0].fid, "");
+        store.record_received_with_fid("new.zip", "/tmp/new.zip", 6, "u2", "fid-9");
+        assert_eq!(store.list_received(10)[0].fid, "fid-9");
         remove_db(&path);
     }
 

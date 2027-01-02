@@ -273,10 +273,12 @@
     roomRender();
     ctlBroadcast("ROOM|"+text);
   };
+  function inRoomView(){return (state.page==="chat"&&state.chatTab==="room")||state.page==="room"}
+  window.roomRefresh=function(){roomRender();pollRender()};
   function roomIncoming(p,text){
     roomMsgs.push({by:p.from_name||"同事",text,ts:Date.now()});
     saveJSON(KEY_ROOM,roomMsgs.slice(-300));
-    if(state.page==="room"){roomRender()}
+    if(inRoomView()){roomUnread=0;roomRender()}
     else roomUnread++;
     roomBadge();
     if(me.name&&text.indexOf("@"+me.name)>=0){
@@ -286,9 +288,15 @@
   }
   const _showPage=window.showPage;
   window.showPage=function(id){
+    if(id==="room"){state.chatTab="room"}
     if(typeof _showPage==="function")_showPage(id);
-    if(id==="room"){roomUnread=0;roomBadge();roomRender();pollRender()}
+    if(inRoomView()){roomUnread=0;roomBadge();roomRender();pollRender()}
   };
+  /* 点击聊天页「聊天室」Tab 时清零未读并立即渲染（内联监听先更新 state.chatTab） */
+  $$(".chat-tab").forEach(t=>t.addEventListener("click",()=>{
+    if(state.chatTab==="room"){roomUnread=0;roomBadge();roomRender();pollRender()}
+  }));
+  roomBadge();
   (function(){
     const el=byId("roomInput");
     if(el)el.addEventListener("keydown",ev=>{

@@ -37,6 +37,9 @@ pub struct FileOffer {
     /// 服务端本地路径（只在本机内部使用；/list 与 /file 响应中不返回）
     #[serde(skip_serializing, default)]
     pub path: PathBuf,
+    /// 源文件 SHA-256（十六进制小写，可选；新版本共享/打包后由后台线程计算填入，旧版本无此字段）
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sha256: Option<String>,
 }
 
 /// 在架表：id -> offer。线程安全。
@@ -657,6 +660,32 @@ fn finish_download(part: &Path, dest_dir: &Path, name: &str) -> Result<PathBuf> 
     Ok(dest)
 }
 
+/// 下载完成前的统一收尾：先核对来源提供的 SHA-256（若有），通过后改名并清理 `.part.fid` 归属标记。
+/// 校验失败会删除损坏的 `.part` 与标记，用户重新下载即可从头拿到完整文件。
+fn finish_checked(
+    part: &Path,
+    fid_marker: &Path,
+    dest_dir: &Path,
+    name: &str,
+    expect_sha: Option<&str>,
+) -> Result<PathBuf> {
+    if let Some(expect) = expect_sha {
+        if part.exists() {
+            let got = compute_sha256(part).unwrap_or_default();
+            if !got.eq_ignore_ascii_case(expect) {
+                let _ = std::fs::remove_file(part);
+                let _ = std::fs::remove_file(fid_marker);
+                return Err(LanError::Other(
+                    "文件完整性校验失败（SHA-256 不一致），已清理损坏缓存，请重新下载".into(),
+                ));
+            }
+        }
+    }
+    let done = finish_download(part, dest_dir, name)?;
+    let _ = std::fs::remove_file(fid_marker);
+    Ok(done)
+}
+
 // ---------- 客户端 ----------
 
 /// 连接对端文件站。`tls` 为对端公布的证书指纹：有值时走加密通道并校验指纹，否则明文。
@@ -796,6 +825,17 @@ pub fn download(
     let size = offer.size;
 
     let part_path = dest_dir.join(format!("{name}.part"));
+    let fid_path = part_path.with_file_name(format!("{name}.part.fid"));
+    // 断点归属标记：只有确认 .part 属于本次请求的同一个 file_id 才允许续传/直接收尾。
+    // 避免「同名不同内容的旧残留 .part 恰好大小一样」被当成已下载完成而直接改名交付。
+    let fid_match = std::fs::read_to_string(&fid_path)
+        .map(|s| s == id)
+        .unwrap_or(false);
+    if !fid_match {
+        let _ = std::fs::remove_file(&part_path);
+    }
+    std::fs::write(&fid_path, id.as_bytes())?;
+    let expect_sha = offer.sha256.as_deref().map(str::trim).filter(|s| !s.is_empty());
     let mut retries = 0u32;
     loop {
         if let Some(c) = cancel {
@@ -810,7 +850,7 @@ pub fn download(
             have = 0;
         }
         if have >= size {
-            let done = finish_download(&part_path, dest_dir, &name)?;
+            let done = finish_checked(&part_path, &fid_path, dest_dir, &name, expect_sha)?;
             progress(size, size);
             return Ok(done);
         }
@@ -885,7 +925,7 @@ pub fn download(
             }
             416 => {
                 // 已下载满（有 .part 但 size 已满足），收尾
-                return finish_download(&part_path, dest_dir, &name);
+                return finish_checked(&part_path, &fid_path, dest_dir, &name, expect_sha);
             }
             code => {
                 // 4xx/5xx：正文就是错误说明，直接透传给用户看
@@ -945,7 +985,7 @@ pub fn download(
         progress(received, size);
 
         if received >= size {
-            return finish_download(&part_path, dest_dir, &name);
+            return finish_checked(&part_path, &fid_path, dest_dir, &name, expect_sha);
         }
         // 有实质进展则重置重试计数（只有连续无进展的失败才累计到上限）
         if received > before {
@@ -985,6 +1025,7 @@ mod tests {
             name: name.into(),
             size: content.len() as u64,
             path,
+            sha256: None,
         }
     }
 
@@ -994,6 +1035,71 @@ mod tests {
             *b = (i as u8).wrapping_add(seed);
         }
         v
+    }
+
+    /// 同名残留 .part 大小恰好一样、但归属标记不是本次 fid（或没有标记）：必须重新下载，不能直接改名交付。
+    #[test]
+    fn part_with_wrong_or_missing_fid_marker_is_not_reused() {
+        let tmp = std::env::temp_dir().join(format!("lanmate-fid-mark-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&tmp);
+        let src = tmp.join("src");
+        let recv = tmp.join("recv");
+        std::fs::create_dir_all(&src).unwrap();
+        std::fs::create_dir_all(&recv).unwrap();
+        let content = big_content(1, 7);
+        let mut offer = make_offer(&src, "same.bin", &content);
+        offer.id = "f-owner-new".into();
+        offer.sha256 = Some(compute_sha256(&offer.path).unwrap());
+        let table = new_table();
+        table.write().unwrap().insert(offer.id.clone(), offer.clone());
+        let port = HTTP_PORT + 47;
+        let mut station = start_station(port, table, None).expect("起站");
+        std::thread::sleep(Duration::from_millis(200));
+        let addr: SocketAddr = format!("127.0.0.1:{port}").parse().unwrap();
+        let expect = compute_sha256(&src.join("same.bin")).unwrap();
+
+        // 情形 1：无 .part.fid 标记的旧同名残留（大小一样、内容不同）
+        std::fs::write(recv.join("same.bin.part"), big_content(1, 200)).unwrap();
+        let got = download(addr, &offer.id, &recv, &|_, _| {}, None, None).unwrap();
+        assert_eq!(compute_sha256(&got).unwrap(), expect, "无标记残留不得直接交付");
+        assert!(!recv.join("same.bin.part").exists());
+        assert!(!recv.join("same.bin.part.fid").exists(), "完成后应清理归属标记");
+
+        // 情形 2：.part.fid 指向另一个 fid 的残留
+        std::fs::write(recv.join("same.bin.part"), big_content(1, 123)).unwrap();
+        std::fs::write(recv.join("same.bin.part.fid"), "f-someone-else").unwrap();
+        let got2 = download(addr, &offer.id, &recv, &|_, _| {}, None, None).unwrap();
+        assert_eq!(compute_sha256(&got2).unwrap(), expect, "他人 fid 残留不得续传交付");
+
+        station.stop();
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    /// 发送方提供了 sha256 但落盘内容不一致：报错、清理损坏 .part、不生成成品文件。
+    #[test]
+    fn sha256_mismatch_fails_and_cleans_part() {
+        let tmp = std::env::temp_dir().join(format!("lanmate-badsha-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&tmp);
+        let src = tmp.join("src");
+        let recv = tmp.join("recv");
+        std::fs::create_dir_all(&src).unwrap();
+        std::fs::create_dir_all(&recv).unwrap();
+        let mut offer = make_offer(&src, "pkg.bin", &big_content(1, 42));
+        offer.sha256 = Some("0".repeat(64));
+        let table = new_table();
+        table.write().unwrap().insert(offer.id.clone(), offer.clone());
+        let port = HTTP_PORT + 48;
+        let mut station = start_station(port, table, None).expect("起站");
+        std::thread::sleep(Duration::from_millis(200));
+        let addr: SocketAddr = format!("127.0.0.1:{port}").parse().unwrap();
+
+        let err = download(addr, &offer.id, &recv, &|_, _| {}, None, None).unwrap_err();
+        assert!(err.to_string().contains("SHA-256"), "错误信息应说明哈希不符：{err}");
+        assert!(!recv.join("pkg.bin").exists(), "校验失败不能产出成品文件");
+        assert!(!recv.join("pkg.bin.part").exists(), "校验失败应清理损坏断点");
+
+        station.stop();
+        let _ = std::fs::remove_dir_all(&tmp);
     }
 
     #[test]

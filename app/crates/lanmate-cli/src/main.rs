@@ -259,7 +259,7 @@ fn send(to: String, port: u16, timeout: u64, paths: Vec<PathBuf>) -> i32 {
             let size = std::fs::metadata(path).map_err(|e| e.to_string())?.len();
             offers.write().unwrap().insert(
                 format!("cli-{i}"),
-                FileOffer { id: format!("cli-{i}"), name: name.clone(), size, path: path.clone() },
+                FileOffer { id: format!("cli-{i}"), name: name.clone(), size, path: path.clone(), sha256: None },
             );
         }
         let me = Arc::new(Mutex::new(cli_identity(0)));

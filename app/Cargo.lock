@@ -267,9 +267,9 @@ checksum = "8b75356056920673b02621b35afd0f7dda9306d03c79a30f5c56c44cf256e3de"
 
 [[package]]
 name = "async-trait"
-version = "0.1.92"
+version = "0.1.96"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "82f6aeea286b8eb4dd3431a1be1b59d290ace00f5bfd8e2a159bc2a05e2c1667"
+checksum = "6491e096401d419d2abba99a285e935e36e791093ff7cb9ce1fc2f45ee595ae6"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -1159,7 +1159,7 @@ version = "0.5.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ab8ecd87370524b461f8557c119c405552c396ed91fc0a8eec68679eab26f94a"
 dependencies = [
- "libloading 0.8.9",
+ "libloading 0.7.4",
 ]
 
 [[package]]
@@ -2643,7 +2643,7 @@ checksum = "e2db585e1d738fc771bf08a151420d3ed193d9d895a36df7f6f8a9456b911ddc"
 
 [[package]]
 name = "lanmate-app"
-version = "0.18.1"
+version = "0.19.0"
 dependencies = [
  "base64 0.22.1",
  "dirs 5.0.1",
@@ -2657,6 +2657,7 @@ dependencies = [
  "tauri-plugin-dialog",
  "tauri-plugin-global-shortcut",
  "tauri-plugin-notification",
+ "tauri-plugin-single-instance",
  "windows-sys 0.59.0",
  "winreg 0.52.0",
  "xcap",
@@ -2665,7 +2666,7 @@ dependencies = [
 
 [[package]]
 name = "lanmate-cli"
-version = "0.18.1"
+version = "0.19.0"
 dependencies = [
  "clap",
  "lanmate-core",
@@ -2674,7 +2675,7 @@ dependencies = [
 
 [[package]]
 name = "lanmate-core"
-version = "0.18.1"
+version = "0.19.0"
 dependencies = [
  "dirs 5.0.1",
  "ed25519-dalek",
@@ -2695,7 +2696,7 @@ dependencies = [
 
 [[package]]
 name = "lanmate-service"
-version = "0.18.1"
+version = "0.19.0"
 
 [[package]]
 name = "libappindicator"
@@ -5049,6 +5050,22 @@ dependencies = [
  "thiserror 2.0.21",
  "time",
  "url",
+ "zbus 5.19.0",
+]
+
+[[package]]
+name = "tauri-plugin-single-instance"
+version = "2.5.5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "726b6da0dd5bd1344f84f4108a622c07d01923baacb5c803a605189672c5352f"
+dependencies = [
+ "serde",
+ "serde_json",
+ "tauri",
+ "thiserror 2.0.21",
+ "tokio",
+ "tracing",
+ "windows-sys 0.61.2",
  "zbus 5.19.0",
 ]
 

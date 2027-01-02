@@ -229,7 +229,7 @@ if gi > 0:
 # 端口：显示真实端口（只读）
 html = html.replace('<input class="pkg-param" style="width:80px" value="9500"><input class="pkg-param" style="width:80px" value="9501"><input class="pkg-param" style="width:80px" value="8899">',
                     '<input class="pkg-param" style="width:80px" value="43110" readonly><input class="pkg-param" style="width:80px" value="43111" readonly><input class="pkg-param" style="width:80px" value="43112" readonly>')
-html = html.replace("版本 1.0.0 · Tauri 2 · Windows / macOS / Linux", "版本 0.18.1 · Tauri 2 · Windows / macOS / Linux")
+html = html.replace("版本 1.0.0 · Tauri 2 · Windows / macOS / Linux", "版本 0.19.0 · Tauri 2 · Windows / macOS / Linux")
 # 接收策略：自动接收开关接真实命令（信任设备列表由 bridge.js 渲染）
 html = html.replace('onclick="showToast(\'原型演示：切换自动接收\')"', 'onclick="toggleAutoRecv(this)"')
 # 「不接收文件」「启动时不显示窗口」两个开关：去掉演示 onclick，由 bridge.js 按 data-bool 绑定真实读写
@@ -256,9 +256,9 @@ html = html.replace("onclick=\"showToast('原型演示：更改保存目录')\""
 # 状态栏与关于页显示真实版本号（bridge.js 用 self_update_info 回填）
 html = html.replace(
     '  <div class="statusbar">\n    <span><span class="st-dot on"></span>在线',
-    '  <div class="statusbar">\n    <span class="mono" id="stVersion" title="当前版本">v0.18.1</span>\n    <span><span class="st-dot on"></span>在线')
-html = html.replace("版本 0.18.1 · Tauri 2 · Windows / macOS / Linux",
-                    '<span id="aboutVersion">版本 0.18.1</span> · Tauri 2 · Windows / macOS / Linux')
+    '  <div class="statusbar">\n    <span class="mono" id="stVersion" title="当前版本">v0.19.0</span>\n    <span><span class="st-dot on"></span>在线')
+html = html.replace("版本 0.19.0 · Tauri 2 · Windows / macOS / Linux",
+                    '<span id="aboutVersion">版本 0.19.0</span> · Tauri 2 · Windows / macOS / Linux')
 # 文件站：复制地址按钮接真实实现
 html = html.replace('onclick="showToast(\'已复制 http://192.168.1.23:8899 到剪贴板\')"', 'onclick="copyStationUrl()"')
 
@@ -362,6 +362,244 @@ html = html.replace(
               <div>开源：<a href="https://github.com/macwx/LANMate" target="_blank" style="color:var(--brand-600)">github.com/macwx/LANMate</a> · 觉得好用请点个 Star</div>
               <div>博客：<a href="https://www.macw.cc" target="_blank" style="color:var(--brand-600)">www.macw.cc</a> · MIT 许可 · 免费使用 · 无广告</div>
             </div>''')
+
+# 21. v0.19.0 结构合并：聊天室并入聊天页 Tab、传输管理并入文件站 Tab；设置页扩充
+
+def _replace_section(h, sid, new_inner):
+    pat = re.compile(r'(<section class="page"[^>]*id="' + re.escape(sid) + r'"[^>]*>)(.*?)(</section>)', re.S)
+    m = pat.search(h)
+    assert m, "未找到页面 section: " + sid
+    return h[:m.start()] + m.group(1) + "\n" + new_inner + "\n      " + m.group(3) + h[m.end():]
+
+
+def _pop_section_inner(h, sid):
+    pat = re.compile(r'<section class="page"[^>]*id="' + re.escape(sid) + r'"[^>]*>(.*?)</section>', re.S)
+    m = pat.search(h)
+    assert m, "未找到待合并 section: " + sid
+    return h[:m.start()] + h[m.end():], m.group(1)
+
+
+# 侧栏移除「聊天室」「传输管理」独立入口（功能分别收进聊天页与文件站，DOM 内徽标 id 迁移保留）
+for nav_line in [
+    '      <button class="nav-item" data-page="room" title="公共聊天室"><svg class="ic"><use href="#ic-user"/></svg><span class="lbl">聊天室</span><span class="nav-badge" id="navBadgeRoom">1</span></button>\n',
+    '      <button class="nav-item" data-page="transfers" title="传输管理"><svg class="ic"><use href="#ic-transfer"/></svg><span class="lbl">传输管理</span><span class="nav-badge warn" id="navBadgeTransfer">1</span></button>\n',
+]:
+    assert nav_line in html, "侧栏导航模板未匹配: " + nav_line[:60]
+    html = html.replace(nav_line, "", 1)
+
+# 21a. 聊天室 → 聊天页第三个 Tab（tabs 移到聊天页顶部全宽，选中 room 时隐藏左侧会话列）
+html, room_inner = _pop_section_inner(html, "page-room")
+room_inner = room_inner.replace("<h2>公共聊天室</h2>", "").strip()
+chat_tabs_html = (
+    '<div class="chat-tabs">'
+    '<button class="chat-tab active" data-ctab="msg">消息</button>'
+    '<button class="chat-tab" data-ctab="mass">群发</button>'
+    '<button class="chat-tab" data-ctab="room">聊天室 <span class="nav-badge" id="navBadgeRoom">0</span></button>'
+    '</div>'
+)
+m_chat = re.search(r'(<section class="page" id="page-chat">)(.*?)(</section>)', html, re.S)
+assert m_chat, "未找到 #page-chat"
+chat_inner = m_chat.group(2)
+old_tabs_m = re.search(r'\s*<div class="chat-tabs">.*?</div>', chat_inner, re.S)
+assert old_tabs_m and 'data-ctab="mass"' in old_tabs_m.group(0), "聊天页原 chat-tabs 未匹配"
+chat_inner = chat_inner[:old_tabs_m.start()] + chat_inner[old_tabs_m.end():].strip()
+# 去掉外层缩进后拼回，末尾 </div> 是 .chat-split 的闭合标签
+new_chat_inner = (
+    "        " + chat_tabs_html + "\n"
+    + chat_inner.rstrip() + "\n"
+    '        <div id="chatRoomPane" style="display:none;flex:1;min-height:0;flex-direction:column;padding:12px 20px 14px">\n'
+    "          " + room_inner + "\n"
+    "        </div>\n"
+)
+html = _replace_section(html, "page-chat", new_chat_inner)
+
+# 21b. 传输管理 → 文件站第三个 Tab
+html, tr_inner = _pop_section_inner(html, "page-transfers")
+tr_inner = tr_inner.replace("<h2>传输管理</h2>", "").strip()
+fs_others_btn = '<button data-ftab="others">浏览他人 <span class="badge gray" id="fsOnlineCnt">3</span></button>'
+assert fs_others_btn in html, "文件站 fsTabs 模板未匹配"
+html = html.replace(
+    fs_others_btn,
+    fs_others_btn + '\n          <button data-ftab="transfers" style="position:relative">传输管理 <span class="nav-badge warn" id="navBadgeTransfer">0</span></button>',
+    1,
+)
+fs_pane = (
+    '<div id="fsTransfers" style="display:none;flex:1;min-height:0;flex-direction:column">\n'
+    "          " + tr_inner + "\n"
+    "        </div>"
+)
+m_files = re.search(r'(<section class="page" id="page-files">)(.*?)(</section>)', html, re.S)
+assert m_files, "未找到 #page-files"
+html = _replace_section(html, "page-files", m_files.group(2).strip() + "\n        " + fs_pane)
+
+# 21c. 清理原型假进度定时器与假「全部暂停」监听（真实任务由后端事件驱动，假定时器会篡改进度并误报完成）
+html, n_fake = re.subn(r"/\* 进度自动推进 \*/\s*setInterval\(\(\)=>\{.*?\},700\);\s*", "", html, flags=re.S)
+assert n_fake == 1, "假进度定时器未匹配删除"
+html = re.sub(r'\$\("#pauseAllBtn"\)\.addEventListener\("click",\(\)=>\{.*?\n\}\);\s*', "", html, count=1, flags=re.S)
+
+# 21d. 内联 showPage / renderChat / renderChatRight / updateStatusbar 适配合并后的 Tab
+old_show = re.search(r"function showPage\(id\)\{.*?\n\}", html, flags=re.S)
+assert old_show and 'p.id==="page-"+id' in old_show.group(0), "showPage 原型函数未匹配"
+html = html.replace(old_show.group(0), '''function showPage(id){
+  if(id==="room"){id="chat";state.chatTab="room"}
+  else if(id==="transfers"){id="files";state.fsTab="transfers"}
+  state.page=id;
+  $$(".page").forEach(p=>p.classList.toggle("active",p.id==="page-"+id));
+  $$(".sidenav .nav-item[data-page]").forEach(n=>n.classList.toggle("active",n.dataset.page===id));
+  if(id==="chat")renderChat();
+  if(id==="files"){if(typeof renderFileStation==="function")renderFileStation();if(state.fsTab==="transfers")renderTransfers()}
+  if(id==="transfers")renderTransfers();
+  if(id==="machines")renderMachines();
+  if(id==="tools")renderTools();
+  if(id==="notes")renderNotes();
+  if(id==="dispatch")renderWizard("d");
+}''', 1)
+
+sync_chat_fn = '''function syncChatLayout(){
+  const room=state.chatTab==="room";
+  $$(".chat-tab").forEach(x=>x.classList.toggle("active",x.dataset.ctab===state.chatTab));
+  const cs=document.querySelector("#page-chat .chat-split");
+  if(cs)cs.style.display=room?"none":"flex";
+  const left=document.querySelector("#page-chat .chat-left"),div=$("#chatDivider"),right=document.querySelector("#page-chat .chat-right"),rp=$("#chatRoomPane");
+  if(left)left.style.display=room?"none":"";
+  if(div)div.style.display=room?"none":"";
+  if(right)right.style.display=room?"none":"";
+  if(rp)rp.style.display=room?"flex":"none";
+}
+function renderChat(){
+  syncChatLayout();
+  const left=$("#chatLeftBody");
+  if(state.chatTab==="room"){
+    left.innerHTML="";$("#chatLeftFoot").style.display="none";
+  }else if(state.chatTab==="msg"){'''
+old_rc_all = '''function renderChat(){
+  const left=$("#chatLeftBody");
+  if(state.chatTab==="msg"){'''
+assert old_rc_all in html, "renderChat 开头未匹配"
+html = html.replace(old_rc_all, sync_chat_fn, 1)
+rcr_old = '''function renderChatRight(){
+  const head=$("#chatHead"),stream=$("#chatStream");'''
+rcr_new = '''function renderChatRight(){
+  if(state.chatTab==="room"){if(typeof window.roomRefresh==="function")window.roomRefresh();return}
+  const head=$("#chatHead"),stream=$("#chatStream");'''
+assert rcr_old in html, "renderChatRight 开头未匹配"
+html = html.replace(rcr_old, rcr_new, 1)
+html = html.replace(
+    '''  $("#navBadgeTransfer").textContent=TRANSFERS.failed.length;
+  $("#navBadgeTransfer").classList.toggle("show",TRANSFERS.failed.length>0);''',
+    '''  const nbt=$("#navBadgeTransfer");if(nbt){nbt.textContent=TRANSFERS.failed.length;nbt.classList.toggle("show",TRANSFERS.failed.length>0)}''',
+    1,
+)
+
+# 21e. 设置页：默认目录三个操作按钮 + 持久化说明
+old_dir_ctrl = '''<div class="s-main"><div class="s-name">默认保存目录</div><div class="s-desc">接收文件保存位置</div></div>
+              <div class="s-ctrl" style="display:flex;gap:6px"><input class="pkg-param" style="width:180px" value="C:\\Downloads"><button class="btn btn-secondary btn-sm" onclick="showToast('原型演示：打开目录选择器')">更改</button></div>'''
+new_dir_ctrl = '''<div class="s-main"><div class="s-name">默认保存目录</div><div class="s-desc">接收文件的保存位置（保存在配置文件中，重启后仍生效；更改立即应用到新下载）</div></div>
+              <div class="s-ctrl" style="display:flex;gap:6px;flex-wrap:wrap"><input class="pkg-param" id="setRecvDirInput" style="width:220px" placeholder="接收目录路径"><button class="btn btn-secondary btn-sm" onclick="changeRecvDir()">选择目录</button><button class="btn btn-secondary btn-sm" onclick="openRecvDir()">打开</button><button class="btn btn-text btn-sm" onclick="resetRecvDir()">恢复默认</button></div>'''
+# 上面 id 替换在第 14 步已做过一次：先还原为已替换形态再匹配（或直接匹配带 id 形态）
+if old_dir_ctrl not in html:
+    old_dir_ctrl = ('<div class="s-main"><div class="s-name">默认保存目录</div><div class="s-desc">接收文件保存位置</div></div>\n'
+                    '              <div class="s-ctrl" style="display:flex;gap:6px"><input class="pkg-param" style="width:180px" id="setRecvDirInput" value="">'
+                    '<button class="btn btn-secondary btn-sm" onclick="changeRecvDir()">更改</button></div>')
+assert old_dir_ctrl in html, "默认保存目录行未匹配"
+html = html.replace(old_dir_ctrl, new_dir_ctrl, 1)
+
+# 21f. 软件部署：旧两开关替换为三档下拉
+i_allow = html.find('id="setAllowDeploy"')
+assert i_allow > 0, "setAllowDeploy 未找到"
+allow_start = html.rfind('<div class="set-row">', 0, i_allow)
+html = remove_div_block(html, allow_start)
+i_exec = html.find('id="deployExecRow"')
+assert i_exec > 0, "deployExecRow 未找到"
+exec_start = html.rfind('<div class="set-row" id="deployExecRow"', 0, i_exec + 30)
+assert exec_start > 0, "deployExecRow div 起点未匹配"
+html = remove_div_block(html, exec_start)
+deploy_mode_row = '''<div class="set-row" id="deployModeRow">
+              <div class="s-ico"><svg class="ic ic-s"><use href="#ic-deploy"/></svg></div>
+              <div class="s-main"><div class="s-name">软件部署（对方推送安装包）</div><div class="s-desc">关闭：仅作为普通文件接收，不自动安装；每次询问：下载前先弹窗征求同意；自动安装运行：下载后静默安装（仅限身份已验证的 Windows 对端，谨慎开启）</div></div>
+              <div class="s-ctrl"><select class="select" id="setDeployMode" style="width:170px"><option value="off">关闭（当普通文件）</option><option value="ask">每次询问我</option><option value="always">自动安装运行</option></select></div>
+            </div>
+            '''
+html = html[:allow_start] + deploy_mode_row + html[allow_start:]
+
+# 21g. 新增设置分组「截图与快捷键」「界面与菜单」
+nav_anchor_install = '<button data-anchor="set-install"><svg class="ic ic-s"><use href="#ic-deploy"/></svg>安装与自启</button>'
+assert nav_anchor_install in html, "设置导航 install 锚点未匹配"
+html = html.replace(
+    nav_anchor_install,
+    '<button data-anchor="set-shortcut"><svg class="ic ic-s"><use href="#ic-search"/></svg>快捷键</button>\n'
+    '          <button data-anchor="set-nav"><svg class="ic ic-s"><use href="#ic-monitor"/></svg>菜单与界面</button>\n'
+    "          " + nav_anchor_install,
+    1,
+)
+nav_group_html = '''<div class="set-group" id="set-shortcut">
+            <h4>截图与快捷键</h4>
+            <div class="set-row">
+              <div class="s-ico"><svg class="ic ic-s"><use href="#ic-folder"/></svg></div>
+              <div class="s-main"><div class="s-name">全局截图快捷键</div><div class="s-desc">在任何界面按下即框选截图；点击输入框后按下新组合键立即生效（需含 Ctrl/Alt/Shift，或用 F1-F12 / PrintScreen；不能与 Alt+Z 冲突）</div></div>
+              <div class="s-ctrl" style="display:flex;gap:6px;align-items:center">
+                <input class="select" id="shotHotkeyInput" readonly style="width:150px" placeholder="点击录入快捷键" value="Alt+Shift+A">
+                <button class="btn btn-text btn-sm" onclick="clearShotHotkey()">禁用</button>
+                <button class="btn btn-text btn-sm" onclick="resetShotHotkey()">恢复默认</button>
+              </div>
+            </div>
+            <div class="set-row">
+              <div class="s-ico"><svg class="ic ic-s"><use href="#ic-monitor"/></svg></div>
+              <div class="s-main"><div class="s-name">呼出主窗口</div><div class="s-desc">固定快捷键 Alt+Z（主窗口藏在托盘时按下即可呼出）</div></div>
+              <div class="s-ctrl"><span class="mono" style="font-size:13px;color:var(--text-secondary)">Alt+Z</span></div>
+            </div>
+          </div>
+          <div class="set-group" id="set-nav">
+            <h4>侧栏菜单显示</h4>
+            <div class="set-row" style="align-items:flex-start">
+              <div class="s-ico"><svg class="ic ic-s"><use href="#ic-monitor"/></svg></div>
+              <div class="s-main" style="flex:1"><div class="s-name">功能入口开关</div><div class="s-desc">关闭后对应图标从左侧菜单隐藏（已接收的文件与功能本身不受影响）；机器列表、聊天（含聊天室）、设置固定显示</div>
+                <div id="navToggleBox" style="display:grid;grid-template-columns:repeat(2,minmax(180px,1fr));gap:6px 18px;margin-top:10px">
+                  <label style="display:flex;align-items:center;justify-content:space-between;font-size:13px;cursor:pointer">文件站（含传输管理）<button class="switch on" data-nav-visible="files"></button></label>
+                  <label style="display:flex;align-items:center;justify-content:space-between;font-size:13px;cursor:pointer">发送文件<button class="switch on" data-nav-visible="dispatch"></button></label>
+                  <label style="display:flex;align-items:center;justify-content:space-between;font-size:13px;cursor:pointer">软件部署<button class="switch on" data-nav-visible="deploy"></button></label>
+                  <label style="display:flex;align-items:center;justify-content:space-between;font-size:13px;cursor:pointer">资产概览<button class="switch on" data-nav-visible="assets"></button></label>
+                  <label style="display:flex;align-items:center;justify-content:space-between;font-size:13px;cursor:pointer">工具箱<button class="switch on" data-nav-visible="tools"></button></label>
+                  <label style="display:flex;align-items:center;justify-content:space-between;font-size:13px;cursor:pointer">便签<button class="switch on" data-nav-visible="notes"></button></label>
+                </div>
+              </div>
+            </div>
+          </div>
+          '''
+grp_install_marker = '<div class="set-group" id="set-install"'
+gi_pos = html.find(grp_install_marker)
+assert gi_pos > 0, "set-install 分组未找到"
+html = html[:gi_pos] + nav_group_html + "          " + html[gi_pos:]
+
+# 21h. 部署确认弹窗（插在主内联 <script> 之前，确保不在 TAIL 截断处之外）
+ask_modal = '''  <div class="modal-mask" id="deployAskModal">
+    <div class="modal" style="max-width:460px">
+      <div class="modal-head"><svg class="ic ic-s" style="color:var(--brand-500)"><use href="#ic-deploy"/></svg>软件部署确认<button class="icon-btn" style="margin-left:auto" title="收起（稍后从横幅打开）" onclick="deployAskChoice('minimize')"><svg class="ic ic-s"><use href="#ic-x"/></svg></button></div>
+      <div style="padding:14px 20px 6px" id="deployAskBody"></div>
+      <div style="display:flex;gap:8px;justify-content:flex-end;padding:12px 20px 16px;flex-wrap:wrap">
+        <button class="btn btn-text btn-sm" style="color:var(--danger)" onclick="deployAskChoice('reject')">拒绝</button>
+        <button class="btn btn-text btn-sm" onclick="deployAskChoice('minimize')">收起</button>
+        <button class="btn btn-secondary btn-sm" onclick="deployAskChoice('save')">仅保存文件</button>
+        <button class="btn btn-primary btn-sm" onclick="deployAskChoice('install')">允许并安装</button>
+      </div>
+    </div>
+  </div>
+'''
+main_script_pos = html.rfind("<script>", 0, html.find("function showPage(id){"))
+assert main_script_pos > 0, "主内联 script 起点未找到"
+html = html[:main_script_pos] + ask_modal + "  " + html[main_script_pos:]
+
+# 21i. 合并后的样式补丁
+html = html.replace("</style>", """
+/* ---- v0.19.0：聊天室 / 传输合并与设置扩展 ---- */
+#page-chat>.chat-tabs{height:38px;flex-shrink:0;padding:0 10px}
+#page-chat>.chat-tabs .chat-tab{flex:0 0 auto;padding:0 20px;position:relative}
+#chatRoomPane .page-head{margin-bottom:10px}
+#fsTransfers .page-head{margin-bottom:12px}
+#navToggleBox label{cursor:pointer;padding:4px 0}
+#shotHotkeyInput{cursor:pointer;text-align:center}
+</style>""", 1)
+
 
 # 4+15. 删除开场演示块，补全尾部并挂 bridge.js
 
@@ -468,7 +706,7 @@ checks = {
     "ARP已接线": "arp_table" in js and "arpRefresh" in js,
     "Ping监控页已加": 'id="toolsPingmon"' in html and 'id="pmChart"' in html and 'id="btnPmToggle"' in html,
     "Ping监控已接线": "ping_once" in js and "pmToggle" in js and "pmDraw" in js,
-    "版本已升0.18.1": "版本 0.18.1" in html,
+    "版本已升0.19.0": "版本 0.19.0" in html,
     "收件箱页签已加": 'data-ttab="inbox"' in html and 'id="cntInbox"' in html,
     "收件箱已接线": "received_list" in js and "refreshInbox" in js and "received_forget" in js and "received_clear" in js and "openInboxPath" in js,
     "接收策略已接": "toggleAutoRecv(this)" in html and 'id="trustedPeers"' in html,
@@ -504,7 +742,14 @@ checks = {
     "语音按钮已加": 'id="voiceBtn"' in html and 'id="nudgeBtn"' in html,
     "语音已接线": "voiceStart" in js and "VOICE|" in js and "MediaRecorder" in js,
     "语音消息样式": "voice-msg" in html and "lanNudge" in html,
-    "聊天室页已加": 'id="page-room"' in html and 'data-page="room"' in html and "navBadgeRoom" in html,
+    "聊天室并入聊天页": 'data-ctab="room"' in html and 'id="chatRoomPane"' in html and 'data-page="room"' not in html and 'id="page-room"' not in html and 'id="navBadgeRoom"' in html and 'id="roomStream"' in html,
+    "传输并入文件站": 'data-ftab="transfers"' in html and 'id="fsTransfers"' in html and 'data-page="transfers"' not in html and 'id="page-transfers"' not in html and 'id="navBadgeTransfer"' in html and 'id="transferList"' in html,
+    "静态DOM id唯一": not [k for k, v in __import__("collections").Counter(re.findall(r'id="([A-Za-z0-9_-]+)"', html)).items() if v > 1],
+    "无假进度定时器": "进度自动推进" not in html and "t.pct=Math.min" not in html,
+    "设置快捷键与菜单组": 'id="set-shortcut"' in html and 'id="set-nav"' in html and 'id="shotHotkeyInput"' in html and 'data-nav-visible="notes"' in html,
+    "部署三档下拉已加": 'id="setDeployMode"' in html and 'data-bool="allow_deploy"' not in html and 'id="deployExecRow"' not in html,
+    "部署确认弹窗已加": 'id="deployAskModal"' in html and "deployAskChoice('install')" in html and "deployAskChoice('reject')" in html,
+    "接收目录三按钮": 'id="setRecvDirInput"' in html and 'onclick="changeRecvDir()"' in html and 'onclick="openRecvDir()"' in html and 'onclick="resetRecvDir()"' in html,
     "互动功能入口已加": "findMachine('${m.id}')" in html and "requestFiles('${m.id}')" in html and "speedTest('${m.id}')" in html,
     "互动脚本已挂": 'src="extras.js"' in html
     and os.path.isfile(os.path.join(os.path.dirname(DST), "extras.js")),

@@ -20,6 +20,8 @@ pub(crate) struct ShareRec {
     name: String,
     size: u64,
     path: String,
+    #[serde(default)]
+    sha256: Option<String>,
 }
 
 pub(crate) fn save_shares_to(path: &std::path::Path, offers: &files::OfferTable) {
@@ -32,6 +34,7 @@ pub(crate) fn save_shares_to(path: &std::path::Path, offers: &files::OfferTable)
             name: o.name.clone(),
             size: o.size,
             path: o.path.to_string_lossy().into_owned(),
+            sha256: o.sha256.clone(),
         })
         .collect();
     if let Ok(json) = serde_json::to_string(&list) {
@@ -58,6 +61,7 @@ pub(crate) fn load_shares_from(path: &std::path::Path, offers: &files::OfferTabl
                     name: r.name,
                     size: r.size,
                     path: p,
+                    sha256: r.sha256,
                 },
             );
         }
@@ -90,6 +94,7 @@ pub(crate) fn restore_paste_shares(offers: &files::OfferTable) {
             name,
             size: meta.len(),
             path: p,
+            sha256: None,
         });
     }
 }
@@ -138,6 +143,7 @@ mod shares_tests {
                         name: name.into(),
                         size,
                         path: p,
+                        sha256: None,
                     },
                 );
             }
@@ -180,6 +186,53 @@ mod shares_tests {
         assert_eq!(got.unwrap().path, probe);
 
         let _ = std::fs::remove_file(&probe);
+    }
+
+    #[test]
+    fn zip_folder_packs_without_compression_and_cleans_orphans() {
+        use std::io::Read as _;
+        let base = std::env::temp_dir().join(format!("lanmate-zip-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let folder = base.join("资料");
+        std::fs::create_dir_all(folder.join("sub")).unwrap();
+        std::fs::write(folder.join("a.txt"), b"hello zip").unwrap();
+        std::fs::write(folder.join("sub").join("b.bin"), vec![7u8; 100_000]).unwrap();
+        // zip_temp_dir 固定走 app_config_dir，这里直接测核心打包函数写出的 zip 与清理函数
+        let res = zip_folder_core(folder.to_str().unwrap(), &|_, _, _, _| {}).unwrap();
+        assert!(res.name.ends_with(".zip") && res.size > 100_000);
+        let zp = PathBuf::from(&res.path);
+        let f = std::fs::File::open(&zp).unwrap();
+        let mut ar = zip::ZipArchive::new(f).unwrap();
+        assert_eq!(ar.len(), 2);
+        let mut s = String::new();
+        ar.by_name("a.txt").unwrap().read_to_string(&mut s).unwrap();
+        assert_eq!(s, "hello zip");
+
+        // cleanup_zip_temp：只删不被在架表引用的临时 zip
+        let table = temp_table();
+        {
+            let mut w = table.write().unwrap();
+            w.insert(
+                "keep-z".into(),
+                FileOffer {
+                    id: "keep-z".into(),
+                    name: res.name.clone(),
+                    size: res.size,
+                    path: zp.clone(),
+                    sha256: None,
+                },
+            );
+        }
+        // 临时 zip 不在 app_config_dir/zip_temp 时不会被误删（它只清 zip_temp_dir 下的孤儿文件）
+        cleanup_zip_temp(&table);
+        assert!(zp.exists(), "仍在共享的 zip 必须保留");
+        let orphan = zip_temp_dir().join(format!("orphan-test-{}.zip", std::process::id()));
+        std::fs::create_dir_all(zip_temp_dir()).unwrap();
+        std::fs::write(&orphan, b"orphan").unwrap();
+        cleanup_zip_temp(&table);
+        assert!(!orphan.exists(), "zip_temp 下未被引用的孤儿 zip 应被清理");
+        let _ = std::fs::remove_file(&zp);
+        let _ = std::fs::remove_dir_all(&base);
     }
 
     #[test]
@@ -241,6 +294,7 @@ pub(crate) fn offer_add(state: State<AppState>, path: String) -> Result<FileOffe
         name,
         size: meta.len(),
         path: p,
+        sha256: None,
     };
     state
         .offers
@@ -248,12 +302,70 @@ pub(crate) fn offer_add(state: State<AppState>, path: String) -> Result<FileOffe
         .unwrap()
         .insert(offer.id.clone(), offer.clone());
     save_shares_to(&shares_json_path(), &state.offers);
+    spawn_hash_offer(&state.offers, &offer.id, offer.size);
     Ok(offer)
+}
+
+/// 后台为共享文件计算 SHA-256 并回填到在架表（/list 发给接收方核对完整性）。
+/// 只对 ≤512MB 的文件自动计算：大文件不在后台反复扫盘占 I/O，接收端仍有 `.part.fid` + 字节数校验兜底。
+pub(crate) fn spawn_hash_offer(offers: &files::OfferTable, id: &str, size: u64) {
+    if size > 512 * 1024 * 1024 {
+        return;
+    }
+    let offers = offers.clone();
+    let id = id.to_string();
+    std::thread::Builder::new()
+        .name("lanmate-offer-hash".into())
+        .spawn(move || {
+            let path = offers.read().unwrap().get(&id).map(|o| o.path.clone());
+            let Some(path) = path else { return };
+            let Ok(sha) = files::compute_sha256(&path) else { return };
+            if let Some(o) = offers.write().unwrap().get_mut(&id) {
+                o.sha256 = Some(sha);
+            }
+            save_shares_to(&shares_json_path(), &offers);
+        })
+        .ok();
+}
+
+/// 启动时回填历史共享的缺失哈希（单线程串行算，避免多个大文件并发扫盘）。
+pub(crate) fn backfill_offer_hashes(offers: &files::OfferTable) {
+    let offers = offers.clone();
+    std::thread::Builder::new()
+        .name("lanmate-hash-backfill".into())
+        .spawn(move || {
+            let todo: Vec<(String, PathBuf)> = offers
+                .read()
+                .unwrap()
+                .values()
+                .filter(|o| o.sha256.is_none() && o.size <= 512 * 1024 * 1024)
+                .map(|o| (o.id.clone(), o.path.clone()))
+                .collect();
+            for (id, path) in todo {
+                if let Ok(sha) = files::compute_sha256(&path) {
+                    if let Some(o) = offers.write().unwrap().get_mut(&id) {
+                        if o.sha256.is_none() {
+                            o.sha256 = Some(sha);
+                        }
+                    }
+                }
+            }
+            save_shares_to(&shares_json_path(), &offers);
+        })
+        .ok();
 }
 
 #[tauri::command]
 pub(crate) fn offer_remove(state: State<AppState>, id: String) {
-    state.offers.write().unwrap().remove(&id);
+    let removed = state.offers.write().unwrap().remove(&id);
+    // 文件夹打包产生的临时 zip：取消共享后顺手删除，不再堆积占用磁盘
+    if let Some(o) = removed {
+        if let Some(tmp_dir) = zip_temp_dir().canonicalize().ok() {
+            if o.path.canonicalize().ok().as_ref().is_some_and(|p| p.starts_with(&tmp_dir)) {
+                let _ = std::fs::remove_file(&o.path);
+            }
+        }
+    }
     save_shares_to(&shares_json_path(), &state.offers);
 }
 
@@ -332,6 +444,7 @@ pub(crate) fn img_finish(state: State<AppState>, sid: String) -> Result<FileOffe
         name,
         size: buf.len() as u64,
         path,
+        sha256: None,
     };
     state
         .offers
@@ -356,6 +469,7 @@ pub(crate) fn speed_probe_create(state: State<AppState>) -> Result<FileOffer, St
         name: SPEED_PROBE_NAME.into(),
         size: 16 * 1024 * 1024,
         path,
+        sha256: None,
     };
     state
         .offers
@@ -475,10 +589,62 @@ pub(crate) fn collect_files(
     Ok(())
 }
 
+fn zip_temp_dir() -> PathBuf {
+    lanmate_core::app_config_dir().join("zip_temp")
+}
+
+/// 清理 zip_temp 里不再被在架共享引用的残留 zip / 未完成 .zip.part（包括旧版本遗留的压缩包）。
+pub(crate) fn cleanup_zip_temp(offers: &files::OfferTable) {
+    let dir = zip_temp_dir();
+    let keep: Vec<PathBuf> = offers
+        .read()
+        .unwrap()
+        .values()
+        .filter_map(|o| o.path.canonicalize().ok())
+        .collect();
+    if let Ok(rd) = std::fs::read_dir(&dir) {
+        for e in rd.flatten() {
+            let p = e.path();
+            if !p.is_file() {
+                continue;
+            }
+            let keep_me = p.canonicalize().ok().is_some_and(|c| keep.contains(&c));
+            if !keep_me {
+                let _ = std::fs::remove_file(&p);
+            }
+        }
+    }
+}
+
 /// 把文件夹打包为 zip（存到应用配置目录 zip_temp 下），供既有文件协议发送。
+/// 大文件夹打包放后台线程（async + spawn_blocking），不阻塞窗口事件循环：
+/// - 采用 Stored（仅打包不二次压缩）：视频/压缩包本身压不动，免压缩省去 CPU 时间且体积可预期；
+/// - 先写 `.part` 再改名 `.zip`，中断不会留下貌似完整的压缩包；
+/// - 每处理一个文件发 `zip-progress` 事件给前端展示进度。
 #[tauri::command]
-pub(crate) fn zip_folder(path: String) -> Result<ZipResult, String> {
-    use std::io::Write;
+pub(crate) async fn zip_folder(app: AppHandle, path: String) -> Result<ZipResult, String> {
+    tauri::async_runtime::spawn_blocking(move || zip_folder_inner(app, path))
+        .await
+        .map_err(|e| format!("打包线程异常: {e}"))?
+}
+
+fn zip_folder_inner(app: AppHandle, path: String) -> Result<ZipResult, String> {
+    zip_folder_core(&path, &|done_files, total_files, done_bytes, total_bytes| {
+        let _ = app.emit(
+            "zip-progress",
+            serde_json::json!({
+                "path": path,
+                "done_files": done_files,
+                "total_files": total_files,
+                "done_bytes": done_bytes,
+                "total_bytes": total_bytes,
+            }),
+        );
+    })
+}
+
+fn zip_folder_core(path: &str, emit: &dyn Fn(usize, usize, u64, u64)) -> Result<ZipResult, String> {
+    use std::io::{Read, Write};
     let src = PathBuf::from(&path);
     if !src.is_dir() {
         return Err("不是文件夹".into());
@@ -487,26 +653,61 @@ pub(crate) fn zip_folder(path: String) -> Result<ZipResult, String> {
         .file_name()
         .map(|s| s.to_string_lossy().into_owned())
         .ok_or_else(|| "路径无效".to_string())?;
-    let out_dir = lanmate_core::app_config_dir().join("zip_temp");
+    let out_dir = zip_temp_dir();
     std::fs::create_dir_all(&out_dir).map_err(|e| format!("创建临时目录失败: {e}"))?;
     let out_path = out_dir.join(format!("{}-{}.zip", name, transport::now_ms()));
+    let part_path = out_path.with_file_name(format!(
+        "{}.part",
+        out_path
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_default()
+    ));
     let mut items = Vec::new();
     collect_files(&src, &src, &mut items)?;
-    let file = std::fs::File::create(&out_path).map_err(|e| format!("创建压缩包失败: {e}"))?;
-    let mut zw = zip::ZipWriter::new(file);
-    let opts = zip::write::SimpleFileOptions::default()
-        .compression_method(zip::CompressionMethod::Deflated);
-    for (p, rel) in &items {
-        zw.start_file(rel.clone(), opts)
-            .map_err(|e| format!("写入 {} 失败: {e}", rel))?;
-        let mut f =
-            std::fs::File::open(p).map_err(|e| format!("打开 {} 失败: {e}", p.display()))?;
-        std::io::copy(&mut f, &mut zw).map_err(|e| format!("压缩 {} 失败: {e}", rel))?;
+    let total_bytes: u64 = items
+        .iter()
+        .filter_map(|(p, _)| std::fs::metadata(p).ok().map(|m| m.len()))
+        .sum();
+    let total_files = items.len();
+
+    let work = (|| -> Result<(), String> {
+        let file = std::fs::File::create(&part_path).map_err(|e| format!("创建压缩包失败: {e}"))?;
+        let mut zw = zip::ZipWriter::new(std::io::BufWriter::new(file));
+        let opts = zip::write::SimpleFileOptions::default()
+            .compression_method(zip::CompressionMethod::Stored);
+        let mut done_bytes = 0u64;
+        for (idx, (p, rel)) in items.iter().enumerate() {
+            zw.start_file(rel.clone(), opts)
+                .map_err(|e| format!("写入 {} 失败: {e}", rel))?;
+            let mut f =
+                std::fs::File::open(p).map_err(|e| format!("打开 {} 失败: {e}", p.display()))?;
+            let mut buf = vec![0u8; 256 * 1024];
+            loop {
+                let n = f.read(&mut buf).map_err(|e| format!("读取 {} 失败: {e}", rel))?;
+                if n == 0 {
+                    break;
+                }
+                zw.write_all(&buf[..n]).map_err(|e| format!("写入 {} 失败: {e}", rel))?;
+                done_bytes += n as u64;
+            }
+            emit(idx + 1, total_files, done_bytes, total_bytes);
+        }
+        let mut w = zw
+            .finish()
+            .map_err(|e| format!("收尾压缩包失败: {e}"))?;
+        w.flush().map_err(|e| format!("刷新压缩包失败: {e}"))?;
+        Ok(())
+    })();
+
+    if let Err(e) = work {
+        let _ = std::fs::remove_file(&part_path);
+        return Err(e);
     }
-    zw.finish()
-        .map_err(|e| format!("收尾压缩包失败: {e}"))?
-        .flush()
-        .map_err(|e| format!("刷新压缩包失败: {e}"))?;
+    if let Err(e) = std::fs::rename(&part_path, &out_path) {
+        let _ = std::fs::remove_file(&part_path);
+        return Err(format!("打包完成但保存失败: {e}"));
+    }
     let size = std::fs::metadata(&out_path)
         .map_err(|e| e.to_string())?
         .len();

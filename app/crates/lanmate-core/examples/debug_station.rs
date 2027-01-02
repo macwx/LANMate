@@ -20,6 +20,7 @@ fn main() {
             name: "hello.txt".into(),
             size: 12,
             path,
+            sha256: None,
         },
     );
     let mut station = files::start_station(43999, table, None).unwrap();
