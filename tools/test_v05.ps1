@@ -108,18 +108,6 @@ Check "T1 net_ping 127.0.0.1 returns TTL output" (Wait-Trace $h "E2E:v5-ping-ok"
 # T2 port check: own file station port 43112 must be open
 Check "T2 net_port_check 43112 open" (Wait-Trace $h "E2E:v5-port-ok" 20)
 
-# T3 quick dirs: add C:\Windows via real config persistence
-Check "T3 quick_dirs set+get persisted" (Wait-Trace $h "E2E:v5-dirs-ok" 20)
-$okCfg=$false
-for($i=0;$i -lt 15;$i++){
-    if(Test-Path $CFG){
-        $c=[System.IO.File]::ReadAllText($CFG, [System.Text.Encoding]::UTF8)
-        if($c -match "quick_dirs" -and $c -match "C:\\\\Windows"){ $okCfg=$true; break }
-    }
-    Start-Sleep -Seconds 2
-}
-Check "T3b quick_dirs written to config.json" $okCfg
-
 # T4 subnet scan: own IP found with lanmate flag (up to 4 min for slow NICs)
 Check "T4 subnet scan detects self as LANMate host" (Wait-Trace $h "E2E:v5-scan-ok" 120)
 

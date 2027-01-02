@@ -5,8 +5,8 @@
 (function () {
   const DICT = {
     // ---- 导航与标题 ----
-    "机器列表": "Machines", "聊天": "Chat", "传输管理": "Transfers", "发送文件": "Send",
-    "软件部署": "Deploy", "文件站": "Files", "资产概览": "Assets", "工具箱": "Tools", "便签": "Notes",
+    "机器列表": "Machines", "聊天": "Chat", "传输管理": "Transfers", "发送文件": "Send", "传送": "Transfer",
+    "软件部署": "Deploy", "文件站": "Files", "资产概览": "Assets", "设备": "Devices", "工具箱": "Tools", "便签": "Notes",
     "设置": "Settings", "托盘": "Tray", "局域网通信管理器": "LAN messenger",
     // ---- 机器列表 ----
     "📢 发公告": "📢 Broadcast", "开始扫描网段": "Scan subnet", "分组管理 ▾": "Groups ▾",
@@ -51,7 +51,7 @@
     "已选发送目标": "Target selected", "已清空，可发送下一批": "Cleared — ready for the next batch",
     "关闭页面不终止任务，后台继续": "Tasks keep running after this page is closed",
     // ---- 软件部署 ----
-    "改用发送文件": "Use Send files instead", "1. 安装包": "1. Installer", "选择安装包": "Choose installer",
+    "改用发送文件": "Use Send files instead", "改用传送": "Use Transfer instead", "1. 安装包": "1. Installer", "选择安装包": "Choose installer",
     "尚未选择安装包（支持 exe、msi）": "No installer selected (exe or msi)",
     "静默安装参数": "Silent install arguments",
     "exe 默认用 /S（Inno Setup 请填 /VERYSILENT /SUPPRESSMSGBOXES）；msi 自动用 /qn，无需填写": "exe uses /S by default (use /VERYSILENT /SUPPRESSMSGBOXES for Inno Setup); msi uses /qn automatically",

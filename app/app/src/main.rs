@@ -27,6 +27,7 @@ pub(crate) use lanmate_core::{files, transport, DiscoveryHandle, TransportHandle
 
 pub(crate) use installer::InstallState;
 
+mod ai;
 mod deploy;
 mod installer;
 mod messaging;
@@ -46,7 +47,7 @@ use settings::{lang_get, load_profile};
 use shell::{
     HIDE_ON_CLOSE, NUDGE_COOLDOWN, bounce_dock, default_recv_dir, friendly_body, show_main, start_hidden,
 };
-use shares::{load_shares_from, restore_paste_shares, shares_json_path};
+use shares::{load_shares_from, restore_paste_shares, save_shares_to, shares_json_path};
 // 任务栏闪烁只有 Windows 有（FlashWindowEx）
 #[cfg(windows)]
 use shell::flash_window;
@@ -108,6 +109,9 @@ fn main() {
             deploy::deploy_run,
             screenshot::open_screenshot_window,
             screenshot::close_screenshot_window,
+            screenshot::show_screenshot_window,
+            screenshot::is_shot_window_visible,
+            screenshot::save_screenshot_png,
             settings::open_path,
             settings::find_received,
             messaging::received_list,
@@ -136,11 +140,12 @@ fn main() {
             nettools::wol_send,
             nettools::arp_table,
             nettools::ping_once,
-            settings::quick_dirs_get,
-            settings::quick_dirs_set,
             settings::note_list,
             settings::note_add,
             settings::note_delete,
+            ai::ai_config_get,
+            ai::ai_config_set,
+            ai::ai_chat,
             settings::install_app,
             settings::uninstall_app,
             settings::get_install_state,
@@ -479,6 +484,8 @@ fn main() {
             // 恢复共享表：shares.json + 粘贴图片目录重建（重启后历史图片仍可预览）
             load_shares_from(&shares_json_path(), &offers);
             restore_paste_shares(&offers);
+            // 重写一次持久化共享清单：清理旧版本混入 shares.json 的语音、表情包等消息附件记录（文件本身保留供历史消息下载）
+            save_shares_to(&shares_json_path(), &offers);
             // 大文件辅助：清理 zip_temp 下未被在架共享引用的孤儿打包文件，后台串行补齐小文件 SHA-256
             shares::cleanup_zip_temp(&offers);
             shares::backfill_offer_hashes(&offers);

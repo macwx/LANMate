@@ -24,11 +24,30 @@ pub(crate) struct ShareRec {
     sha256: Option<String>,
 }
 
+/// 判断是否为消息内联媒体附件（粘贴图、表情包、语音消息存放在配置目录 paste/ 下），
+/// 这类文件只作为聊天消息的底层传输索引保留，不应出现在文件站「我的共享文件」与持久共享清单中。
+pub(crate) fn is_message_media_path(p: &std::path::Path, paste_dir: &std::path::Path) -> bool {
+    let norm = |x: &std::path::Path| x.to_string_lossy().replace('/', "\\").trim_end_matches('\\').to_lowercase();
+    norm(p).starts_with(&(norm(paste_dir) + "\\"))
+}
+
+pub(crate) fn station_offers(offers: &files::OfferTable, paste_dir: &std::path::Path) -> Vec<FileOffer> {
+    offers
+        .read()
+        .unwrap()
+        .values()
+        .filter(|o| !is_message_media_path(&o.path, paste_dir))
+        .cloned()
+        .collect()
+}
+
 pub(crate) fn save_shares_to(path: &std::path::Path, offers: &files::OfferTable) {
+    let paste_dir = lanmate_core::app_config_dir().join("paste");
     let list: Vec<ShareRec> = offers
         .read()
         .unwrap()
         .values()
+        .filter(|o| !is_message_media_path(&o.path, &paste_dir))
         .map(|o| ShareRec {
             id: o.id.clone(),
             name: o.name.clone(),
@@ -167,6 +186,35 @@ mod shares_tests {
     }
 
     #[test]
+    fn message_media_in_paste_dir_hidden_from_station_shares() {
+        let base = std::env::temp_dir().join(format!("lm-media-filter-{}", std::process::id()));
+        let paste_dir = base.join("paste");
+        let _ = std::fs::create_dir_all(&paste_dir);
+        let voice = paste_dir.join("语音 23.05.02.webm");
+        let sticker = paste_dir.join("表情 3.gif");
+        let user_file = base.join("win-handoff.zip");
+        for p in [&voice, &sticker, &user_file] {
+            std::fs::write(p, b"x").unwrap();
+        }
+        let t = temp_table();
+        {
+            let mut w = t.write().unwrap();
+            for p in [&voice, &sticker, &user_file] {
+                let len = std::fs::metadata(p).unwrap().len();
+                w.insert(
+                    make_id(p, len),
+                    files::FileOffer { id: make_id(p, len), name: p.file_name().unwrap().to_string_lossy().into_owned(), size: len, path: p.clone(), sha256: None },
+                );
+            }
+        }
+        let visible = station_offers(&t, &paste_dir);
+        assert_eq!(visible.len(), 1);
+        assert_eq!(visible[0].name, "win-handoff.zip");
+        assert!(!is_message_media_path(&user_file, &paste_dir));
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
     fn restore_paste_shares_rebuilds_deterministic_fid() {
         let dir = lanmate_core::app_config_dir().join("paste");
         let _ = std::fs::create_dir_all(&dir);
@@ -236,7 +284,9 @@ mod shares_tests {
 
 #[tauri::command]
 pub(crate) fn offer_list(state: State<AppState>) -> Vec<FileOffer> {
-    state.offers.read().unwrap().values().cloned().collect()
+    // 「我的共享文件」只展示用户主动共享/聊天发送的文件，排除语音、表情包、聊天图片等 paste 目录媒体
+    let paste_dir = lanmate_core::app_config_dir().join("paste");
+    station_offers(&state.offers, &paste_dir)
 }
 
 #[tauri::command]

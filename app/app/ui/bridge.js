@@ -370,15 +370,7 @@ try{window.__e2eFlush(hist)}catch(e){}
           const pc=await invoke("net_port_check",{host:"127.0.0.1",port:httpPort4e2e});
           __e2eTrace(pc?"v5-port-ok":"v5-port-FAIL");
           await new Promise(r=>setTimeout(r,2000));
-          /* 常用目录加一个各平台都存在的目录：Windows 用 C:\Windows，其它系统用根目录 */
-          const probeDir4e2e=(selfInfo&&selfInfo.os==="windows")?"C:\\Windows":"/etc";
-          const dirs0=await invoke("quick_dirs_get");
-          if(!(dirs0||[]).includes(probeDir4e2e))
-            await invoke("quick_dirs_set",{list:(dirs0||[]).concat([probeDir4e2e])});
-          const dirs1=await invoke("quick_dirs_get");
-          quickDirsRender();
-          __e2eTrace(dirs1&&dirs1.includes(probeDir4e2e)?"v5-dirs-ok":"v5-dirs-FAIL:"+JSON.stringify(dirs1).slice(0,50));
-        }catch(e){__e2eTrace("v5-tools-ERR:"+String(e&&e.message||e).slice(0,60))}
+                }catch(e){__e2eTrace("v5-tools-ERR:"+String(e&&e.message||e).slice(0,60))}
         await new Promise(r=>setTimeout(r,2000));
         try{
           const scan=await invoke("scan_subnet");
@@ -604,7 +596,7 @@ try{window.__e2eFlush(hist)}catch(e){}
       const r=REMARKS[id],m=M(id),origin=m?m.realName:r.peer;
       return '<span style="display:inline-flex;align-items:center;gap:6px;padding:2px 10px;border:1px solid var(--border-strong);border-radius:999px;font-size:12px;max-width:100%">'
         +esc(r.name)+(origin?'<span style="opacity:.55">'+esc(origin)+'</span>':"")
-        +'<a href="javascript:void(0)" style="opacity:.55" title="清除备注" onclick="clearPeerRemark(\'esc(id)\')">✕</a></span>';
+        +'<a href="javascript:void(0)" style="opacity:.55" title="清除备注" onclick="clearPeerRemark(\''+esc(id)+'\')">✕</a></span>';
     });
     box.innerHTML=chips.length?chips.join(""):'<span style="font-size:12px;color:var(--text-tertiary)">暂无。在机器列表或聊天窗口点 ✎ 给设备起个名字</span>';
   }
@@ -878,7 +870,7 @@ try{window.__e2eFlush(hist)}catch(e){}
         showToast("已拒收 "+(c.from_name||"对方")+" 发来的「"+share.name+"」");
         return;
       }
-      const needConfirm=isFile&&!!recvPolicy.confirm&&!(recvPolicy.trusted||[]).includes(c.from);
+      const needConfirm=isFile&&!!recvPolicy.confirm&&!isTrustedPeer(c);
       s.messages.push({from:"peer",type:share.img?"image":"file",time:nowTime(),
         file:Object.assign(share,{dir:"in",state:"shared",peerId:c.from,pending:needConfirm})});
       if(needConfirm){
@@ -1123,6 +1115,10 @@ try{window.__e2eFlush(hist)}catch(e){}
     attachPendingImg(new File([u],"截图.png",{type:"image/png"}));
   });
   listen("screenshot-failed",ev=>showToast("截图失败："+((ev.payload&&ev.payload.error)||"未知原因")));
+  listen("screenshot-saved",ev=>{
+    const p=(ev.payload&&ev.payload.path)||"";
+    showBanner("截图已保存到接收目录",p,"success",()=>{if(p)invoke("open_path",{path:p}).catch(()=>{})});
+  });
   window.startScreenshot=async function(){
     try{await invoke("open_screenshot_window")}catch(e){showToast("截图失败："+e)}
   };
@@ -1385,7 +1381,7 @@ try{window.__e2eFlush(hist)}catch(e){}
     });
   })();
 
-  /* ---- 4b. 发送文件（原名批量分发）：选文件/文件夹→选设备→逐台 AUTOPULL 推送，对方自动接收 ---- */
+  /* ---- 4b. 传送（原名批量分发）：选文件/文件夹→选设备→逐台 AUTOPULL 推送，对方自动接收 ---- */
   async function addDispatchPaths(paths){
     let added=0;
     for(const raw of paths){
@@ -1873,7 +1869,7 @@ try{window.__e2eFlush(hist)}catch(e){}
     const empty=(icon,title,desc,acts)=>'<div class="empty-state"><span class="empty-ico"><svg class="ic"><use href="#'+icon+'"/></svg></span>'
       +'<div class="empty-title">'+title+'</div>'+(desc?'<div class="empty-desc">'+desc+'</div>':'')
       +(acts?'<div class="empty-acts">'+acts+'</div>':'')+'</div>';
-    const sendAct='<button class="btn btn-primary btn-sm" onclick="showPage(\'dispatch\')">发送文件</button>';
+    const sendAct='<button class="btn btn-primary btn-sm" onclick="showPage(\'dispatch\')">传送</button>';
     const dirAct='<button class="btn btn-secondary btn-sm" onclick="openRecvDir()">打开接收目录</button>';
     const box=$("#transferList");
     if(tab==="active"){
@@ -2386,6 +2382,142 @@ try{window.__e2eFlush(hist)}catch(e){}
   }
   renderTrustedPeers();
 
+  /* ---- 8.5b AI 助手：模型地址 / API Key 本地配置 + 总结、润色、回复建议（绝不自动发送消息） ---- */
+  let aiCfg={enabled:false,base_url:"",model:"",api_key:""};
+  let aiRunning=false, aiLastText="", aiCandList=[];
+  async function loadAiCfg(){
+    try{aiCfg=await invoke("ai_config_get")||aiCfg}catch(e){}
+    const sw=document.getElementById("setAiEnabled");if(sw)sw.classList.toggle("on",!!aiCfg.enabled);
+    const b=document.getElementById("setAiBase");if(b)b.value=aiCfg.base_url||"";
+    const m=document.getElementById("setAiModel");if(m)m.value=aiCfg.model||"";
+    const k=document.getElementById("setAiKey");if(k)k.value=aiCfg.api_key||"";
+  }
+  loadAiCfg();
+  function readAiInputs(){
+    return {
+      enabled:!!(document.getElementById("setAiEnabled")||{}).classList?.contains("on"),
+      baseUrl:((document.getElementById("setAiBase")||{}).value||"").trim(),
+      model:((document.getElementById("setAiModel")||{}).value||"").trim(),
+      apiKey:((document.getElementById("setAiKey")||{}).value||"").trim(),
+    };
+  }
+  window.saveAiConfig=async function(silent){
+    try{
+      const p=readAiInputs();
+      aiCfg=await invoke("ai_config_set",{enabled:p.enabled,baseUrl:p.baseUrl,model:p.model,apiKey:p.apiKey});
+      if(!silent)showToast("AI 模型配置已保存到本机");
+      return true;
+    }catch(e){if(!silent)showToast("保存失败："+e);return false}
+  };
+  (function(){
+    const sw=document.getElementById("setAiEnabled");
+    if(sw)sw.addEventListener("click",async()=>{
+      sw.classList.toggle("on");
+      await saveAiConfig(true);
+      showToast(sw.classList.contains("on")?"AI 助手已启用":"AI 助手已停用");
+    });
+  })();
+  window.testAiConfig=async function(){
+    if(!(await saveAiConfig(true)))return;
+    const btn=document.getElementById("btnAiTest"), out=document.getElementById("aiTestOut");
+    if(btn){btn.disabled=true;btn.textContent="测试中…"}
+    const t0=Date.now();
+    try{
+      const r=await invoke("ai_chat",{prompt:"请只回复四个字：连接正常",system:"你是模型接口连通性测试助手，严格按要求简短回复。"});
+      const dt=((Date.now()-t0)/1000).toFixed(1);
+      if(out){out.style.color="var(--ok,#16a34a)";out.textContent="✓ 连接成功（"+dt+"s）："+r}
+      showToast("AI 模型连接成功");
+    }catch(e){
+      if(out){out.style.color="var(--danger,#dc2626)";out.textContent="连接失败："+e}
+      showToast("AI 连接失败："+e);
+    }finally{if(btn){btn.disabled=false;btn.textContent="测试连接"}}
+  };
+  window.openAiPanel=async function(){
+    try{aiCfg=await invoke("ai_config_get")||aiCfg}catch(e){}
+    if(!aiCfg.enabled){
+      showToast("请先开启并配置 AI 模型接口");
+      openModal("settingsModal");
+      setTimeout(()=>{const el=document.getElementById("set-ai");if(el&&el.scrollIntoView)el.scrollIntoView({block:"start"})},80);
+      return;
+    }
+    aiLastText="";aiCandList=[];
+    document.getElementById("aiResult").textContent="选择一个功能生成结果：只发送选定的文字给模型，不会自动上传图片或文件。";
+    document.getElementById("aiActionBar").innerHTML="";
+    openModal("aiModal");
+  };
+  window.closeAiModal=function(){closeModal("aiModal")};
+  window.aiFillInput=function(text){
+    const t=String(text||"").trim();if(!t)return;
+    const inp=document.getElementById("chatInput");
+    if(!inp){showToast("未找到输入框");return}
+    inp.value=t; inp.focus();
+    closeModal("aiModal");
+    showToast("已填入输入框，请确认后再点发送");
+  };
+  function aiRenderActions(mode){
+    const bar=document.getElementById("aiActionBar");if(!bar)return;
+    bar.innerHTML="";
+    if(!aiLastText)return;
+    const mk=(label,fn,primary)=>{
+      const b=document.createElement("button");b.className=primary?"btn btn-primary btn-sm":"btn btn-secondary btn-sm";
+      b.textContent=label;b.onclick=fn;bar.appendChild(b);
+    };
+    if(mode==="polish"){
+      mk("替换到输入框",()=>window.aiFillInput(aiLastText),true);
+    }else if(mode==="reply"&&aiCandList.length){
+      aiCandList.slice(0,4).forEach((c,i)=>mk("填入候选 "+(i+1),()=>window.aiFillInput(c),i===0));
+    }
+    mk("复制结果",()=>{
+      const ok=()=>showToast("已复制到剪贴板");
+      if(navigator.clipboard&&navigator.clipboard.writeText)navigator.clipboard.writeText(aiLastText).then(ok,()=>fallbackCopy(aiLastText,ok));
+      else fallbackCopy(aiLastText,ok);
+    },mode!=="polish"&&!(mode==="reply"&&aiCandList.length));
+  }
+  window.aiRun=async function(kind){
+    if(aiRunning)return;
+    const out=document.getElementById("aiResult"), act=document.getElementById("aiActionBar");
+    if(act)act.innerHTML="";
+    let prompt="", system="";
+    const s=activeSessionObj();
+    const peerName=(s&&M(s.peer))?(M(s.peer).name):"对方";
+    const fmtMsg=m=>{
+      const who=m.from==="me"?"我":peerName;
+      const body=m.text?m.text:(m.file?("["+(m.type==="voice"?"语音":m.type==="image"?"图片":"文件")+": "+(m.file.name||"")+"]"):"");
+      return who+"："+body;
+    };
+    if(kind==="polish"){
+      const draft=((document.getElementById("chatInput")||{}).value||"").trim();
+      if(!draft){showToast("请先在输入框写一句草稿，再点 AI 润色");return}
+      system="你是中文办公沟通润色助手。把用户的草稿改写得更清晰、礼貌、专业，保持原意，长度适中。只输出润色后的正文，不要解释，不要加引号。";
+      prompt=draft;
+    }else if(kind==="summary"){
+      if(!s||!s.messages||!s.messages.length){showToast("当前会话还没有聊天记录可总结");return}
+      const lines=s.messages.slice(-30).map(fmtMsg).filter(x=>x.replace(/^[^：]+：/,"").trim());
+      if(!lines.length){showToast("当前会话没有可总结的文字内容");return}
+      system="你是办公协作助手。请把聊天记录提炼为：1）关键结论（不超过 4 条）；2）待办事项（事项 / 负责人 / 时间，如提及）；3）需要跟进的风险或问题。只依据原文，不要编造。";
+      prompt=lines.join("\n");
+    }else{
+      if(!s||!s.messages||!s.messages.length){showToast("请先进入一个已有对话的会话");return}
+      const lines=s.messages.slice(-10).map(fmtMsg);
+      system="你是聊天回复助手。根据对话上下文，站在「我」的立场给出 3 条简短自然、风格各异的回复。每条单独一行，格式严格为 1. ... / 2. ... / 3. ...，不要多余解释。";
+      prompt=lines.join("\n");
+    }
+    aiRunning=true;
+    if(out)out.textContent="正在请求模型生成，请稍候…（模型较慢时可能需要十几秒）";
+    try{
+      const r=await invoke("ai_chat",{prompt,system});
+      aiLastText=r;
+      if(out)out.textContent=r;
+      if(kind==="reply"){
+        aiCandList=String(r).split("\n").map(x=>x.trim().replace(/^\d+[.、)]\s*/,"").replace(/^[-*]\s*/,"")).filter(x=>x.length>1).slice(0,3);
+      }else aiCandList=[];
+      aiRenderActions(kind);
+    }catch(e){
+      if(out)out.textContent="调用失败："+e;
+      showToast("AI 调用失败："+e);
+    }finally{aiRunning=false}
+  };
+
   /* ---- 8.5 安装与自启（各平台机制不同，后端 installer.rs 按平台实现；
           Windows：NSIS 安装版（安装位置、注册表自启与官方卸载）；
           macOS：复制 .app 到「应用程序」+ LaunchAgent 自启；Linux：仅 XDG 自启，无「安装」） ---- */
@@ -2894,11 +3026,9 @@ try{window.__e2eFlush(hist)}catch(e){}
     $$("#toolsTabs button").forEach(b=>b.classList.toggle("active",b.dataset.ttab===t));
     $("#toolsScan").style.display=t==="scan"?"":"none";
     $("#toolsNetdiag").style.display=t==="netdiag"?"":"none";
-    $("#toolsDirs").style.display=t==="dirs"?"":"none";
     $("#toolsWol").style.display=t==="wol"?"":"none";
     $("#toolsArp").style.display=t==="arp"?"":"none";
     $("#toolsPingmon").style.display=t==="pingmon"?"":"none";
-    if(t==="dirs")quickDirsRender();
     if(t==="wol")wolHistoryRender();
     if(t==="arp")arpRefresh();
   };
@@ -2982,45 +3112,6 @@ try{window.__e2eFlush(hist)}catch(e){}
     }catch(e){out.textContent="探测失败："+e}
     ndBusy=false;
   };
-  window.__QUICK_DIRS__=[];
-  window.quickDirsRender=async function(){
-    const list=await invoke("quick_dirs_get").catch(()=>[]);
-    window.__QUICK_DIRS__=list;
-    const box=$("#dirList");if(!box)return;
-    box.innerHTML=list.length?list.map((d,i)=>`<div class="dir-item">
-      <span style="font-size:16px">📁</span>
-      <span class="mono">${esc(d)}</span>
-      <button class="btn btn-secondary btn-sm" onclick="quickDirOpen(${i})">打开</button>
-      <button class="btn btn-text btn-sm" onclick="quickDirRemove(${i})">移除</button>
-    </div>`).join(""):'<div class="empty-state">还没有常用目录，在上方添加一个吧</div>';
-  };
-  window.quickDirOpen=async function(i){
-    const d=(window.__QUICK_DIRS__||[])[i];if(!d)return;
-    try{await invoke("open_path",{path:d})}catch(e){showToast("打开失败："+e)}
-  };
-  window.quickDirRemove=async function(i){
-    const d=(window.__QUICK_DIRS__||[])[i];if(!d)return;
-    try{
-      await invoke("quick_dirs_set",{list:window.__QUICK_DIRS__.filter((_,j)=>j!==i)});
-      quickDirsRender();showToast("已移除常用目录");
-    }catch(e){showToast("移除失败："+e)}
-  };
-  window.quickDirAdd=async function(){
-    const inp=$("#dirInput");
-    const p=((inp&&inp.value)||"").trim();
-    if(!p){showToast("请输入文件夹完整路径");return}
-    const kind=await invoke("path_kind",{path:p}).catch(()=>"missing");
-    if(kind!=="dir"){showToast("该路径不是文件夹（请检查盘符与路径是否正确）");return}
-    try{
-      const cur=await invoke("quick_dirs_get");
-      const norm=p.replace(/[\\\/]+$/,"");
-      if(cur.some(d=>d.replace(/[\\\/]+$/,"")===norm)){showToast("该目录已在列表中");return}
-      await invoke("quick_dirs_set",{list:cur.concat([p])});
-      if(inp)inp.value="";
-      quickDirsRender();showToast("已添加常用目录");
-    }catch(e){showToast("添加失败："+e)}
-  };
-
   /* ---- 9b. 远程唤醒（WoL magic packet，历史记录存 localStorage） ---- */
   function wolHistGet(){
     try{return JSON.parse(localStorage.getItem("wol_history")||"[]")}catch(_){return []}

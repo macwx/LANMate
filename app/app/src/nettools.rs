@@ -62,7 +62,7 @@ pub(crate) fn browser_args_of(app: &AppHandle) -> Option<String> {
         .and_then(|w| w.additional_browser_args.clone())
 }
 
-// ---------- 工具箱：网段扫描 / 网络诊断 / 常用目录 ----------
+// ---------- 工具箱：网段扫描 / 网络诊断 ----------
 
 /// 扫描本机所在 /24 网段（TCP connect，无需管理员权限），进度经 scan-progress 事件推送。
 #[tauri::command]

@@ -564,10 +564,10 @@ svg.ic-s{width:16px;height:16px}
       <button class="nav-item" data-page="chat" title="聊天"><svg class="ic"><use href="#ic-chat"/></svg><span class="lbl">聊天</span><span class="nav-badge" id="navBadgeChat">2</span></button>
       <button class="nav-item" data-page="room" title="公共聊天室"><svg class="ic"><use href="#ic-user"/></svg><span class="lbl">聊天室</span><span class="nav-badge" id="navBadgeRoom">1</span></button>
       <button class="nav-item" data-page="transfers" title="传输管理"><svg class="ic"><use href="#ic-transfer"/></svg><span class="lbl">传输管理</span><span class="nav-badge warn" id="navBadgeTransfer">1</span></button>
-      <button class="nav-item" data-page="dispatch" title="发送文件"><svg class="ic"><use href="#ic-dispatch"/></svg><span class="lbl">发送文件</span></button>
+      <button class="nav-item" data-page="dispatch" title="传送"><svg class="ic"><use href="#ic-dispatch"/></svg><span class="lbl">传送</span></button>
       <button class="nav-item" data-page="deploy" title="软件部署"><svg class="ic"><use href="#ic-deploy"/></svg><span class="lbl">软件部署</span></button>
       <button class="nav-item" data-page="files" title="文件站"><svg class="ic"><use href="#ic-folder"/></svg><span class="lbl">文件站</span></button>
-      <button class="nav-item" data-page="assets" title="资产概览"><svg class="ic"><use href="#ic-gauge"/></svg><span class="lbl">资产概览</span></button>
+      <button class="nav-item" data-page="assets" title="设备"><svg class="ic"><use href="#ic-gauge"/></svg><span class="lbl">设备</span></button>
       <button class="nav-item" data-page="tools" title="工具箱"><svg class="ic"><use href="#ic-tools"/></svg><span class="lbl">工具箱</span></button>
       <button class="nav-item" data-page="notes" title="便签"><svg class="ic"><use href="#ic-note"/></svg><span class="lbl">便签</span></button>
       <div class="side-bottom">
@@ -698,7 +698,7 @@ svg.ic-s{width:16px;height:16px}
 
       <!-- 4. 发送文件（单页，无步骤条） -->
       <section class="page" id="page-dispatch">
-        <div class="page-head"><h2>发送文件</h2><div class="head-actions"><span class="tag info">关闭页面不终止任务，后台继续</span></div></div>
+        <div class="page-head"><h2>传送</h2><div class="head-actions"><span class="tag info">关闭页面不终止任务，后台继续</span></div></div>
         <div class="wizard-body" id="dispatchBody"></div>
       </section>
 
@@ -707,7 +707,7 @@ svg.ic-s{width:16px;height:16px}
         <div class="page-head">
           <h2>软件部署</h2>
           <div class="head-actions">
-            <button class="btn btn-secondary" onclick="showPage('dispatch')">改用发送文件</button>
+            <button class="btn btn-secondary" onclick="showPage('dispatch')">改用传送</button>
           </div>
         </div>
         <div style="max-width:920px">
@@ -762,8 +762,8 @@ svg.ic-s{width:16px;height:16px}
       <!-- 7. 资产概览 -->
       <section class="page" id="page-assets">
         <div class="page-head">
-          <h2>资产概览</h2>
-          <span class="crumb" style="margin-left:auto">本机信息直读；点击在线机器的「查看资产」实时拉取对方硬件信息</span>
+          <h2>设备</h2>
+          <span class="crumb" style="margin-left:auto">本机配置 · 局域网设备状态 · 网卡实时流量（点击在线机器的「查看资产」拉取对方硬件信息）</span>
         </div>
         <div class="scroll-area" id="assetBody"></div>
       </section>
@@ -777,7 +777,6 @@ svg.ic-s{width:16px;height:16px}
         <div class="tabbar" id="toolsTabs">
           <button class="active" data-ttab="scan">网段扫描</button>
           <button data-ttab="netdiag">网络诊断</button>
-          <button data-ttab="dirs">常用目录</button>
           <button data-ttab="wol">远程唤醒</button>
           <button data-ttab="arp">ARP 邻居</button>
           <button data-ttab="pingmon">Ping 监控</button>
@@ -799,13 +798,6 @@ svg.ic-s{width:16px;height:16px}
             <button class="btn btn-secondary" id="btnNdPort" onclick="ndPortCheck()">端口探测</button>
           </div>
           <pre class="nd-out" id="ndOutput">输入目标地址后选择上方工具，结果将显示在这里。</pre>
-        </div>
-        <div class="scroll-area" id="toolsDirs" style="display:none">
-          <div style="display:flex;gap:8px;margin-bottom:12px">
-            <input class="pkg-param" id="dirInput" style="flex:1" placeholder="输入本机文件夹完整路径，如 D:\常用\交付" onkeydown="if(event.key==='Enter')quickDirAdd()">
-            <button class="btn btn-primary btn-sm" style="height:32px" onclick="quickDirAdd()">添加</button>
-          </div>
-          <div id="dirList"></div>
         </div>
         <div class="scroll-area" id="toolsWol" style="display:none">
           <div style="display:flex;gap:8px;align-items:center;margin-bottom:8px;flex-wrap:wrap">
@@ -1561,7 +1553,7 @@ function detailCardHTML(m){
     <div class="op-grid">
       <button class="btn btn-primary" onclick="openChatWith('${m.id}')">发消息</button>
       <button class="btn btn-secondary" onclick='sendFileTo(M("${m.id}")||state.foundNew.find(x=>x.id==="${m.id}"))'>传文件</button>
-      <button class="btn btn-secondary" onclick="prefillWizard('dispatch','${m.id}')">发送文件</button>
+      <button class="btn btn-secondary" onclick="prefillWizard('dispatch','${m.id}')">传送</button>
       <button class="btn btn-secondary" onclick="showToast('软件部署开发中：请先用发送文件发送安装包')">部署软件</button>
       <button class="btn btn-secondary" onclick="openSharer('${m.id}')">查看文件站</button>
       <button class="btn btn-secondary" onclick="openAssetModal('${m.id}')">资产详情</button>
@@ -2362,11 +2354,9 @@ function renderTools(){
   $$("#toolsTabs button").forEach(b=>b.classList.toggle("active",b.dataset.ttab===t));
   $("#toolsScan").style.display=t==="scan"?"":"none";
   $("#toolsNetdiag").style.display=t==="netdiag"?"":"none";
-  $("#toolsDirs").style.display=t==="dirs"?"":"none";
   $("#toolsWol").style.display=t==="wol"?"":"none";
   $("#toolsArp").style.display=t==="arp"?"":"none";
   $("#toolsPingmon").style.display=t==="pingmon"?"":"none";
-  if(t==="dirs")quickDirsRender();
   if(t==="arp")arpDemo();
   if(t==="pingmon")pmDemo();
 }
@@ -2385,11 +2375,6 @@ function startSubnetScan(){
 function ndPing(){showToast('原型演示：Ping 目标主机')}
 function ndTracert(){showToast('原型演示：路由追踪')}
 function ndPortCheck(){showToast('原型演示：端口探测')}
-function quickDirsRender(){
-  const demo=["C:\\Windows","D:\\常用\\交付"];
-  $("#dirList").innerHTML=demo.map(d=>'<div class="dir-item"><span style="font-size:16px">📁</span><span class="mono">'+esc(d)+'</span><button class="btn btn-secondary btn-sm">打开</button><button class="btn btn-text btn-sm">移除</button></div>').join("");
-}
-function quickDirAdd(){showToast('原型演示：添加常用目录')}
 function arpDemo(){
   const rows=[{ip:"192.168.1.1",mac:"c0:70:09:11:22:33",name:"ZLT-GATEWAY",vendor:"Huawei",dynamic:true},{ip:"192.168.1.99",mac:"00:0c:29:aa:bb:cc",name:"WIN-DEV99",vendor:"VMware",dynamic:false}];
   $("#arpList").innerHTML='<table class="table"><thead><tr><th>IP</th><th>MAC</th><th>主机名</th><th>厂商</th><th>类型</th><th></th></tr></thead><tbody>'+rows.map(r=>'<tr><td class="mono">'+esc(r.ip)+'</td><td class="mono">'+esc(r.mac)+'</td><td class="mono">'+esc(r.name||"—")+'</td><td>'+(r.vendor?esc(r.vendor):'<span class="tag gray">未识别</span>')+'</td><td>'+(r.dynamic?'动态':'<span class="tag gray">静态</span>')+'</td><td><button class="btn btn-secondary btn-sm">唤醒</button></td></tr>').join("")+'</tbody></table>';

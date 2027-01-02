@@ -1,4 +1,4 @@
-//! 设置与个人资料：语言、主题、加密传输、安装与自启、接收目录与接收策略、昵称状态、快捷短语、常用目录、便签。
+//! 设置与个人资料：语言、主题、加密传输、安装与自启、接收目录与接收策略、昵称状态、快捷短语、便签与 AI 配置。
 
 use super::*;
 use std::collections::BTreeMap;
@@ -375,10 +375,22 @@ pub(crate) fn filter_hidden_nav(items: &[String]) -> Vec<String> {
     out
 }
 
+/// 未显式保存过菜单开关时默认隐藏「软件部署」入口（部署确认策略本身默认也为 off）。
+pub(crate) fn resolve_hidden_nav(saved: Option<Vec<String>>) -> Vec<String> {
+    match saved {
+        Some(items) => filter_hidden_nav(&items),
+        None => vec!["deploy".to_string()],
+    }
+}
+
 #[tauri::command]
 pub(crate) fn hidden_nav_get() -> Vec<String> {
     let cfg = lanmate_core::load_config();
-    filter_hidden_nav(&read_string_list(&cfg, "hidden_nav_items"))
+    if cfg.get("hidden_nav_items").is_some() {
+        resolve_hidden_nav(Some(read_string_list(&cfg, "hidden_nav_items")))
+    } else {
+        resolve_hidden_nav(None)
+    }
 }
 
 #[tauri::command]
@@ -739,41 +751,6 @@ pub(crate) fn path_kind(path: String) -> String {
     }
 }
 
-/// 常用目录快捷入口（持久化到 config.json 的 quick_dirs）。
-#[tauri::command]
-pub(crate) fn quick_dirs_get() -> Vec<String> {
-    lanmate_core::config::load_config()
-        .get("quick_dirs")
-        .and_then(|v| v.as_array())
-        .map(|a| {
-            a.iter()
-                .filter_map(|x| x.as_str())
-                .map(|s| s.to_string())
-                .collect()
-        })
-        .unwrap_or_default()
-}
-
-#[tauri::command]
-pub(crate) fn quick_dirs_set(list: Vec<String>) -> Result<(), String> {
-    let mut cleaned: Vec<String> = Vec::new();
-    for s in list {
-        let t = s.trim().trim_end_matches(['\\', '/']).to_string();
-        if t.is_empty() || cleaned.contains(&t) {
-            continue;
-        }
-        if !PathBuf::from(&t).is_dir() {
-            return Err(format!("目录不存在：{t}"));
-        }
-        cleaned.push(t);
-        if cleaned.len() >= 20 {
-            break;
-        }
-    }
-    lanmate_core::config::save_config_key("quick_dirs", serde_json::json!(cleaned))
-        .map_err(|e| format!("写入配置失败: {e}"))
-}
-
 // ---------- 便签（本机速记，notes.json 持久化） ----------
 
 #[derive(Serialize, Deserialize, Clone)]
@@ -889,6 +866,8 @@ mod remark_tests {
 
         let raw = vec!["notes".to_string(), "machines".to_string(), "notes".to_string(), "room".to_string(), "files".to_string()];
         assert_eq!(filter_hidden_nav(&raw), vec!["notes".to_string(), "files".to_string()]);
+        assert_eq!(resolve_hidden_nav(None), vec!["deploy".to_string()]);
+        assert!(resolve_hidden_nav(Some(vec!["notes".to_string()])).contains(&"notes".to_string()));
     }
 
     #[test]

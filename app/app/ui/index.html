@@ -607,10 +607,10 @@ body.nudge-shake{animation:lanNudge .7s ease-in-out}
     <nav class="sidenav">
       <button class="nav-item active" data-page="machines" title="机器列表"><svg class="ic"><use href="#ic-monitor"/></svg><span class="lbl">机器列表</span></button>
       <button class="nav-item" data-page="chat" title="聊天"><svg class="ic"><use href="#ic-chat"/></svg><span class="lbl">聊天</span><span class="nav-badge" id="navBadgeChat">2</span></button>
-      <button class="nav-item" data-page="dispatch" title="发送文件"><svg class="ic"><use href="#ic-dispatch"/></svg><span class="lbl">发送文件</span></button>
+      <button class="nav-item" data-page="dispatch" title="传送"><svg class="ic"><use href="#ic-dispatch"/></svg><span class="lbl">传送</span></button>
       <button class="nav-item" data-page="deploy" title="软件部署"><svg class="ic"><use href="#ic-deploy"/></svg><span class="lbl">软件部署</span></button>
       <button class="nav-item" data-page="files" title="文件站"><svg class="ic"><use href="#ic-folder"/></svg><span class="lbl">文件站</span></button>
-      <button class="nav-item" data-page="assets" title="资产概览"><svg class="ic"><use href="#ic-gauge"/></svg><span class="lbl">资产概览</span></button>
+      <button class="nav-item" data-page="assets" title="设备"><svg class="ic"><use href="#ic-gauge"/></svg><span class="lbl">设备</span></button>
       <button class="nav-item" data-page="tools" title="工具箱"><svg class="ic"><use href="#ic-tools"/></svg><span class="lbl">工具箱</span></button>
       <button class="nav-item" data-page="notes" title="便签"><svg class="ic"><use href="#ic-note"/></svg><span class="lbl">便签</span></button>
       <div class="side-bottom">
@@ -670,6 +670,7 @@ body.nudge-shake{animation:lanNudge .7s ease-in-out}
                 <button class="emoji-btn" onclick="startScreenshot()">✂ 截图</button>
                 <button class="emoji-btn" id="voiceBtn" title="按住说话，松开后发送；按 Esc 取消（最长 60 秒）">🎙 按住说话</button>
                 <button class="emoji-btn" id="nudgeBtn" onclick="sendNudge()" title="抖一抖：对方的窗口会抖动并响铃">👋 抖一抖</button>
+                <button class="emoji-btn" title="AI 总结聊天 / 润色草稿 / 回复建议" onclick="openAiPanel()">🤖 AI</button>
                 <div class="dropdown" id="quickMenuWrap" style="margin-left:2px">
                   <button class="emoji-btn" onclick="toggleQuickMenu(event)">⚡ 短语 ▾</button>
                   <div class="dropdown-menu" id="quickMenu" style="top:auto;bottom:calc(100% + 8px);left:auto;right:0;min-width:200px;max-height:40vh;overflow:auto"></div>
@@ -719,7 +720,7 @@ body.nudge-shake{animation:lanNudge .7s ease-in-out}
 
       <!-- 4. 发送文件（单页，无步骤条） -->
       <section class="page" id="page-dispatch">
-        <div class="page-head"><h2>发送文件</h2><div class="head-actions"><span class="tag info">关闭页面不终止任务，后台继续</span></div></div>
+        <div class="page-head"><h2>传送</h2><div class="head-actions"><span class="tag info">关闭页面不终止任务，后台继续</span></div></div>
         <div class="wizard-body" id="dispatchBody"></div>
       </section>
 
@@ -728,7 +729,7 @@ body.nudge-shake{animation:lanNudge .7s ease-in-out}
         <div class="page-head">
           <h2>软件部署</h2>
           <div class="head-actions">
-            <button class="btn btn-secondary" onclick="showPage('dispatch')">改用发送文件</button>
+            <button class="btn btn-secondary" onclick="showPage('dispatch')">改用传送</button>
           </div>
         </div>
         <div style="max-width:920px">
@@ -801,8 +802,8 @@ body.nudge-shake{animation:lanNudge .7s ease-in-out}
       <!-- 7. 资产概览 -->
       <section class="page" id="page-assets">
         <div class="page-head">
-          <h2>资产概览</h2>
-          <span class="crumb" style="margin-left:auto">本机信息直读；点击在线机器的「查看资产」实时拉取对方硬件信息</span>
+          <h2>设备</h2>
+          <span class="crumb" style="margin-left:auto">本机配置 · 局域网设备状态 · 网卡实时流量（点击在线机器的「查看资产」拉取对方硬件信息）</span>
         </div>
         <div class="scroll-area" id="assetBody"></div>
       </section>
@@ -816,7 +817,6 @@ body.nudge-shake{animation:lanNudge .7s ease-in-out}
         <div class="tabbar" id="toolsTabs">
           <button class="active" data-ttab="scan">网段扫描</button>
           <button data-ttab="netdiag">网络诊断</button>
-          <button data-ttab="dirs">常用目录</button>
           <button data-ttab="wol">远程唤醒</button>
           <button data-ttab="arp">ARP 邻居</button>
           <button data-ttab="pingmon">Ping 监控</button>
@@ -838,13 +838,6 @@ body.nudge-shake{animation:lanNudge .7s ease-in-out}
             <button class="btn btn-secondary" id="btnNdPort" onclick="ndPortCheck()">端口探测</button>
           </div>
           <pre class="nd-out" id="ndOutput">输入目标地址后选择上方工具，结果将显示在这里。</pre>
-        </div>
-        <div class="scroll-area" id="toolsDirs" style="display:none">
-          <div style="display:flex;gap:8px;margin-bottom:12px">
-            <input class="pkg-param" id="dirInput" style="flex:1" placeholder="输入本机文件夹完整路径，如 D:\常用\交付" onkeydown="if(event.key==='Enter')quickDirAdd()">
-            <button class="btn btn-primary btn-sm" style="height:32px" onclick="quickDirAdd()">添加</button>
-          </div>
-          <div id="dirList"></div>
         </div>
         <div class="scroll-area" id="toolsWol" style="display:none">
           <div style="display:flex;gap:8px;align-items:center;margin-bottom:8px;flex-wrap:wrap">
@@ -958,6 +951,7 @@ body.nudge-shake{animation:lanNudge .7s ease-in-out}
           <button data-anchor="set-network"><svg class="ic ic-s"><use href="#ic-wifi"/></svg>网络</button>
           <button data-anchor="set-shortcut"><svg class="ic ic-s"><use href="#ic-search"/></svg>快捷键</button>
           <button data-anchor="set-nav"><svg class="ic ic-s"><use href="#ic-monitor"/></svg>菜单与界面</button>
+          <button data-anchor="set-ai"><svg class="ic ic-s"><use href="#ic-gauge"/></svg>AI 助手</button>
           <button data-anchor="set-install"><svg class="ic ic-s"><use href="#ic-deploy"/></svg>安装与自启</button>
           <button data-anchor="set-about"><svg class="ic ic-s"><use href="#ic-info"/></svg>关于</button>
         </div>
@@ -1079,14 +1073,48 @@ body.nudge-shake{animation:lanNudge .7s ease-in-out}
               <div class="s-main" style="flex:1"><div class="s-name">功能入口开关</div><div class="s-desc">关闭后对应图标从左侧菜单隐藏（已接收的文件与功能本身不受影响）；机器列表、聊天（含聊天室）、设置固定显示</div>
                 <div id="navToggleBox" style="display:grid;grid-template-columns:repeat(2,minmax(180px,1fr));gap:6px 18px;margin-top:10px">
                   <label style="display:flex;align-items:center;justify-content:space-between;font-size:13px;cursor:pointer">文件站（含传输管理）<button class="switch on" data-nav-visible="files"></button></label>
-                  <label style="display:flex;align-items:center;justify-content:space-between;font-size:13px;cursor:pointer">发送文件<button class="switch on" data-nav-visible="dispatch"></button></label>
+                  <label style="display:flex;align-items:center;justify-content:space-between;font-size:13px;cursor:pointer">传送<button class="switch on" data-nav-visible="dispatch"></button></label>
                   <label style="display:flex;align-items:center;justify-content:space-between;font-size:13px;cursor:pointer">软件部署<button class="switch on" data-nav-visible="deploy"></button></label>
-                  <label style="display:flex;align-items:center;justify-content:space-between;font-size:13px;cursor:pointer">资产概览<button class="switch on" data-nav-visible="assets"></button></label>
+                  <label style="display:flex;align-items:center;justify-content:space-between;font-size:13px;cursor:pointer">设备<button class="switch on" data-nav-visible="assets"></button></label>
                   <label style="display:flex;align-items:center;justify-content:space-between;font-size:13px;cursor:pointer">工具箱<button class="switch on" data-nav-visible="tools"></button></label>
                   <label style="display:flex;align-items:center;justify-content:space-between;font-size:13px;cursor:pointer">便签<button class="switch on" data-nav-visible="notes"></button></label>
                 </div>
               </div>
             </div>
+          </div>
+                    <div class="set-group" id="set-ai">
+            <h4>AI 助手</h4>
+            <div style="margin:4px 0 14px;padding:22px 16px;border:1px dashed var(--border-default);border-radius:12px;text-align:center;background:var(--bg-tertiary,rgba(128,128,128,.06))">
+              <div style="font-size:26px;line-height:1">🚧</div>
+              <div style="font-size:14px;font-weight:600;margin-top:8px">AI 助手 · 待开发</div>
+              <div style="font-size:12px;color:var(--text-tertiary);margin-top:6px;line-height:1.6">独立 AI 功能正在规划中，敬请期待。当前已上线聊天页 AI 能力（总结聊天 / 润色草稿 / 回复建议），下方为该能力的模型接入配置。</div>
+            </div>
+            <div class="set-row">
+              <div class="s-ico"><svg class="ic ic-s"><use href="#ic-gauge"/></svg></div>
+              <div class="s-main"><div class="s-name">启用 AI 模型接入</div><div class="s-desc">使用 OpenAI 兼容接口，支持公网网关（如 new-api / DeepSeek）或内网自建模型（Ollama / vLLM，http 内网地址亦可，数据不出内网）</div></div>
+              <div class="s-ctrl"><button class="switch" id="setAiEnabled"></button></div>
+            </div>
+            <div class="set-row">
+              <div class="s-ico"><svg class="ic ic-s"><use href="#ic-link"/></svg></div>
+              <div class="s-main"><div class="s-name">接口地址（Base URL）</div><div class="s-desc">填到 /v1 或完整 /v1/chat/completions 均可，例如 https://api.macw.cc/v1</div></div>
+              <div class="s-ctrl"><input class="pkg-param" id="setAiBase" style="width:270px" placeholder="https://api.macw.cc/v1"></div>
+            </div>
+            <div class="set-row">
+              <div class="s-ico"><svg class="ic ic-s"><use href="#ic-deploy"/></svg></div>
+              <div class="s-main"><div class="s-name">模型名称</div><div class="s-desc">填写服务商提供的模型 ID</div></div>
+              <div class="s-ctrl"><input class="pkg-param" id="setAiModel" style="width:270px" placeholder="例如 deepseek-chat / qwen2.5-32b-instruct"></div>
+            </div>
+            <div class="set-row">
+              <div class="s-ico"><svg class="ic ic-s"><use href="#ic-shield"/></svg></div>
+              <div class="s-main"><div class="s-name">API Key</div><div class="s-desc">仅保存在本机配置文件，仅在你点击 AI 功能时用于请求模型</div></div>
+              <div class="s-ctrl"><input class="pkg-param" type="password" id="setAiKey" style="width:270px" placeholder="sk-..." autocomplete="off"></div>
+            </div>
+            <div class="set-row">
+              <div class="s-ico"><svg class="ic ic-s"><use href="#ic-tools"/></svg></div>
+              <div class="s-main"><div class="s-name">保存与连通性测试</div><div class="s-desc">隐私说明：只有当你主动点击聊天里的「AI」按钮并选择功能时，才把选中的文字发给模型；绝不自动上传聊天记录或文件</div></div>
+              <div class="s-ctrl" style="display:flex;gap:8px"><button class="btn btn-secondary btn-sm" onclick="saveAiConfig(false)">保存配置</button><button class="btn btn-primary btn-sm" id="btnAiTest" onclick="testAiConfig()">测试连接</button></div>
+            </div>
+            <div id="aiTestOut" style="font-size:12px;line-height:1.5;padding:2px 0 8px 48px;word-break:break-all;color:var(--text-tertiary)"></div>
           </div>
                     <div class="set-group" id="set-install" style="border-bottom:none">
             <h4>安装与自启</h4>
@@ -1209,6 +1237,18 @@ body.nudge-shake{animation:lanNudge .7s ease-in-out}
         <button class="btn btn-secondary btn-sm" onclick="deployAskChoice('save')">仅保存文件</button>
         <button class="btn btn-primary btn-sm" onclick="deployAskChoice('install')">允许并安装</button>
       </div>
+    </div>
+  </div>
+    <div class="modal-mask" id="aiModal">
+    <div class="modal" style="max-width:620px;width:min(92vw,620px)">
+      <div class="modal-head"><svg class="ic ic-s" style="color:var(--brand-500)"><use href="#ic-gauge"/></svg>AI 助手<button class="icon-btn" style="margin-left:auto" title="关闭" onclick="closeAiModal()"><svg class="ic ic-s"><use href="#ic-x"/></svg></button></div>
+      <div style="padding:12px 20px 8px;display:flex;gap:8px;flex-wrap:wrap;border-bottom:1px solid var(--border-default)">
+        <button class="btn btn-secondary btn-sm" onclick="aiRun('summary')">📝 总结最近聊天</button>
+        <button class="btn btn-secondary btn-sm" onclick="aiRun('polish')">✨ 润色输入框草稿</button>
+        <button class="btn btn-secondary btn-sm" onclick="aiRun('reply')">💬 给我 3 条回复建议</button>
+      </div>
+      <div id="aiResult" style="margin:14px 20px;padding:12px 14px;background:var(--bg-tertiary,rgba(128,128,128,.08));border-radius:8px;font-size:13px;line-height:1.7;max-height:42vh;overflow:auto;white-space:pre-wrap;word-break:break-word">选择一个功能生成结果。</div>
+      <div id="aiActionBar" style="display:flex;gap:8px;justify-content:flex-end;padding:0 20px 16px;flex-wrap:wrap"></div>
     </div>
   </div>
   <script>
@@ -1502,7 +1542,7 @@ function detailCardHTML(m){
     <div class="op-grid">
       <button class="btn btn-primary" onclick="openChatWith('${m.id}')">发消息</button>
       <button class="btn btn-secondary" onclick='sendFileTo(M("${m.id}")||state.foundNew.find(x=>x.id==="${m.id}"))'>传文件</button>
-      <button class="btn btn-secondary" onclick="prefillWizard('d','${m.id}')">发送文件</button>
+      <button class="btn btn-secondary" onclick="prefillWizard('d','${m.id}')">传送</button>
       <button class="btn btn-secondary" onclick="openDeployForPeer('${m.id}')">部署软件</button>
       <button class="btn btn-secondary" onclick="openSharer('${m.id}')">查看文件站</button>
       <button class="btn btn-secondary" onclick="openAssetModal('${m.id}')">资产详情</button>
@@ -2201,11 +2241,9 @@ function renderTools(){
   $$("#toolsTabs button").forEach(b=>b.classList.toggle("active",b.dataset.ttab===t));
   $("#toolsScan").style.display=t==="scan"?"":"none";
   $("#toolsNetdiag").style.display=t==="netdiag"?"":"none";
-  $("#toolsDirs").style.display=t==="dirs"?"":"none";
   $("#toolsWol").style.display=t==="wol"?"":"none";
   $("#toolsArp").style.display=t==="arp"?"":"none";
   $("#toolsPingmon").style.display=t==="pingmon"?"":"none";
-  if(t==="dirs")quickDirsRender();
   if(t==="arp")arpDemo();
   if(t==="pingmon")pmDemo();
 }
@@ -2224,11 +2262,6 @@ function startSubnetScan(){
 function ndPing(){showToast('原型演示：Ping 目标主机')}
 function ndTracert(){showToast('原型演示：路由追踪')}
 function ndPortCheck(){showToast('原型演示：端口探测')}
-function quickDirsRender(){
-  const demo=["C:\\Windows","D:\\常用\\交付"];
-  $("#dirList").innerHTML=demo.map(d=>'<div class="dir-item"><span style="font-size:16px">📁</span><span class="mono">'+esc(d)+'</span><button class="btn btn-secondary btn-sm">打开</button><button class="btn btn-text btn-sm">移除</button></div>').join("");
-}
-function quickDirAdd(){showToast('原型演示：添加常用目录')}
 function arpDemo(){
   const rows=[{ip:"192.168.1.1",mac:"c0:70:09:11:22:33",name:"ZLT-GATEWAY",vendor:"Huawei",dynamic:true},{ip:"192.168.1.99",mac:"00:0c:29:aa:bb:cc",name:"WIN-DEV99",vendor:"VMware",dynamic:false}];
   $("#arpList").innerHTML='<table class="table"><thead><tr><th>IP</th><th>MAC</th><th>主机名</th><th>厂商</th><th>类型</th><th></th></tr></thead><tbody>'+rows.map(r=>'<tr><td class="mono">'+esc(r.ip)+'</td><td class="mono">'+esc(r.mac)+'</td><td class="mono">'+esc(r.name||"—")+'</td><td>'+(r.vendor?esc(r.vendor):'<span class="tag gray">未识别</span>')+'</td><td>'+(r.dynamic?'动态':'<span class="tag gray">静态</span>')+'</td><td><button class="btn btn-secondary btn-sm">唤醒</button></td></tr>').join("")+'</tbody></table>';

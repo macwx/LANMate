@@ -143,6 +143,7 @@ fn build_shot_window(app: &AppHandle) -> Result<(), String> {
     .decorations(false)
     .always_on_top(true)
     .resizable(false)
+    .visible(false)
     .focused(true);
     if let Some(args) = crate::nettools::browser_args_of(app) {
         builder = builder.additional_browser_args(&args);
@@ -180,6 +181,83 @@ pub(crate) fn close_shot_inner(app: &AppHandle) {
     crate::shell::show_main(app);
 }
 
+/// 选区窗口先在后台隐藏完成加载，底图 decode + 首帧绘制完成后由 shot.html 调用此命令显示，消除 WebView2 白屏冷启动闪烁。
+/// 查询选区窗口原生 HWND 是否可见（供自动化测试与诊断验证隐藏加载无闪烁）。
+#[tauri::command]
+pub fn is_shot_window_visible(app: AppHandle) -> bool {
+    app.get_webview_window("screenshot").map(|w| w.is_visible().unwrap_or(false)).unwrap_or(false)
+}
+
+#[tauri::command]
+pub fn show_screenshot_window(app: AppHandle) -> Result<(), String> {
+    if let Some(w) = app.get_webview_window("screenshot") {
+        w.show().map_err(|e| format!("显示截图窗口失败：{e}"))?;
+        w.set_focus().map_err(|e| format!("聚焦截图窗口失败：{e}"))?;
+    }
+    Ok(())
+}
+
+/// 文件名清洗（只保留文件名部分，去掉 Windows/Unix 非法字符并确保 .png 后缀）。
+pub(crate) fn sanitize_png_name(raw: &str) -> String {
+    let base = std::path::Path::new(raw.trim())
+        .file_name()
+        .map(|s| s.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let cleaned: String = base
+        .chars()
+        .filter(|c| !matches!(c, '<' | '>' | ':' | '"' | '/' | '\\' | '|' | '?' | '*') && !c.is_control())
+        .collect();
+    let cleaned = cleaned.trim().trim_end_matches('.').trim();
+    let name = if cleaned.is_empty() { "截图.png".to_string() } else { cleaned.to_string() };
+    if name.to_lowercase().ends_with(".png") { name } else { format!("{name}.png") }
+}
+
+/// 同名不覆盖：若已存在则在扩展名前追加 -1、-2……
+pub(crate) fn unique_file_path(dir: &std::path::Path, name: &str) -> std::path::PathBuf {
+    let first = dir.join(name);
+    if !first.exists() {
+        return first;
+    }
+    let stem = name
+        .strip_suffix(".png")
+        .or_else(|| name.strip_suffix(".PNG"))
+        .unwrap_or(name);
+    for i in 1..1000 {
+        let cand = dir.join(format!("{stem}-{i}.png"));
+        if !cand.exists() {
+            return cand;
+        }
+    }
+    first
+}
+
+/// 把标注合成后的 PNG 保存到用户当前接收目录（同名不覆盖），返回完整路径，供用户「先编辑再保存」。
+#[tauri::command]
+pub fn save_screenshot_png(
+    state: tauri::State<'_, crate::state::AppState>,
+    data_base64: String,
+    suggested_name: String,
+) -> Result<String, String> {
+    let raw = base64::engine::general_purpose::STANDARD
+        .decode(data_base64.trim())
+        .map_err(|e| format!("图像数据解码失败：{e}"))?;
+    if raw.len() < 8 || !raw.starts_with(b"\x89PNG\r\n\x1a\n") {
+        return Err("保存内容不是有效的 PNG 图片".into());
+    }
+    if raw.len() > 60 * 1024 * 1024 {
+        return Err("图片过大（超过 60MB），请缩小框选范围".into());
+    }
+    let dir = state
+        .recv_dir
+        .lock()
+        .map_err(|_| "读取接收目录失败".to_string())?
+        .clone();
+    std::fs::create_dir_all(&dir).map_err(|e| format!("创建保存目录失败：{e}"))?;
+    let target = unique_file_path(&dir, &sanitize_png_name(&suggested_name));
+    std::fs::write(&target, &raw).map_err(|e| format!("写入图片失败：{e}"))?;
+    Ok(target.to_string_lossy().into_owned())
+}
+
 /// 全局截图快捷键入口。
 pub(crate) fn trigger_hotkey_screenshot(app: &AppHandle) {
     let app = app.clone();
@@ -211,5 +289,20 @@ mod tests {
             .decode(&b64)
             .expect("base64 应可解码");
         assert!(raw.len() > 1000, "截图不应是空图");
+    }
+
+    #[test]
+    fn screenshot_filename_sanitize_and_non_overwrite() {
+        assert_eq!(sanitize_png_name("../a/b:图<1>"), "b图1.png");
+        assert_eq!(sanitize_png_name("hello"), "hello.png");
+        let dir = std::env::temp_dir().join(format!("lm-shot-name-{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&dir);
+        let p1 = unique_file_path(&dir, "测试.png");
+        assert!(!p1.exists());
+        std::fs::write(&p1, b"png").unwrap();
+        let p2 = unique_file_path(&dir, "测试.png");
+        assert_ne!(p1, p2);
+        assert_eq!(p2.file_name().unwrap().to_string_lossy(), "测试-1.png");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

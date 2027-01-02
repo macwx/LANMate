@@ -572,9 +572,9 @@ nav_group_html = '''<div class="set-group" id="set-shortcut">
               <div class="s-main" style="flex:1"><div class="s-name">功能入口开关</div><div class="s-desc">关闭后对应图标从左侧菜单隐藏（已接收的文件与功能本身不受影响）；机器列表、聊天（含聊天室）、设置固定显示</div>
                 <div id="navToggleBox" style="display:grid;grid-template-columns:repeat(2,minmax(180px,1fr));gap:6px 18px;margin-top:10px">
                   <label style="display:flex;align-items:center;justify-content:space-between;font-size:13px;cursor:pointer">文件站（含传输管理）<button class="switch on" data-nav-visible="files"></button></label>
-                  <label style="display:flex;align-items:center;justify-content:space-between;font-size:13px;cursor:pointer">发送文件<button class="switch on" data-nav-visible="dispatch"></button></label>
+                  <label style="display:flex;align-items:center;justify-content:space-between;font-size:13px;cursor:pointer">传送<button class="switch on" data-nav-visible="dispatch"></button></label>
                   <label style="display:flex;align-items:center;justify-content:space-between;font-size:13px;cursor:pointer">软件部署<button class="switch on" data-nav-visible="deploy"></button></label>
-                  <label style="display:flex;align-items:center;justify-content:space-between;font-size:13px;cursor:pointer">资产概览<button class="switch on" data-nav-visible="assets"></button></label>
+                  <label style="display:flex;align-items:center;justify-content:space-between;font-size:13px;cursor:pointer">设备<button class="switch on" data-nav-visible="assets"></button></label>
                   <label style="display:flex;align-items:center;justify-content:space-between;font-size:13px;cursor:pointer">工具箱<button class="switch on" data-nav-visible="tools"></button></label>
                   <label style="display:flex;align-items:center;justify-content:space-between;font-size:13px;cursor:pointer">便签<button class="switch on" data-nav-visible="notes"></button></label>
                 </div>
@@ -660,6 +660,72 @@ html, _n_fs2 = re.subn(r'function fsJump\(p\)\{[^\n]*\n', '', html, count=1)
 assert _n_fs1 == 1 and _n_fs2 == 1, "孤儿 fsEnter/fsJump 未匹配"
 html = html.replace("__VER__", VER)
 
+# 21k. 侧栏默认关部署说明、AI 模型设置组与 AI 弹窗（全部在写盘前执行）
+_nav_inst_anchor = '<button data-anchor="set-install"><svg class="ic ic-s"><use href="#ic-deploy"/></svg>安装与自启</button>'
+assert html.count(_nav_inst_anchor) == 1, "安装与自启导航锚点未唯一匹配"
+html = html.replace(_nav_inst_anchor,
+    '<button data-anchor="set-ai"><svg class="ic ic-s"><use href="#ic-gauge"/></svg>AI 助手</button>\n          ' + _nav_inst_anchor, 1)
+
+_ai_grp = r"""<div class="set-group" id="set-ai">
+            <h4>AI 助手</h4>
+            <div style="margin:4px 0 14px;padding:22px 16px;border:1px dashed var(--border-default);border-radius:12px;text-align:center;background:var(--bg-tertiary,rgba(128,128,128,.06))">
+              <div style="font-size:26px;line-height:1">🚧</div>
+              <div style="font-size:14px;font-weight:600;margin-top:8px">AI 助手 · 待开发</div>
+              <div style="font-size:12px;color:var(--text-tertiary);margin-top:6px;line-height:1.6">独立 AI 功能正在规划中，敬请期待。当前已上线聊天页 AI 能力（总结聊天 / 润色草稿 / 回复建议），下方为该能力的模型接入配置。</div>
+            </div>
+            <div class="set-row">
+              <div class="s-ico"><svg class="ic ic-s"><use href="#ic-gauge"/></svg></div>
+              <div class="s-main"><div class="s-name">启用 AI 模型接入</div><div class="s-desc">使用 OpenAI 兼容接口，支持公网网关（如 new-api / DeepSeek）或内网自建模型（Ollama / vLLM，http 内网地址亦可，数据不出内网）</div></div>
+              <div class="s-ctrl"><button class="switch" id="setAiEnabled"></button></div>
+            </div>
+            <div class="set-row">
+              <div class="s-ico"><svg class="ic ic-s"><use href="#ic-link"/></svg></div>
+              <div class="s-main"><div class="s-name">接口地址（Base URL）</div><div class="s-desc">填到 /v1 或完整 /v1/chat/completions 均可，例如 https://api.macw.cc/v1</div></div>
+              <div class="s-ctrl"><input class="pkg-param" id="setAiBase" style="width:270px" placeholder="https://api.macw.cc/v1"></div>
+            </div>
+            <div class="set-row">
+              <div class="s-ico"><svg class="ic ic-s"><use href="#ic-deploy"/></svg></div>
+              <div class="s-main"><div class="s-name">模型名称</div><div class="s-desc">填写服务商提供的模型 ID</div></div>
+              <div class="s-ctrl"><input class="pkg-param" id="setAiModel" style="width:270px" placeholder="例如 deepseek-chat / qwen2.5-32b-instruct"></div>
+            </div>
+            <div class="set-row">
+              <div class="s-ico"><svg class="ic ic-s"><use href="#ic-shield"/></svg></div>
+              <div class="s-main"><div class="s-name">API Key</div><div class="s-desc">仅保存在本机配置文件，仅在你点击 AI 功能时用于请求模型</div></div>
+              <div class="s-ctrl"><input class="pkg-param" type="password" id="setAiKey" style="width:270px" placeholder="sk-..." autocomplete="off"></div>
+            </div>
+            <div class="set-row">
+              <div class="s-ico"><svg class="ic ic-s"><use href="#ic-tools"/></svg></div>
+              <div class="s-main"><div class="s-name">保存与连通性测试</div><div class="s-desc">隐私说明：只有当你主动点击聊天里的「AI」按钮并选择功能时，才把选中的文字发给模型；绝不自动上传聊天记录或文件</div></div>
+              <div class="s-ctrl" style="display:flex;gap:8px"><button class="btn btn-secondary btn-sm" onclick="saveAiConfig(false)">保存配置</button><button class="btn btn-primary btn-sm" id="btnAiTest" onclick="testAiConfig()">测试连接</button></div>
+            </div>
+            <div id="aiTestOut" style="font-size:12px;line-height:1.5;padding:2px 0 8px 48px;word-break:break-all;color:var(--text-tertiary)"></div>
+          </div>
+          """
+_inst_grp_anchor = '<div class="set-group" id="set-install"'
+assert html.count(_inst_grp_anchor) == 1, "set-install 分组锚点未唯一匹配"
+html = html.replace(_inst_grp_anchor, _ai_grp + "          " + _inst_grp_anchor, 1)
+
+_qm_anchor = '<div class="dropdown" id="quickMenuWrap"'
+assert html.count(_qm_anchor) == 1, "快捷短语下拉锚点未唯一匹配"
+html = html.replace(_qm_anchor, '<button class="emoji-btn" title="AI 总结聊天 / 润色草稿 / 回复建议" onclick="openAiPanel()">🤖 AI</button>\n                ' + _qm_anchor, 1)
+
+_ai_modal = r"""  <div class="modal-mask" id="aiModal">
+    <div class="modal" style="max-width:620px;width:min(92vw,620px)">
+      <div class="modal-head"><svg class="ic ic-s" style="color:var(--brand-500)"><use href="#ic-gauge"/></svg>AI 助手<button class="icon-btn" style="margin-left:auto" title="关闭" onclick="closeAiModal()"><svg class="ic ic-s"><use href="#ic-x"/></svg></button></div>
+      <div style="padding:12px 20px 8px;display:flex;gap:8px;flex-wrap:wrap;border-bottom:1px solid var(--border-default)">
+        <button class="btn btn-secondary btn-sm" onclick="aiRun('summary')">📝 总结最近聊天</button>
+        <button class="btn btn-secondary btn-sm" onclick="aiRun('polish')">✨ 润色输入框草稿</button>
+        <button class="btn btn-secondary btn-sm" onclick="aiRun('reply')">💬 给我 3 条回复建议</button>
+      </div>
+      <div id="aiResult" style="margin:14px 20px;padding:12px 14px;background:var(--bg-tertiary,rgba(128,128,128,.08));border-radius:8px;font-size:13px;line-height:1.7;max-height:42vh;overflow:auto;white-space:pre-wrap;word-break:break-word">选择一个功能生成结果。</div>
+      <div id="aiActionBar" style="display:flex;gap:8px;justify-content:flex-end;padding:0 20px 16px;flex-wrap:wrap"></div>
+    </div>
+  </div>
+"""
+_msp = html.rfind("<script>", 0, html.find("function showPage(id){"))
+assert _msp > 0, "主内联 script 起点二次定位失败"
+html = html[:_msp] + _ai_modal + "  " + html[_msp:]
+
 io.open(DST, "w", encoding="utf-8").write(html)
 
 # 静态死引用检查：所有 $("#id") 必须对应存在的 id，否则内联脚本会中途 TypeError 中断初始化
@@ -726,7 +792,6 @@ checks = {
     "导航已加工具箱便签": 'data-page="tools"' in html and 'data-page="notes"' in html,
     "网段扫描已接线": "scan_subnet" in js and "startSubnetScan" in js and "scan-progress" in js,
     "网络诊断已接线": "net_ping" in js and "net_tracert" in js and "net_port_check" in js and "nettool-line" in js,
-    "常用目录已接线": "quick_dirs_get" in js and "quickDirAdd" in js and "quick_dirs_set" in js,
     "便签已接线": "note_list" in js and "noteAdd" in js and "note_delete" in js,
     "唤醒页已加": 'id="toolsWol"' in html and 'id="wolMac"' in html and 'id="btnWolSend"' in html,
     "唤醒已接线": "wol_send" in js and "wolSendMac" in js and "wol_history" in js,
@@ -786,7 +851,11 @@ checks = {
     "网卡选择已加": 'id="nicSel"' in html and "list_net_interfaces" in js and "set_bind_ip" in js,
     "本机地址实时显示": 'id="stSelfIp"' in html and "updateSelfIp" in js and "本机 192.168.1.23" not in html,
     "群发收进消息列表": 'data-ctab="mass"' not in html and "exitMassMode" in html and "发起群发" in html,
+    "设备命名已统一": '<span class="lbl">设备</span>' in html and '<h2>设备</h2>' in html and '>设备<button class="switch on" data-nav-visible="assets">' in html,
+    "传送命名已统一": '<span class="lbl">传送</span>' in html and '<h2>传送</h2>' in html and '>传送<button class="switch on" data-nav-visible="dispatch">' in html,
+    "工具箱无常用目录残留": 'data-ttab="dirs"' not in html and 'id="toolsDirs"' not in html and "quickDir" not in js and "quick_dirs_get" not in js,
     "无左下角假托盘标签": 'class="tray-hint"' not in html,
+    "AI 助手已接入": 'id="set-ai"' in html and 'id="aiModal"' in html and "ai_chat" in js and "openAiPanel" in html,
 }
 print("index.html 构建完成: %d -> %d 字符" % (n0, len(html)))
 fails = 0
